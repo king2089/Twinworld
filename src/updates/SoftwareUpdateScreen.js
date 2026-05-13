@@ -216,9 +216,21 @@ const SoftwareUpdateScreen = ({ navigation }) => {
 
   useEffect(() => {
     // Feature 5: Startup Silence Guard
-    if (crescendoPlayer) crescendoPlayer.pause();
-    if (scanningPlayer) scanningPlayer.pause();
-    if (lockPlayer) lockPlayer.pause();
+    try {
+      if (crescendoPlayer) crescendoPlayer.pause();
+      if (scanningPlayer) scanningPlayer.pause();
+      if (lockPlayer) lockPlayer.pause();
+    } catch (e) {
+      console.warn('[Update] Startup silence bypassed.');
+    }
+
+    return () => {
+      try {
+        if (crescendoPlayer) crescendoPlayer.pause();
+        if (scanningPlayer) scanningPlayer.pause();
+        if (lockPlayer) lockPlayer.pause();
+      } catch (e) {}
+    };
   }, [crescendoPlayer, scanningPlayer, lockPlayer]);
   
   const orbScale = useSharedValue(1);
@@ -273,9 +285,11 @@ const SoftwareUpdateScreen = ({ navigation }) => {
   useEffect(() => {
     if (isComplete && !isUpdating) {
         liquidFill.value = withTiming(1, { duration: 1000 });
-        if (!updateCompletedRef.current) lockPlayer?.play();
+        try {
+          if (!updateCompletedRef.current && lockPlayer) lockPlayer.play();
+        } catch (err) {}
     }
-  }, [isComplete, isUpdating]);
+  }, [isComplete, isUpdating, lockPlayer]);
 
   useEffect(() => {
     if (progress === 1 && !isComplete && isUpdating) {
@@ -338,7 +352,10 @@ const SoftwareUpdateScreen = ({ navigation }) => {
     );
     portalScale.value = withTiming(25, { duration: 1600, easing: Easing.in(Easing.exp) });
     portalOpacity.value = withTiming(1, { duration: 800 });
-    crescendoPlayer?.play();
+    
+    try {
+      if (crescendoPlayer) crescendoPlayer.play();
+    } catch (err) {}
     
     // Neural Handshake Sequence
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

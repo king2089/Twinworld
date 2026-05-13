@@ -28,8 +28,12 @@ const IncomingCallModal = () => {
   useEffect(() => {
     // Feature 5: Startup Silence Guard
     // Prevents the "telephone sound" from manifesting during cold boots.
-    if (ringtone) {
-      ringtone.pause();
+    try {
+      if (ringtone) {
+        ringtone.pause();
+      }
+    } catch (err) {
+      console.warn('[Call] Audio Guard bypassed: Native object not ready.');
     }
   }, [ringtone]);
 
@@ -43,9 +47,13 @@ const IncomingCallModal = () => {
       }).start();
 
       // Neural Sync: Ringing manifestation
-      if (ringtone) {
-        ringtone.loop = true;
-        ringtone.play();
+      try {
+        if (ringtone) {
+          ringtone.loop = true;
+          ringtone.play();
+        }
+      } catch (err) {
+        console.warn('[Call] Ringtone play bypassed.');
       }
 
       // Start ringing haptics
@@ -63,7 +71,9 @@ const IncomingCallModal = () => {
 
       return () => {
         clearInterval(hapticInterval);
-        if (ringtone) ringtone.pause();
+        try {
+          if (ringtone) ringtone.pause();
+        } catch (err) {}
       };
     } else {
       // Slide out
@@ -74,7 +84,9 @@ const IncomingCallModal = () => {
       }).start();
       
       // Feature 5: Explicit Startup Silence
-      if (ringtone) ringtone.pause();
+      try {
+        if (ringtone) ringtone.pause();
+      } catch (err) {}
     }
   }, [incomingCall, ringtone]);
 

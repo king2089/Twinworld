@@ -49,6 +49,29 @@ const CATEGORIES = [
 
 
 
+const ResonanceAura = ({ active, color }) => {
+  const scale = useSharedValue(0.9);
+  const opacity = useSharedValue(0.2);
+
+  useEffect(() => {
+    if (active) {
+      scale.value = withRepeat(withTiming(1.1, { duration: 1500 }), -1, true);
+      opacity.value = withRepeat(withTiming(0.4, { duration: 1500 }), -1, true);
+    } else {
+      scale.value = 0.9;
+      opacity.value = 0;
+    }
+  }, [active]);
+
+  const auraStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    opacity: opacity.value,
+    borderColor: color,
+  }));
+
+  return <Reanimated.View style={[styles.resonanceAura, auraStyle]} />;
+};
+
 const WaveIndicator = ({ active }) => {
   const anims = useRef([...Array(3)].map(() => new Animated.Value(4))).current;
 
@@ -114,8 +137,12 @@ const MusicPickerScreen = ({ navigation }) => {
 
     return () => {
       setGlobalPause(false);
+      // Feature 6: Hardened Audio Lifecycle
+      if (audioPlayer) {
+        audioPlayer.pause();
+      }
     };
-  }, []);
+  }, [audioPlayer]);
 
   useEffect(() => {
     fetchData();
@@ -210,6 +237,11 @@ const MusicPickerScreen = ({ navigation }) => {
     setSearch(text);
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
 
+    // Tactile Feedback: Trigger light impact during neural search
+    if (text.length % 3 === 0) {
+      HapticEngine.impact('LIGHT');
+    }
+
     if (text.length > 2) {
       searchTimeout.current = setTimeout(async () => {
         setIsSearching(true);
@@ -249,9 +281,12 @@ const MusicPickerScreen = ({ navigation }) => {
         <View style={styles.trackThumbContainer}>
           <Image source={{ uri: item.cover }} style={styles.trackThumb} />
           {isPlaying && (
-            <View style={styles.thumbOverlay}>
-              <WaveIndicator active={isPlaying} />
-            </View>
+            <>
+              <ResonanceAura active={isPlaying} color="#00CCFF" />
+              <View style={styles.thumbOverlay}>
+                <WaveIndicator active={isPlaying} />
+              </View>
+            </>
           )}
         </View>
         
@@ -617,6 +652,16 @@ const styles = StyleSheet.create({
   featuredBadgeText: { color: '#fff', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
   resonanceBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, backgroundColor: 'rgba(0,204,255,0.15)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, alignSelf: 'flex-start' },
   resonanceText: { color: '#00CCFF', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  resonanceAura: {
+    position: 'absolute',
+    top: -4,
+    left: -4,
+    right: -4,
+    bottom: -4,
+    borderWidth: 2,
+    borderRadius: 8,
+    zIndex: -1,
+  },
 });
 
 export default MusicPickerScreen;
