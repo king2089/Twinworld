@@ -1,0 +1,389 @@
+import { create } from 'zustand';
+import { Image } from 'react-native';
+import { supabase } from '../utils/supabase';
+import { HapticEngine } from '../utils/HapticEngine';
+import { Platform } from 'react-native';
+import { SOFTWARE_VERSION } from '../config/softwareVersion';
+import { neuralSecurityService } from '../services/neuralSecurityService';
+import { notificationService } from '../services/notificationService';
+
+const withTimeout = (promise, ms = 12000) =>
+  Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Auth check timed out')), ms)
+    ),
+  ]);
+
+/**
+ * SemVer Comparison Engine
+ * Returns: 
+ *   1 if a > b (a is newer)
+ *  -1 if a < b (a is older)
+ *   0 if a === b
+ */
+export const compareVersions = (v1, v2) => {
+  const normalize = (v) => String(v).split('.').map(s => parseInt(s.replace(/[^0-9].*$/, ''), 10) || 0);
+  const a = normalize(v1);
+  const b = normalize(v2);
+  const len = Math.max(a.length, b.length);
+  
+  for (let i = 0; i < len; i++) {
+    const numA = a[i] || 0;
+    const numB = b[i] || 0;
+    if (numA > numB) return 1;
+    if (numA < numB) return -1;
+  }
+  return 0;
+};
+
+export const useAuthStore = create((set, get) => ({
+  session: null,
+  user: null,
+  profile: null,
+  loading: true,
+  isSyncingVersion: true,
+  isUpToDate: true,
+  sessionVersion: SOFTWARE_VERSION.version,
+  previousSessionVersion: null,
+  targetBranch: 'production',
+  isOnboarded: false,
+  skipUpdate: false,
+  isNeuralShieldActive: true,
+  requiresHandshake: false,
+  handshakeChallenge: null,
+  riskScore: 0,
+  referralInfo: null,
+  setReferralInfo: (info) => set({ referralInfo: info }),
+  remoteConfig: {
+    forceUpdate: false,
+    enabledFlags: {},
+    releaseNotes: null,
+    latestVersion: SOFTWARE_VERSION.version,
+    inRollout: true
+  },
+  setRemoteConfig: (config) => set({ remoteConfig: config }),
+
+  initialize: async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      
+      let onboarded = false;
+      let userProfile = null;
+      if (session?.user) {
+        const { data: profile, error: profileError } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', session.user.id)
+          .maybeSingle();
+        
+        if (profileError) {
+          console.warn('Profile fetch warning:', profileError.message);
+        }
+        userProfile = profile;
+        onboarded = !!(profile?.bio || profile?.avatar_url);
+
+        // --- SELF-REPORTING VERSION SYNC ---
+        if (userProfile) {
+          const clientVersion = SOFTWARE_VERSION.version;
+          const registryVersion = userProfile.software_version || '0.0.0';
+          
+          // If code is newer than registry, update the manifest
+          if (compareVersions(clientVersion, registryVersion) === 1) {
+            console.log(`[Neural Sync] Claiming New Version Identity: ${clientVersion}`);
+            const { data: updatedProfile } = await supabase
+              .from('profiles')
+              .update({ software_version: clientVersion })
+              .eq('id', session.user.id)
+              .select()
+              .single();
+            
+            if (updatedProfile) userProfile = updatedProfile;
+          }
+        }
+      }
+
+      if (userProfile) HapticEngine.updateSettings(userProfile);
+
+      // --- MANDATORY VERSION CHECK ---
+      // Hard floor check against manifest first
+      let upToDate = compareVersions(SOFTWARE_VERSION.version, SOFTWARE_VERSION.min_supported_version) >= 0;
+      
+      try {
+        const otaPromise = supabase.rpc('get_ota_updates', {
+          current_version: SOFTWARE_VERSION.version,
+          target_platform: Platform.OS || 'ios',
+          target_branch: get().targetBranch
+        });
+
+        const { data: updates, error: otaError } = await withTimeout(otaPromise, 15000);
+        
+        if (otaError) throw otaError;
+
+        if (updates && updates.length > 0) {
+          const targetVersion = updates[0].version;
+          const currentManifestVersion = get().sessionVersion;
+          
+          const remoteIsNewer = compareVersions(targetVersion, currentManifestVersion) > 0;
+          if (remoteIsNewer) {
+            console.log(`[AuthStore] Version Parity Audit: Manifest (${currentManifestVersion}) < Remote (${targetVersion}). Update Required.`);
+            upToDate = false;
+          } else {
+            console.log(`[AuthStore] Version Parity Audit: Manifest (${currentManifestVersion}) is synchronized.`);
+            upToDate = true;
+          }
+        }
+      } catch (e) {
+        console.warn('[AuthStore] Version Parity Audit bypassed (Timeout/Error):', e.message);
+      }
+
+      // --- NEURAL SECURITY AUDIT ---
+      if (session?.user) {
+        const metadata = {
+          platform: Platform.OS,
+          version: SOFTWARE_VERSION.version,
+          timestamp: new Date().toISOString(),
+          // In a real app, we'd include IP/DeviceID here
+        };
+        
+        const audit = await neuralSecurityService.auditNeuralFrequency(session.user.id, metadata);
+        if (audit.status === 'SUSPICIOUS' && audit.risk_score > 70) {
+          console.warn('[NeuralShield] HIGH RISK DETECTED:', audit.reason);
+          const challenge = await neuralSecurityService.triggerNeuralHandshake(session.user.id);
+          set({ requiresHandshake: true, handshakeChallenge: challenge, riskScore: audit.risk_score });
+        }
+      }
+
+      set({ 
+        session, 
+        user: session?.user ?? null, 
+        profile: userProfile, 
+        isOnboarded: onboarded, 
+        loading: false,
+        isSyncingVersion: false,
+        isUpToDate: upToDate
+      });
+
+      // Register for push notifications after successful manifestation
+      if (session?.user?.id && notificationService?.registerForPushNotificationsAsync) {
+        notificationService.registerForPushNotificationsAsync(session.user.id);
+      }
+    } catch (error) {
+      console.error('Auth initialization failed:', error);
+      set({ loading: false });
+    }
+
+    supabase.auth.onAuthStateChange(async (_event, session) => {
+      try {
+        let onboarded = false;
+        let userProfile = null;
+        if (session?.user) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('*, stripe_connect_id')
+            .eq('id', session.user.id)
+            .maybeSingle();
+          userProfile = profile;
+          onboarded = !!(profile?.bio || profile?.avatar_url);
+          if (userProfile) HapticEngine.updateSettings(userProfile);
+        }
+        set({ session, user: session?.user ?? null, profile: userProfile, isOnboarded: onboarded });
+      } catch (e) {
+        console.error('Auth state change error:', e);
+      }
+    });
+  },
+
+  setVersionParity: (value) => set({ isUpToDate: value }),
+  setOnboarded: (value) => set({ isOnboarded: value }),
+  setSkipUpdate: (value) => set({ skipUpdate: value }),
+
+  signIn: async (email, password) => {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    
+    // Immediate Neural Audit after sign in
+    if (data.user) {
+      const metadata = {
+        platform: Platform.OS,
+        version: SOFTWARE_VERSION.version,
+        timestamp: new Date().toISOString(),
+        action: 'SIGN_IN'
+      };
+      const audit = await neuralSecurityService.auditNeuralFrequency(data.user.id, metadata);
+      if (audit.status === 'SUSPICIOUS') {
+        const challenge = await neuralSecurityService.triggerNeuralHandshake(data.user.id);
+        set({ requiresHandshake: true, handshakeChallenge: challenge, riskScore: audit.risk_score });
+      }
+      
+      // Register for push notifications after sign in
+      if (notificationService?.registerForPushNotificationsAsync) {
+        notificationService.registerForPushNotificationsAsync(data.user.id);
+      }
+    }
+    
+    return data;
+  },
+
+  verifyHandshake: async (response) => {
+    const { user, handshakeChallenge } = get();
+    if (!user || !handshakeChallenge) return false;
+    
+    const verified = await neuralSecurityService.verifyHandshakeResponse(user.id, handshakeChallenge, response);
+    if (verified) {
+      set({ requiresHandshake: false, handshakeChallenge: null, riskScore: 0 });
+      HapticEngine.sync();
+    } else {
+      HapticEngine.error();
+    }
+    return verified;
+  },
+
+  signUp: async (email, password, username, isArtist = false) => {
+    set({ loading: true });
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { username, full_name: username, is_artist: isArtist },
+        },
+      });
+      
+      if (error) throw error;
+      if (data.session) {
+        set({ 
+          session: data.session, 
+          user: data.session.user,
+          profile: {
+            id: data.session.user.id,
+            username: username,
+            full_name: username,
+            is_artist: isArtist,
+            software_version: SOFTWARE_VERSION.version
+          },
+          isOnboarded: false
+        });
+      }
+      return data;
+    } catch (error) {
+      throw error;
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  signOut: async () => {
+    await supabase.auth.signOut();
+  },
+
+  updateProfile: async (patch) => {
+    const current = get().profile;
+
+    if (!current?.id) {
+      throw new Error('updateProfile: Missing profile id in store');
+    }
+
+    // Whitelist allowed keys for neural synchronization
+    const allowed = [
+      'software_version', 
+      'full_name', 
+      'avatar_url', 
+      'bio', 
+      'username', 
+      'is_artist', 
+      'preferred_resolution',
+      'haptic_feedback_enabled',
+      'haptic_feedback_intensity',
+      'auto_update_enabled',
+      'command_center_onboarded',
+      'custom_menu_config',
+      'biometric_enabled',
+      'experimental_mode',
+      'incognito_mode',
+      'artist_mode_active',
+      'is_private_profile',
+      'muted_words',
+      'vibe_color',
+      'push_token',
+      'notifications_enabled',
+      'apple_music_connected',
+      'apple_music_user_token'
+    ];
+    
+    const safePatch = Object.fromEntries(
+      Object.entries(patch || {}).filter(([k, v]) => allowed.includes(k) && v !== undefined)
+    );
+
+    if (Object.keys(safePatch).length === 0) {
+      console.warn('[updateProfile] Empty or invalid patch ignored');
+      return current;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({
+          ...safePatch,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', current.id)
+        .select('*')
+        .single();
+
+      if (error) {
+        console.error('[updateProfile] Supabase error', {
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+          code: error.code,
+          patch: safePatch,
+          profileId: current.id,
+        });
+        throw new Error(`Profile update failed (${error.code || 'unknown'}): ${error.message}`);
+      }
+
+      if (data) {
+        if (data.avatar_url) Image.prefetch(data.avatar_url);
+        HapticEngine.updateSettings(data);
+        
+        // Re-check version parity if software_version was updated
+        if (patch.software_version) {
+          set((state) => ({ 
+            profile: { ...state.profile, ...data },
+            previousSessionVersion: state.sessionVersion,
+            sessionVersion: patch.software_version,
+            isUpToDate: true 
+          }));
+          console.log(`[AuthStore] Session Parity Restored: ${patch.software_version}`);
+        } else {
+          set((state) => ({ profile: { ...state.profile, ...data } }));
+        }
+      }
+      return data;
+    } catch (e) {
+      console.error('[updateProfile] Critical failure', e);
+      throw e;
+    }
+  },
+
+  syncProfileData: (data) => {
+    if (!data) return;
+    if (data.avatar_url) Image.prefetch(data.avatar_url);
+    set((state) => ({
+      profile: { ...state.profile, ...data }
+    }));
+  },
+
+  setTargetBranch: (branch) => {
+    set({ targetBranch: branch });
+    get().initialize(); // Re-audit immediately
+  },
+
+  rollbackSession: () => {
+    const prev = get().previousSessionVersion;
+    if (prev) {
+      set({ sessionVersion: prev, isUpToDate: false });
+    }
+  },
+}));

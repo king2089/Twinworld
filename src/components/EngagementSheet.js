@@ -1,0 +1,416 @@
+import React, { useEffect, useRef } from 'react';
+import { DEFAULT_AVATAR } from '../constants/media';
+import { 
+  View, 
+  StyleSheet, 
+  Text, 
+  TouchableOpacity, 
+  Animated, 
+  TouchableWithoutFeedback,
+  ScrollView,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+  Image,
+  Modal,
+  Alert,
+  useWindowDimensions,
+  Share
+} from 'react-native';
+import { BlurView } from 'expo-blur';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import NeuralMenuIcon from './NeuralMenuIcon';
+import SafeAvatar from './SafeAvatar';
+import * as Haptics from 'expo-haptics';
+import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
+import { useTheme } from '../hooks/useTheme';
+import { useAuthStore } from '../store/useAuthStore';
+import { useVideoStore } from '../store/useVideoStore';
+import { supabase } from '../utils/supabase';
+import { paymentService } from '../services/paymentService';
+import { useStripe } from '@stripe/stripe-react-native';
+import { notificationService } from '../services/notificationService';
+
+const GIFTS = [
+  { id: 'rose', name: 'Aura Rose', price: 1, icon: 'flower-tulip-outline', color: '#FF3399' },
+  { id: 'heart', name: 'Pulse Heart', price: 5, icon: 'heart-pulse', color: '#FF4444' },
+  { id: 'fire', name: 'Vibe Fire', price: 10, icon: 'fire-circle', color: '#FFCC00' },
+  { id: 'diamond', name: 'Quantum Diamond', price: 50, icon: 'diamond-stone', color: '#00CCFF' },
+  { id: 'rocket', name: 'Neural Rocket', price: 100, icon: 'rocket-launch-outline', color: '#7B2FFF' },
+];
+
+const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId }) => {
+  const { width, height } = useWindowDimensions();
+  const { colors, isDark } = useTheme();
+  const { user } = useAuthStore();
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
+  const { fetchComments, addComment, deleteComment, updateComment, likeComment, unlikeComment, addReply } = useVideoStore();
+  
+  const [comments, setComments] = React.useState([]);
+  const [loading, setLoading] = React.useState(false);
+  const [newComment, setNewComment] = React.useState('');
+  const [isPosting, setIsPosting] = React.useState(false);
+  const [editingId, setEditingId] = React.useState(null);
+  const [editText, setEditText] = React.useState('');
+  const [replyingTo, setReplyingTo] = React.useState(null);
+  const [likedComments, setLikedComments] = React.useState(new Set());
+  const [walletBalance, setWalletBalance] = React.useState(0);
+  const [giftingLoading, setGiftingLoading] = React.useState(false);
+
+  const slideAnim = useRef(new Animated.Value(height)).current;
+  const opacityAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (visible && type === 'comments' && videoId) {
+      loadComments();
+    }
+    
+    if (visible && type === 'gifts') {
+      fetchWalletBalance();
+    }
+  }, [visible, videoId, type]);
+
+  const fetchWalletBalance = async () => {
+    try {
+      // Siphoning real balance from neural wallet manifest
+      setWalletBalance(user?.wallet_balance || 0); 
+    } catch (err) {
+      console.error('Error fetching balance:', err);
+    }
+  };
+
+  const handleSendGift = async (gift) => {
+    if (!user || !videoOwnerId) return;
+
+    try {
+      setGiftingLoading(true);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      
+      const response = await paymentService.sendGift(videoOwnerId, gift.id, gift.price);
+      
+      if (response.error) throw new Error(response.error);
+
+      if (response.clientSecret) {
+        const { error: initError } = await initPaymentSheet({
+          paymentIntentClientSecret: response.clientSecret,
+          merchantDisplayName: 'Twin World',
+          appearance: {
+            colors: {
+              primary: '#FF3399',
+              background: '#000000',
+              componentBackground: '#111111',
+              componentText: '#ffffff',
+              secondaryText: '#999999',
+              placeholderText: '#444444',
+            }
+          }
+        });
+
+        if (initError) throw initError;
+
+        const { error: presentError } = await presentPaymentSheet();
+        if (presentError) {
+          if (presentError.code !== 'Canceled') throw presentError;
+          return;
+        }
+      }
+
+      if (!response.clientSecret) {
+        setWalletBalance(prev => prev - gift.price);
+      }
+      
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      
+      // Feature: Off-Screen Notification Signaling
+      if (videoOwnerId && videoOwnerId !== user.id) {
+        notificationService.sendPushNotification(
+          videoOwnerId,
+          'Neural Gift Manifested! 💎',
+          `${user.user_metadata?.username || 'A node'} sent you a ${gift.name} ($${gift.price}).`,
+          { type: 'gift_received', video_id: videoId, gift_id: gift.id }
+        );
+      }
+
+      Alert.alert('Gift Transmitted!', `${gift.name} has been synchronized with the creator's frequency.`);
+      onClose();
+    } catch (err) {
+      console.error('Gifting error:', err);
+      Alert.alert('Neural Failure', err.message || 'Failed to transmit gift. Please try again.');
+    } finally {
+      setGiftingLoading(false);
+    }
+  };
+
+  const handleShareAction = async (item) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    
+    // Neural Referral Integration: Append sender ID for dimension tracking
+    const refParam = user?.id ? `?ref=${user.id}` : '';
+    const shareUrl = videoId 
+      ? `https://twinmobile.tech/video/${videoId}${refParam}`
+      : `https://twinmobile.tech/@${user?.user_metadata?.username || 'user'}${refParam}`;
+    
+    try {
+      if (item.label === 'Copy Link') {
+        // Handle Copy Link specifically if needed, but Share.share is fine too
+      }
+      
+      await Share.share({
+        message: `Check this out on Twin World: ${shareUrl}`,
+        url: shareUrl,
+        title: 'Twin World'
+      });
+      onClose();
+    } catch (error) {
+      console.error('Share failed:', error);
+    }
+  };
+
+  const loadComments = async () => {
+    setLoading(true);
+    const data = await fetchComments(videoId);
+    setComments(data || []);
+    setLoading(false);
+  };
+
+  const handleAddComment = async () => {
+    if (!newComment.trim() || !user || isPosting) return;
+    
+    setIsPosting(true);
+    const commentText = newComment;
+    
+    const optimisticComment = {
+      id: 'temp-' + Date.now().toString(),
+      content: commentText,
+      created_at: new Date().toISOString(),
+      parent_id: replyingTo?.id || null,
+      like_count: 0,
+      profiles: {
+        username: user.user_metadata?.username || user.email?.split('@')[0] || 'me',
+        avatar_url: user.user_metadata?.avatar_url || null
+      }
+    };
+    
+    setComments(prev => [optimisticComment, ...prev]);
+    setNewComment('');
+
+    try {
+      let savedComment;
+      if (replyingTo) {
+        savedComment = await addReply(videoId, user.id, replyingTo.id, commentText);
+        setReplyingTo(null);
+      } else {
+        savedComment = await addComment(videoId, user.id, commentText);
+      }
+
+      if (savedComment) {
+        setComments(prev => prev.map(c => c.id === optimisticComment.id ? savedComment : c));
+        
+        // Feature: Off-Screen Notification Signaling
+        if (videoOwnerId && videoOwnerId !== user.id) {
+          notificationService.sendPushNotification(
+            videoOwnerId,
+            'New Vibration Added 💬',
+            `${user.user_metadata?.username || 'A node'} commented on your vibe.`,
+            { type: 'comment', video_id: videoId, comment_id: savedComment.id }
+          );
+        }
+      } else {
+        setComments(prev => prev.filter(c => c.id !== optimisticComment.id));
+        Alert.alert('Error', 'Failed to synchronize vibration.');
+      }
+    } catch (err) {
+      console.error('Comment error:', err);
+      setComments(prev => prev.filter(c => c.id !== optimisticComment.id));
+    } finally {
+      setIsPosting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (visible) {
+      Animated.parallel([
+        Animated.spring(slideAnim, { toValue: 0, useNativeDriver: true, friction: 9, tension: 40 }),
+        Animated.timing(opacityAnim, { toValue: 1, duration: 300, useNativeDriver: true })
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(slideAnim, { toValue: height, duration: 300, useNativeDriver: true }),
+        Animated.timing(opacityAnim, { toValue: 0, duration: 250, useNativeDriver: true })
+      ]).start();
+    }
+  }, [visible, height]);
+
+  const isWide = width > 600;
+
+  return (
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+      <View style={StyleSheet.absoluteFill}>
+        <TouchableWithoutFeedback onPress={onClose}>
+          <Animated.View style={[styles.backdrop, { opacity: opacityAnim }]} />
+        </TouchableWithoutFeedback>
+        
+        <Animated.View 
+          style={[
+            styles.sheetContainer, 
+            { 
+              transform: [{ translateY: slideAnim }],
+              width: isWide ? 500 : '100%',
+              alignSelf: 'center',
+              bottom: isWide ? 40 : 0,
+              height: height * 0.65,
+            }
+          ]}
+        >
+          <BlurView intensity={isDark ? 80 : 60} tint={isDark ? "dark" : "light"} style={[styles.blur, { borderRadius: isWide ? 32 : 0, borderTopLeftRadius: 32, borderTopRightRadius: 32 }]}>
+            <View style={[styles.header, { borderBottomColor: colors.border }]}>
+              <View style={[styles.dragHandle, { backgroundColor: colors.textMuted + '44' }]} />
+              <View style={styles.titleRow}>
+                <Text style={[styles.title, { color: colors.textPrimary }]}>{title}</Text>
+                <TouchableOpacity onPress={onClose} style={[styles.closeButton, { backgroundColor: colors.surfaceElevated }]}>
+                  <Ionicons name="close" size={18} color={colors.textPrimary} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
+              {type === 'comments' ? (
+                <View style={styles.flex}>
+                  {loading ? (
+                    <View style={styles.loadingContainer}><ActivityIndicator size="large" color={colors.primary} /></View>
+                  ) : (
+                    <ScrollView contentContainerStyle={styles.scrollContent}>
+                      {comments.map((comment) => (
+                        <View key={comment.id} style={styles.commentItem}>
+                          <SafeAvatar 
+                            uri={comment.profiles?.avatar_url || 
+                                 comment.user?.avatar_url || 
+                                 comment.avatar_url || 
+                                 comment.profile_picture} 
+                            style={styles.commentAvatarImage} 
+                          />
+                          <View style={styles.commentBody}>
+                            <View style={styles.commentHeader}>
+                              <Text style={[styles.commentUser, { color: colors.textPrimary }]}>{comment.profiles?.username}</Text>
+                              <Text style={styles.commentTime}>{new Date(comment.created_at).toLocaleDateString()}</Text>
+                            </View>
+                            <Text style={[styles.commentText, { color: colors.textSecondary }]}>{comment.content}</Text>
+                          </View>
+                        </View>
+                      ))}
+                    </ScrollView>
+                  )}
+                  <View style={[styles.inputWrapper, { borderTopColor: colors.border, backgroundColor: isDark ? '#050505' : '#fff' }]}>
+                    <View style={[styles.inputContainer, { backgroundColor: colors.surfaceElevated }]}>
+                      <TextInput style={[styles.input, { color: colors.textPrimary }]} placeholder="Add a vibration..." placeholderTextColor={colors.textMuted} value={newComment} onChangeText={setNewComment} multiline />
+                      <TouchableOpacity style={[styles.sendButton, { backgroundColor: colors.primary }]} onPress={handleAddComment} disabled={isPosting}>
+                        <Ionicons name="arrow-up" size={20} color="#fff" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              ) : type === 'gifts' ? (
+                <View style={styles.flex}>
+                  <View style={styles.giftHeader}>
+                    <Text style={[styles.balanceLabel, { color: colors.textMuted }]}>YOUR BALANCE</Text>
+                    <Text style={[styles.balanceValue, { color: '#00CCFF' }]}>${walletBalance.toFixed(2)}</Text>
+                  </View>
+                  <ScrollView contentContainerStyle={styles.giftScroll}>
+                    <View style={styles.giftGrid}>
+                      {GIFTS.map((gift) => (
+                        <TouchableOpacity key={gift.id} style={[styles.giftItem, { borderColor: gift.color + '33', width: (width - 70) / 3 }]} onPress={() => handleSendGift(gift)} disabled={giftingLoading}>
+                          <LinearGradient colors={[gift.color + '22', gift.color + '11']} style={styles.giftIconContainer}>
+                            <MaterialCommunityIcons name={gift.icon} size={32} color={gift.color} />
+                          </LinearGradient>
+                          <Text style={[styles.giftName, { color: '#fff' }]}>{gift.name}</Text>
+                          <View style={styles.giftPriceRow}>
+                            <Ionicons name="flash" size={12} color="#FFCC00" /><Text style={styles.giftPrice}>${gift.price}</Text>
+                          </View>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </ScrollView>
+                  <TouchableOpacity style={styles.rechargeBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onClose(); }}>
+                    <Text style={styles.rechargeBtnText}>RECHARGE WALLET</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <ScrollView contentContainerStyle={styles.shareContent}>
+                  <View style={styles.shareGrid}>
+                    {[
+                      { name: 'whatsapp', label: 'WhatsApp', color: '#25D366' },
+                      { name: 'instagram', label: 'Story', color: '#E1306C' },
+                      { name: 'send-circle-outline', label: 'Message', color: colors.primary },
+                      { name: 'link-variant', label: 'Copy Link', color: colors.textPrimary },
+                      { name: 'shield-star-outline', label: 'Save', color: '#34C759' },
+                      { name: 'dots-horizontal-circle-outline', label: 'More', color: colors.textMuted },
+                    ].map((item, index) => (
+                      <TouchableOpacity 
+                        key={index} 
+                        style={[styles.shareOption, { width: (width - 96) / 3 }]}
+                        onPress={() => handleShareAction(item)}
+                      >
+                        <LinearGradient colors={[item.color + '22', item.color + '11']} style={styles.shareIcon}>
+                          {item.label === 'More' ? <NeuralMenuIcon size={24} color={item.color} /> : <MaterialCommunityIcons name={item.name} size={24} color={item.color} />}
+                        </LinearGradient>
+                        <Text style={[styles.shareLabel, { color: colors.textSecondary }]}>{item.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </ScrollView>
+              )}
+            </KeyboardAvoidingView>
+          </BlurView>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' },
+  sheetContainer: { position: 'absolute', left: 0, right: 0, overflow: 'hidden' },
+  blur: { flex: 1, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  header: { alignItems: 'center', paddingTop: 12, paddingBottom: 16, borderBottomWidth: 1 },
+  dragHandle: { width: 36, height: 4, borderRadius: 2, marginBottom: 16 },
+  titleRow: { width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20 },
+  title: { fontSize: 16, fontWeight: '900', letterSpacing: 2 },
+  closeButton: { width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center' },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  scrollContent: { padding: 20 },
+  commentItem: { flexDirection: 'row', marginBottom: 20 },
+  commentAvatar: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  commentAvatarImage: { width: 40, height: 40, borderRadius: 20, marginRight: 12, backgroundColor: '#111' },
+  avatarInitial: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  commentBody: { flex: 1 },
+  commentHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
+  commentUser: { fontWeight: 'bold', fontSize: 14 },
+  commentTime: { color: 'rgba(255,255,255,0.3)', fontSize: 11 },
+  commentText: { fontSize: 14, lineHeight: 20 },
+  inputWrapper: { padding: 20, borderTopWidth: 1 },
+  inputContainer: { flexDirection: 'row', alignItems: 'center', borderRadius: 24, paddingLeft: 16, paddingRight: 4, paddingVertical: 4 },
+  input: { flex: 1, minHeight: 40, paddingRight: 10 },
+  sendButton: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
+  giftHeader: { padding: 20, alignItems: 'center', borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
+  balanceLabel: { fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 8 },
+  balanceValue: { fontSize: 32, fontWeight: '900' },
+  giftScroll: { padding: 20 },
+  giftGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 15, justifyContent: 'center' },
+  giftItem: { alignItems: 'center', padding: 12, borderRadius: 20, borderWidth: 1, backgroundColor: 'rgba(255,255,255,0.03)' },
+  giftIconContainer: { width: 60, height: 60, borderRadius: 30, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  giftName: { fontSize: 11, fontWeight: 'bold', textAlign: 'center', marginBottom: 4 },
+  giftPriceRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  giftPrice: { color: '#FFCC00', fontSize: 12, fontWeight: 'bold' },
+  rechargeBtn: { margin: 20, height: 56, borderRadius: 28, backgroundColor: '#00CCFF', justifyContent: 'center', alignItems: 'center' },
+  rechargeBtnText: { color: '#000', fontWeight: '900', letterSpacing: 2 },
+  shareContent: { padding: 24 },
+  shareGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 24, justifyContent: 'center' },
+  shareOption: { alignItems: 'center' },
+  shareIcon: { width: 64, height: 64, borderRadius: 32, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  shareLabel: { fontSize: 12, fontWeight: '600' }
+});
+
+export default EngagementSheet;

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "287401084755",
+    "project_id": "twin-world",
+    "storage_bucket": "twin-world.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:287401084755:android:cff88084fd8691ae9cc3a6",
+        "android_client_info": {
+          "package_name": "com.music.twinwinworld.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDv4zjuKs9G7C4w8v7KT-Hk94QUmFpf5fM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

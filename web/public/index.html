@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Twin World | Neural Link</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: radial-gradient(circle at center, #050515 0%, #000 100%);
+            color: #fff;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        .container {
+            text-align: center;
+            z-index: 10;
+            padding: 20px;
+        }
+        .logo {
+            width: 120px;
+            height: 120px;
+            margin-bottom: 30px;
+            filter: drop-shadow(0 0 20px #00CCFF);
+            animation: pulse 2s infinite ease-in-out;
+            border-radius: 30px;
+        }
+        h1 {
+            font-size: 28px;
+            font-weight: 900;
+            letter-spacing: 6px;
+            margin-bottom: 10px;
+            background: linear-gradient(90deg, #FF3399, #00CCFF);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        p {
+            color: rgba(255, 255, 255, 0.4);
+            font-size: 12px;
+            letter-spacing: 3px;
+            text-transform: uppercase;
+            margin-bottom: 40px;
+        }
+        .btn {
+            display: inline-block;
+            padding: 18px 45px;
+            border-radius: 40px;
+            background: linear-gradient(90deg, #FF3399, #00CCFF);
+            color: #fff;
+            text-decoration: none;
+            font-weight: 900;
+            letter-spacing: 2px;
+            font-size: 13px;
+            box-shadow: 0 10px 30px rgba(0, 204, 255, 0.3);
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-transform: uppercase;
+        }
+        .btn:hover {
+            transform: translateY(-5px) scale(1.05);
+            box-shadow: 0 15px 40px rgba(255, 51, 153, 0.4);
+        }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); filter: drop-shadow(0 0 20px #00CCFF); }
+            50% { transform: scale(1.08); filter: drop-shadow(0 0 40px #FF3399); }
+        }
+        .bg-glow {
+            position: absolute;
+            width: 40vw;
+            height: 40vw;
+            background: radial-gradient(circle, #00CCFF33 0%, transparent 70%);
+            filter: blur(60px);
+            z-index: 0;
+            border-radius: 50%;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        .footer {
+            position: absolute;
+            bottom: 30px;
+            font-size: 10px;
+            color: rgba(255,255,255,0.2);
+            letter-spacing: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="bg-glow"></div>
+    <div class="container">
+        <!-- Using a placeholder logo since we don't have the web URL yet, will use local file when deployed -->
+        <img src="https://twinmobile.tech/logo.png" alt="Twin World" class="logo" id="logo" onerror="this.src='https://raw.githubusercontent.com/expo/expo/master/templates/expo-template-blank/assets/icon.png'">
+        <h1>TWIN WORLD</h1>
+        <p id="status">Initializing Neural Link...</p>
+        <a href="#" id="open-btn" class="btn" style="display: none;">Enter Dimension</a>
+    </div>
+    <div class="footer">TWIN WORLD SYSTEMS v2.7.9</div>
+
+    <script>
+        const path = window.location.pathname;
+        let schemeUrl = 'twinworld://';
+
+        if (path.startsWith('/@')) {
+            const username = path.substring(2);
+            schemeUrl += 'profile/' + username;
+        } else if (path.startsWith('/video/')) {
+            const videoId = path.substring(7);
+            schemeUrl += 'video/' + videoId;
+        } else if (path === '/' || path === '') {
+            schemeUrl += 'home';
+        } else {
+            // Generic fallback
+            schemeUrl += path.substring(1);
+        }
+
+        const statusText = document.getElementById('status');
+        const openBtn = document.getElementById('open-btn');
+        openBtn.href = schemeUrl;
+
+        // Attempt redirect
+        const attemptRedirect = () => {
+            statusText.innerText = 'Synchronizing Frequency...';
+            window.location.href = schemeUrl;
+            
+            setTimeout(() => {
+                statusText.innerText = 'Neural Drift Detected';
+                openBtn.style.display = 'inline-block';
+            }, 3000);
+        };
+
+        // Delay slightly for dramatic effect
+        setTimeout(attemptRedirect, 1500);
+    </script>
+</body>
+</html>

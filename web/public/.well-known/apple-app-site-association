@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appID": "YX28KZ28AJ.com.twinworld.app",
+        "paths": ["*", "/@*", "/video/*"]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["YX28KZ28AJ.com.twinworld.app"]
+  }
+}
