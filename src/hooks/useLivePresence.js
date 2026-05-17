@@ -42,6 +42,11 @@ export function useLivePresence(streamId, userId) {
 
     let mounted = true;
 
+    const existing = supabase.getChannels().find(c => c.topic === `realtime:live:${streamId}`);
+    if (existing) {
+      supabase.removeChannel(existing);
+    }
+
     const ch = supabase.channel(`live:${streamId}`, {
       config: {
         // Unique per mount — eliminates duplicate-channel conflicts on re-render
@@ -113,6 +118,12 @@ export function useObserveLiveViewers(streamId) {
     }
 
     let active = true;
+
+    const existing = supabase.getChannels().find(c => c.topic === `realtime:live:${streamId}`);
+    if (existing) {
+      supabase.removeChannel(existing);
+    }
+
     const channel = supabase.channel(`live:${streamId}`);
 
     const recalc = () => {
