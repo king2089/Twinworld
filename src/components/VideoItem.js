@@ -363,7 +363,7 @@ const VideoItem = React.memo(({
 
   // Observer-only viewer count — feed cards watch the count but don't track themselves as viewers.
   // Actual presence tracking (joining) happens only in VideoCallScreen.
-  const { viewerCount: liveViewerCount } = useObserveLiveViewers(
+  const { viewerCount: liveViewerCount, connected: liveConnected } = useObserveLiveViewers(
     isLive && isActive ? video.id : null
   );
 
@@ -939,23 +939,39 @@ const VideoItem = React.memo(({
                 blurRadius={20}
               />
               <View style={styles.liveOverlay}>
-                <SafeAvatar uri={video.user?.avatar_url} size={120} ringColor={vibe.primary} />
-                <Text style={styles.liveText}>BROADCASTING LIVE</Text>
-                <View style={styles.liveBadgeRow}>
-                   <Animated.View style={[styles.liveIndicator, { transform: [{ scale: livePulseAnim }] }]} />
-                   <Text style={styles.liveViewerCount}>{formatNumber(liveViewerCount)} VIEWERS</Text>
-                </View>
-                <TouchableOpacity 
-                  onPress={handleJoinDimension}
-                  disabled={isJoining}
-                  style={[styles.joinLiveBtn, { backgroundColor: isJoining ? 'rgba(255,255,255,0.1)' : vibe.primary }]}
-                >
-                  {isJoining ? (
-                    <ActivityIndicator color="#fff" size="small" />
-                  ) : (
-                    <Text style={styles.joinBtnText}>JOIN DIMENSION</Text>
-                  )}
-                </TouchableOpacity>
+                <SafeAvatar uri={video.user?.avatar_url} size={120} ringColor={liveConnected ? vibe.primary : 'rgba(255,255,255,0.2)'} />
+                <Text style={styles.liveText}>
+                  {liveConnected ? 'BROADCASTING LIVE' : 'NO LIVE BROADCASTING'}
+                </Text>
+                {liveConnected ? (
+                  <>
+                    <View style={styles.liveBadgeRow}>
+                       <Animated.View style={[styles.liveIndicator, { transform: [{ scale: livePulseAnim }] }]} />
+                       <Text style={styles.liveViewerCount}>{formatNumber(liveViewerCount)} VIEWERS</Text>
+                    </View>
+                    <TouchableOpacity 
+                      onPress={handleJoinDimension}
+                      disabled={isJoining}
+                      style={[styles.joinLiveBtn, { backgroundColor: isJoining ? 'rgba(255,255,255,0.1)' : vibe.primary }]}
+                    >
+                      {isJoining ? (
+                        <ActivityIndicator color="#fff" size="small" />
+                      ) : (
+                        <Text style={styles.joinBtnText}>JOIN DIMENSION</Text>
+                      )}
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.liveBadgeRow}>
+                       <View style={[styles.liveIndicator, { backgroundColor: 'rgba(255,255,255,0.3)', shadowOpacity: 0 }]} />
+                       <Text style={[styles.liveViewerCount, { color: 'rgba(255,255,255,0.4)' }]}>OFFLINE</Text>
+                    </View>
+                    <View style={[styles.joinLiveBtn, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1 }]}>
+                      <Text style={[styles.joinBtnText, { color: 'rgba(255,255,255,0.3)', letterSpacing: 1 }]}>TRANSMISSION OFFLINE</Text>
+                    </View>
+                  </>
+                )}
               </View>
             </View>
           ) : (

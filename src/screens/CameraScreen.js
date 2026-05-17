@@ -397,20 +397,16 @@ const CameraScreen = ({ navigation, route }) => {
     <View style={styles.container}>
       <StatusBar hidden />
       
-      {!isLive ? (
-        <CameraView 
-          ref={cameraRef}
-          style={StyleSheet.absoluteFill} 
-          onCameraReady={() => setIsCameraReady(true)}
-          facing={cameraType}
-          flash={flash}
-          enableTorch={flash === 'on' && isRecording}
-          mode={videoDuration === 'PHOTO' ? 'picture' : 'video'}
-          zoom={zoom}
-        />
-      ) : (
-        <RtcSurfaceView style={StyleSheet.absoluteFill} canvas={{ uid: 0 }} />
-      )}
+      <CameraView 
+        ref={cameraRef}
+        style={StyleSheet.absoluteFill} 
+        onCameraReady={() => setIsCameraReady(true)}
+        facing={cameraType}
+        flash={flash}
+        enableTorch={flash === 'on' && isRecording}
+        mode={videoDuration === 'PHOTO' ? 'picture' : 'video'}
+        zoom={zoom}
+      />
 
       {/* Sentient Enhancement Overlay */}
       {isEnhanced && (
