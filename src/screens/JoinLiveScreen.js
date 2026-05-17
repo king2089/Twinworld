@@ -95,9 +95,25 @@ export default function JoinLiveScreen({ route, navigation }) {
         forceNew: true,
       });
 
-      await new Promise((resolve, reject) => {
+      await new Promise((resolve) => {
+        let hasNavigated = false;
+
+        const navigateToCall = () => {
+          if (hasNavigated) return;
+          hasNavigated = true;
+          navigation.replace("VideoCall", {
+            channelName: data.streamUrl || `live_${liveRoomId}`,
+            streamId: liveRoomId,
+            isLive: true,
+            isHost: false,
+            otherUser: data.host,
+            viewerCount: data.viewerCount,
+          });
+        };
+
         const timeout = setTimeout(() => {
           console.warn("[Socket.io] Connection timeout. Bypassing socket gateway for resilient playback...");
+          navigateToCall();
           resolve();
         }, 4000);
 
@@ -112,27 +128,19 @@ export default function JoinLiveScreen({ route, navigation }) {
         });
 
         // Server confirms viewer joined successfully
-        socket.on('viewer-joined-confirmed', (confirmData) => {
+        socket.on('live-joined', () => {
           console.log("[Socket.io] Server confirmed viewer joined.");
           clearTimeout(timeout);
+          navigateToCall();
           resolve();
         });
 
         socket.on('connect_error', (error) => {
           console.warn("[Socket.io] Connection error:", error.message);
           clearTimeout(timeout);
+          navigateToCall();
           resolve(); // Bypass for resilient fallback during sandboxed testing
         });
-      });
-
-      // Navigate to destination VideoCall screen in AppNavigator
-      navigation.replace("VideoCall", {
-        channelName: data.streamUrl || `live_${liveRoomId}`,
-        streamId: liveRoomId,
-        isLive: true,
-        isHost: false,
-        otherUser: data.host,
-        viewerCount: data.viewerCount,
       });
     } catch (err) {
       console.log("[Quantum Link] Direct HTTP tunnel offline. Resolving database frequency via Supabase...");
