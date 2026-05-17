@@ -56,7 +56,7 @@ const { width, height } = Dimensions.get('window');
  */
 // ─── BROADCASTER NODE ───
 // Encapsulates heavy live hooks to prevent capture-thread freezing
-const BroadcasterNode = ({ liveStreamId, user, profile, recordingDuration, isLive }) => {
+const BroadcasterNode = ({ liveStreamId, user, profile, recordingDuration, isLive, onClose, onFlipCamera }) => {
   const { viewerCount, connected: presenceConnected } = useObserveLiveViewers(liveStreamId);
   const { comments, reactions, sendReaction } = useLiveComments(liveStreamId, {
     id: user?.id,
@@ -73,6 +73,8 @@ const BroadcasterNode = ({ liveStreamId, user, profile, recordingDuration, isLiv
       comments={comments}
       reactions={reactions}
       onReaction={sendReaction}
+      onClose={onClose}
+      onFlipCamera={onFlipCamera}
     />
   );
 };
@@ -456,49 +458,51 @@ const CameraScreen = ({ navigation, route }) => {
       <Animated.View style={[StyleSheet.absoluteFill, uiStyle]} pointerEvents="box-none">
         
         {/* TOP HUD: Add Sound & Close */}
-        <View style={[styles.topActions, { paddingTop: insets.top + 10 }]}>
-          {isRecording ? (
-            <View style={styles.recordingHUD}>
-              <View style={styles.recordingProgressBarContainer}>
-                <Animated.View 
-                  style={[
-                    styles.recordingProgressBar, 
-                    { 
-                      width: `${Math.min(100, (recordingDuration / (videoDuration === '15s' ? 15 : (videoDuration === '60s' ? 60 : 600))) * 100)}%`,
-                      backgroundColor: vibe.primary 
-                    }
-                  ]} 
-                />
+        {!isLive && (
+          <View style={[styles.topActions, { paddingTop: insets.top + 10 }]}>
+            {isRecording && cameraMode !== 'LIVE' ? (
+              <View style={styles.recordingHUD}>
+                <View style={styles.recordingProgressBarContainer}>
+                  <Animated.View 
+                    style={[
+                      styles.recordingProgressBar, 
+                      { 
+                        width: `${Math.min(100, (recordingDuration / (videoDuration === '15s' ? 15 : (videoDuration === '60s' ? 60 : 600))) * 100)}%`,
+                        backgroundColor: vibe.primary 
+                      }
+                    ]} 
+                  />
+                </View>
+                <View style={styles.recordingTimeContainer}>
+                  <View style={styles.recordingDot} />
+                  <Text style={styles.recordingTimeText}>
+                    {Math.floor(recordingDuration / 60).toString().padStart(2, '0')}:{(recordingDuration % 60).toString().padStart(2, '0')}
+                  </Text>
+                  <Text style={styles.recordingTotalTime}>
+                    / {videoDuration === '10m' ? '10:00' : (videoDuration === '60s' ? '01:00' : '00:15')}
+                  </Text>
+                </View>
               </View>
-              <View style={styles.recordingTimeContainer}>
-                <View style={styles.recordingDot} />
-                <Text style={styles.recordingTimeText}>
-                  {Math.floor(recordingDuration / 60).toString().padStart(2, '0')}:{(recordingDuration % 60).toString().padStart(2, '0')}
-                </Text>
-                <Text style={styles.recordingTotalTime}>
-                  / {videoDuration === '10m' ? '10:00' : (videoDuration === '60s' ? '01:00' : '00:15')}
-                </Text>
-              </View>
-            </View>
-          ) : (
-            <>
-              <TouchableOpacity onPress={() => navigation.goBack()} style={styles.closeBtn}>
-                <Ionicons name="close" size={28} color="#fff" />
-              </TouchableOpacity>
+            ) : (
+              <>
+                <TouchableOpacity onPress={() => navigation.goBack()} style={styles.closeBtn}>
+                  <Ionicons name="close" size={28} color="#fff" />
+                </TouchableOpacity>
 
-              <TouchableOpacity onPress={() => navigation.navigate('MusicPicker')} style={styles.musicPill}>
-                <NeuralBlur intensity={30} tint="dark" style={styles.musicPillBlur}>
-                  <Ionicons name="musical-notes" size={16} color="#fff" />
-                  <Text style={styles.musicText}>{selectedMusic?.title || 'Add sound'}</Text>
-                </NeuralBlur>
-              </TouchableOpacity>
+                <TouchableOpacity onPress={() => navigation.navigate('MusicPicker')} style={styles.musicPill}>
+                  <NeuralBlur intensity={30} tint="dark" style={styles.musicPillBlur}>
+                    <Ionicons name="musical-notes" size={16} color="#fff" />
+                    <Text style={styles.musicText}>{selectedMusic?.title || 'Add sound'}</Text>
+                  </NeuralBlur>
+                </TouchableOpacity>
 
-              <View style={styles.topRight}>
-                <View style={{ width: 26 }} />
-              </View>
-            </>
-          )}
-        </View>
+                <View style={styles.topRight}>
+                  <View style={{ width: 26 }} />
+                </View>
+              </>
+            )}
+          </View>
+        )}
 
         {/* ZOOM TELEMETRY HUD */}
         {!isRecording && (
@@ -571,58 +575,60 @@ const CameraScreen = ({ navigation, route }) => {
         </View>
 
         {/* RIGHT RAIL */}
-        <View style={styles.rightRail}>
-          {!isRecording && (
-            <TouchableOpacity onPress={toggleCameraType} style={styles.sideAction}>
-               <MaterialCommunityIcons name="camera-flip" size={26} color="#00CCFF" style={styles.sideIconShadow} />
-               <Text style={styles.sideLabel}>Flip</Text>
+        {!isLive && (
+          <View style={styles.rightRail}>
+            {!isRecording && (
+              <TouchableOpacity onPress={toggleCameraType} style={styles.sideAction}>
+                 <MaterialCommunityIcons name="camera-flip" size={26} color="#00CCFF" style={styles.sideIconShadow} />
+                 <Text style={styles.sideLabel}>Flip</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={toggleFlash} style={styles.sideAction}>
+               <MaterialCommunityIcons 
+                 name={flash === 'on' ? "flash" : flash === 'auto' ? "flash-auto" : "flash-outline"} 
+                 size={26} 
+                 color={flash !== 'off' ? "#FFE600" : "#fff"} 
+                 style={flash !== 'off' && styles.sideIconShadow}
+               />
+               <Text style={styles.sideLabel}>Flash</Text>
             </TouchableOpacity>
-          )}
-          <TouchableOpacity onPress={toggleFlash} style={styles.sideAction}>
-             <MaterialCommunityIcons 
-               name={flash === 'on' ? "flash" : flash === 'auto' ? "flash-auto" : "flash-outline"} 
-               size={26} 
-               color={flash !== 'off' ? "#FFE600" : "#fff"} 
-               style={flash !== 'off' && styles.sideIconShadow}
-             />
-             <Text style={styles.sideLabel}>Flash</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={toggleTimer} style={styles.sideAction}>
-             <MaterialCommunityIcons 
-               name={timer > 0 ? "timer-sand" : "timer-outline"} 
-               size={24} 
-               color={timer > 0 ? "#FF3399" : "#fff"} 
-             />
-             <Text style={styles.sideLabel}>{timer > 0 ? `${timer}s` : 'Timer'}</Text>
-          </TouchableOpacity>
+            <TouchableOpacity onPress={toggleTimer} style={styles.sideAction}>
+               <MaterialCommunityIcons 
+                 name={timer > 0 ? "timer-sand" : "timer-outline"} 
+                 size={24} 
+                 color={timer > 0 ? "#FF3399" : "#fff"} 
+               />
+               <Text style={styles.sideLabel}>{timer > 0 ? `${timer}s` : 'Timer'}</Text>
+            </TouchableOpacity>
 
-          {isRailExpanded && (
-            <>
-              <TouchableOpacity onPress={() => setShowFilters(!showFilters)} style={styles.sideAction}>
-                 <MaterialCommunityIcons 
-                   name="view-grid-outline" 
-                   size={24} 
-                   color={showFilters ? "#00CCFF" : "#fff"} 
-                   style={showFilters && styles.sideIconShadow}
-                 />
-                 <Text style={styles.sideLabel}>Lenses</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => { setIsEnhanced(!isEnhanced); triggerHaptic('impactLight'); }} style={styles.sideAction}>
-                 <MaterialCommunityIcons 
-                   name="auto-fix" 
-                   size={24} 
-                   color={isEnhanced ? "#FF3399" : "#fff"} 
-                   style={isEnhanced && styles.sideIconShadow}
-                 />
-                 <Text style={styles.sideLabel}>Enhance</Text>
-              </TouchableOpacity>
-            </>
-          )}
+            {isRailExpanded && (
+              <>
+                <TouchableOpacity onPress={() => setShowFilters(!showFilters)} style={styles.sideAction}>
+                   <MaterialCommunityIcons 
+                     name="view-grid-outline" 
+                     size={24} 
+                     color={showFilters ? "#00CCFF" : "#fff"} 
+                     style={showFilters && styles.sideIconShadow}
+                   />
+                   <Text style={styles.sideLabel}>Lenses</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => { setIsEnhanced(!isEnhanced); triggerHaptic('impactLight'); }} style={styles.sideAction}>
+                   <MaterialCommunityIcons 
+                     name="auto-fix" 
+                     size={24} 
+                     color={isEnhanced ? "#FF3399" : "#fff"} 
+                     style={isEnhanced && styles.sideIconShadow}
+                   />
+                   <Text style={styles.sideLabel}>Enhance</Text>
+                </TouchableOpacity>
+              </>
+            )}
 
-          <TouchableOpacity onPress={() => { setIsRailExpanded(!isRailExpanded); triggerHaptic('impactLight'); }} style={styles.sideAction}>
-             <Ionicons name={isRailExpanded ? "chevron-up" : "chevron-down"} size={24} color="#fff" />
-          </TouchableOpacity>
-        </View>
+            <TouchableOpacity onPress={() => { setIsRailExpanded(!isRailExpanded); triggerHaptic('impactLight'); }} style={styles.sideAction}>
+               <Ionicons name={isRailExpanded ? "chevron-up" : "chevron-down"} size={24} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Countdown Manifestation */}
         {countdown > 0 && (
@@ -692,79 +698,81 @@ const CameraScreen = ({ navigation, route }) => {
         )}
 
         {/* BOTTOM HUD: Modes & Shutter */}
-        <View style={[styles.bottomHUD, { paddingBottom: insets.bottom + 10 }]}>
-          
-          {/* Duration Selector */}
-          {!isRecording && cameraMode === 'CREATE' && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.durationSelector}>
-              {['10m', '60s', '15s'].map(d => (
-                <TouchableOpacity key={d} onPress={() => setVideoDuration(d)}>
-                  <Text style={[styles.durationText, videoDuration === d && styles.durationActive]}>{d}</Text>
+        {!isLive && (
+          <View style={[styles.bottomHUD, { paddingBottom: insets.bottom + 10 }]}>
+            
+            {/* Duration Selector */}
+            {!isRecording && cameraMode === 'CREATE' && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.durationSelector}>
+                {['10m', '60s', '15s'].map(d => (
+                  <TouchableOpacity key={d} onPress={() => setVideoDuration(d)}>
+                    <Text style={[styles.durationText, videoDuration === d && styles.durationActive]}>{d}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
+            <View style={styles.shutterRow}>
+              {/* Clips Icon Node */}
+              <TouchableOpacity onPress={pickVideo} style={styles.uploadContainer}>
+                <View style={styles.galleryPreview}>
+                  <Image 
+                    source={{ uri: 'file:///Users/kendallgipson/.gemini/antigravity/brain/be281ed5-741f-4e88-840f-4354f18490a4/premium_gallery_thumb_1778804015623.png' }} 
+                    style={styles.galleryThumb} 
+                  />
+                </View>
+                <Text style={styles.uploadText}>Clips</Text>
+              </TouchableOpacity>
+
+              {/* MAIN SENTIENT SHUTTER */}
+              <TouchableOpacity 
+                onPressIn={() => { orbScale.value = withSpring(1.2); }}
+                onPressOut={() => { orbScale.value = withSpring(1); }}
+                onPress={isRecording ? stopRecording : startRecordingFlow}
+                style={[styles.shutterContainer, { borderColor: cameraMode === 'LIVE' ? '#FF3399' : 'rgba(0, 204, 255, 0.4)' }]}
+              >
+                <Animated.View style={[styles.shutterOuter, orbStyle]}>
+                   <LinearGradient 
+                     colors={cameraMode === 'STORY 2.0' ? ['#FF3399', '#7B2FFF'] : ['#00CCFF', '#FF3399']} 
+                     start={{ x: 0, y: 0 }} 
+                     end={{ x: 1, y: 1 }} 
+                     style={[styles.shutterInner, isRecording && styles.shutterInnerActive]} 
+                   />
+                </Animated.View>
+              </TouchableOpacity>
+
+              {/* Effects Portal Node */}
+              <TouchableOpacity onPress={() => setShowFilters(true)} style={styles.effectsContainer}>
+                <View style={styles.effectsPreview}>
+                  <LinearGradient 
+                    colors={['#FF3399', '#7B2FFF', '#00CCFF']} 
+                    style={StyleSheet.absoluteFill}
+                  />
+                  <Ionicons name="sparkles" size={18} color="#fff" style={styles.effectsIcon} />
+                </View>
+                <Text style={styles.effectsText}>Effects</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Main Mode Switcher */}
+            <View style={styles.mainModes}>
+              <Animated.View style={[styles.modeIndicator, modeIndicatorStyle, { width: width / 3 - 40, left: (width / 3 - (width / 3 - 40)) / 2 }]} />
+              {['STORY 2.0', 'CREATE', 'LIVE'].map((m, i) => (
+                <TouchableOpacity 
+                  key={m} 
+                  style={[styles.modeTab, { width: width / 3 }]}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setCameraMode(m);
+                  }}
+                >
+                  <Text style={[styles.modeLabel, cameraMode === m && styles.modeLabelActive]}>{m}</Text>
                 </TouchableOpacity>
               ))}
-            </ScrollView>
-          )}
+            </View>
 
-          <View style={styles.shutterRow}>
-            {/* Clips Icon Node */}
-            <TouchableOpacity onPress={pickVideo} style={styles.uploadContainer}>
-              <View style={styles.galleryPreview}>
-                <Image 
-                  source={{ uri: 'file:///Users/kendallgipson/.gemini/antigravity/brain/be281ed5-741f-4e88-840f-4354f18490a4/premium_gallery_thumb_1778804015623.png' }} 
-                  style={styles.galleryThumb} 
-                />
-              </View>
-              <Text style={styles.uploadText}>Clips</Text>
-            </TouchableOpacity>
-
-            {/* MAIN SENTIENT SHUTTER */}
-            <TouchableOpacity 
-              onPressIn={() => { orbScale.value = withSpring(1.2); }}
-              onPressOut={() => { orbScale.value = withSpring(1); }}
-              onPress={isRecording ? stopRecording : startRecordingFlow}
-              style={[styles.shutterContainer, { borderColor: cameraMode === 'LIVE' ? '#FF3399' : 'rgba(0, 204, 255, 0.4)' }]}
-            >
-              <Animated.View style={[styles.shutterOuter, orbStyle]}>
-                 <LinearGradient 
-                   colors={cameraMode === 'STORY 2.0' ? ['#FF3399', '#7B2FFF'] : ['#00CCFF', '#FF3399']} 
-                   start={{ x: 0, y: 0 }} 
-                   end={{ x: 1, y: 1 }} 
-                   style={[styles.shutterInner, isRecording && styles.shutterInnerActive]} 
-                 />
-              </Animated.View>
-            </TouchableOpacity>
-
-            {/* Effects Portal Node */}
-            <TouchableOpacity onPress={() => setShowFilters(true)} style={styles.effectsContainer}>
-              <View style={styles.effectsPreview}>
-                <LinearGradient 
-                  colors={['#FF3399', '#7B2FFF', '#00CCFF']} 
-                  style={StyleSheet.absoluteFill}
-                />
-                <Ionicons name="sparkles" size={18} color="#fff" style={styles.effectsIcon} />
-              </View>
-              <Text style={styles.effectsText}>Effects</Text>
-            </TouchableOpacity>
           </View>
-
-          {/* Main Mode Switcher */}
-          <View style={styles.mainModes}>
-            <Animated.View style={[styles.modeIndicator, modeIndicatorStyle, { width: width / 3 - 40, left: (width / 3 - (width / 3 - 40)) / 2 }]} />
-            {['STORY 2.0', 'CREATE', 'LIVE'].map((m, i) => (
-              <TouchableOpacity 
-                key={m} 
-                style={[styles.modeTab, { width: width / 3 }]}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  setCameraMode(m);
-                }}
-              >
-                <Text style={[styles.modeLabel, cameraMode === m && styles.modeLabelActive]}>{m}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-        </View>
+        )}
 
         {cameraMode === 'STORY 2.0' && !isRecording && (
           <View style={{ position: 'absolute', top: height * 0.15, width: '100%', alignItems: 'center', pointerEvents: 'none' }}>
@@ -782,6 +790,8 @@ const CameraScreen = ({ navigation, route }) => {
             profile={profile} 
             recordingDuration={recordingDuration} 
             isLive={isLive}
+            onClose={stopRecording}
+            onFlipCamera={toggleCameraType}
           />
         )}
 

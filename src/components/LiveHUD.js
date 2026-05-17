@@ -33,6 +33,8 @@ export function LiveHUD({
   comments = [],
   reactions = [],
   onReaction,
+  onClose,
+  onFlipCamera,
 }) {
   const { vibe } = useTheme();
   
@@ -66,16 +68,27 @@ export function LiveHUD({
           </NeuralBlur>
         </View>
 
-        <View style={styles.topRight}>
-          <NeuralBlur intensity={30} tint="dark" style={styles.aiBadge}>
-            <Ionicons name="chatbubble-ellipses" size={12} color="#00FFCC" />
-            <Text style={styles.aiLabel}>Twin AI Cast</Text>
+        <TouchableOpacity style={styles.topRight} onPress={onClose} activeOpacity={0.8}>
+          <NeuralBlur intensity={30} tint="dark" style={styles.endBadge}>
+            <View style={styles.endDot} />
+            <Text style={styles.endLabel}>END LIVE</Text>
           </NeuralBlur>
-        </View>
+        </TouchableOpacity>
       </View>
 
       {/* ─── REACTION RAIL ─── */}
       <View style={styles.rightRail}>
+        {/* Flip Camera Action */}
+        <TouchableOpacity 
+          style={[styles.reactBtnWrapper, { marginBottom: 8 }]} 
+          onPress={onFlipCamera}
+          activeOpacity={0.7}
+        >
+          <NeuralBlur intensity={30} tint="dark" style={styles.reactBtn}>
+            <Ionicons name="camera-reverse" size={22} color="#00CCFF" />
+          </NeuralBlur>
+        </TouchableOpacity>
+
         {['❤️', '🔥', '👏'].map((emoji) => (
           <TouchableOpacity 
             key={emoji}
@@ -257,4 +270,17 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 4,
   },
+  endBadge: { 
+    flexDirection: 'row', 
+    alignItems: 'center', 
+    paddingHorizontal: 12, 
+    paddingVertical: 8, 
+    borderRadius: 20, 
+    gap: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 45, 85, 0.4)',
+    backgroundColor: 'rgba(255, 45, 85, 0.1)',
+  },
+  endLabel: { color: '#FF2D55', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  endDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#FF2D55' },
 });
