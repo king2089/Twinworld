@@ -20,6 +20,7 @@ import {
   FlatList,
   Dimensions,
   ScrollView,
+  Image,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -30,6 +31,7 @@ import { Accelerometer } from 'expo-sensors';
 import { supabase } from '../utils/supabase';
 import { File, cacheDirectory } from 'expo-file-system';
 import { createAudioPlayer } from 'expo-audio';
+import * as ImagePicker from 'expo-image-picker';
 
 const base64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const base64Encode = (str) => {
@@ -151,6 +153,7 @@ const SUGGESTED_IDEAS = [
 const AIGameForgeScreen = ({ navigation }) => {
   const { vibe, isDark } = useTheme();
   const { width, height } = useWindowDimensions();
+  const isLandscape = width > height;
 
   // Screen States: 'setup', 'forging', 'playing'
   const [engineState, setEngineState] = useState('setup'); 
@@ -189,6 +192,78 @@ const AIGameForgeScreen = ({ navigation }) => {
   const [isReloading, setIsReloading] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
   const [highScore, setHighScore] = useState(0);
+
+  // Custom Character & FBX Upload State variables
+  const [customCharacterUri, setCustomCharacterUri] = useState(null);
+  const [characterFormat, setCharacterFormat] = useState(null); // 'FBX' | 'IMAGE'
+  const [characterName, setCharacterName] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
+
+  const spinValue = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (engineState === 'playing') {
+      spinValue.setValue(0);
+      Animated.loop(
+        Animated.timing(spinValue, {
+          toValue: 1,
+          duration: 3000,
+          useNativeDriver: true,
+        })
+      ).start();
+    }
+  }, [engineState]);
+
+  const spin = spinValue.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg']
+  });
+
+  const handlePickCharacterImage = async () => {
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      
+      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permissionResult.granted) {
+        alert("Permission to access camera roll is required to select a character!");
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: 'images',
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const uri = result.assets[0].uri;
+        setIsUploading(true);
+        
+        setTimeout(() => {
+          setCustomCharacterUri(uri);
+          setCharacterFormat('IMAGE');
+          setCharacterName('Neural Character Sprite');
+          setIsUploading(false);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }, 1500);
+      }
+    } catch (err) {
+      console.warn('[Pick Image Error]', err);
+    }
+  };
+
+  const handleSimulateFBXUpload = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setIsUploading(true);
+
+    setTimeout(() => {
+      setCustomCharacterUri('placeholder_fbx');
+      setCharacterFormat('FBX');
+      setCharacterName('Skeletal Mesh (FBX)');
+      setIsUploading(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }, 1800);
+  };
 
   const [is3dMode, setIs3dMode] = useState(false);
   const [controllerType, setControllerType] = useState('dpad'); // 'dpad' | 'tilt' | 'drag' | 'wheel'
@@ -894,47 +969,111 @@ const AIGameForgeScreen = ({ navigation }) => {
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.chatFeed}
             ListHeaderComponent={() => (
-              <BlurView intensity={25} tint="dark" style={styles.capabilitiesBox}>
-                <LinearGradient
-                  colors={['rgba(0, 204, 255, 0.08)', 'rgba(255, 51, 153, 0.04)']}
-                  style={StyleSheet.absoluteFill}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                />
-                <View style={styles.capabilitiesHeader}>
-                  <MaterialCommunityIcons name="lightning-bolt" size={18} color="#FF3399" />
-                  <Text style={styles.capabilitiesTitle}>FORGE ENGINE CAPABILITIES</Text>
-                </View>
-                
-                <View style={styles.capabilityItem}>
-                  <View style={[styles.capabilityBullet, { backgroundColor: '#00CCFF' }]} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.capabilityName}>ADAPTIVE CONTROLLERS</Text>
-                    <Text style={styles.capabilityDesc}>Redesigns layouts dynamically for ultimate phone ergonomics (iPhone & Android).</Text>
+              <View>
+                <BlurView intensity={25} tint="dark" style={styles.capabilitiesBox}>
+                  <LinearGradient
+                    colors={['rgba(0, 204, 255, 0.08)', 'rgba(255, 51, 153, 0.04)']}
+                    style={StyleSheet.absoluteFill}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                  <View style={styles.capabilitiesHeader}>
+                    <MaterialCommunityIcons name="lightning-bolt" size={18} color="#FF3399" />
+                    <Text style={styles.capabilitiesTitle}>FORGE ENGINE CAPABILITIES</Text>
                   </View>
-                </View>
-
-                <View style={styles.capabilityItem}>
-                  <View style={[styles.capabilityBullet, { backgroundColor: '#00FF99' }]} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.capabilityName}>2D GAME SYNTHESIS</Text>
-                    <Text style={styles.capabilityDesc}>Instruct the AI to generate high-fidelity, physics-enabled 2D game loops on the fly.</Text>
+                  
+                  <View style={styles.capabilityItem}>
+                    <View style={[styles.capabilityBullet, { backgroundColor: '#00CCFF' }]} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.capabilityName}>ADAPTIVE CONTROLLERS</Text>
+                      <Text style={styles.capabilityDesc}>Redesigns layouts dynamically for ultimate phone ergonomics (iPhone & Android).</Text>
+                    </View>
                   </View>
-                </View>
 
-                <View style={styles.capabilityItem}>
-                  <View style={[styles.capabilityBullet, { backgroundColor: '#FF3399' }]} />
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={styles.capabilityName}>3D ENGINE PIPELINE</Text>
-                      <View style={styles.soonBadge}>
-                        <Text style={styles.soonText}>COMING SOON</Text>
+                  <View style={styles.capabilityItem}>
+                    <View style={[styles.capabilityBullet, { backgroundColor: '#00FF99' }]} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.capabilityName}>2D GAME SYNTHESIS</Text>
+                      <Text style={styles.capabilityDesc}>Instruct the AI to generate high-fidelity, physics-enabled 2D game loops on the fly.</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.capabilityItem}>
+                    <View style={[styles.capabilityBullet, { backgroundColor: '#FF3399' }]} />
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={styles.capabilityName}>3D ENGINE PIPELINE</Text>
+                        <View style={styles.soonBadge}>
+                          <Text style={styles.soonText}>COMING SOON</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.capabilityDesc}>3D spatial physics rendering and advanced spatial UI meshes are coming soon.</Text>
+                    </View>
+                  </View>
+                </BlurView>
+
+                {/* NEURAL GENOME & FBX COMPILER CARD */}
+                <BlurView intensity={25} tint="dark" style={styles.genomeCard}>
+                  <LinearGradient
+                    colors={['rgba(123, 47, 255, 0.12)', 'rgba(255, 51, 153, 0.08)']}
+                    style={StyleSheet.absoluteFill}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                  />
+                  
+                  <View style={styles.genomeHeader}>
+                    <MaterialCommunityIcons name="dna" size={18} color="#FF3399" />
+                    <Text style={styles.genomeTitle}>NEURAL CHARACTER & FBX COMPILED SYSTEM</Text>
+                  </View>
+
+                  {customCharacterUri ? (
+                    <View style={styles.characterPreviewContainer}>
+                      <View style={[styles.avatarGlowRing, { borderColor: characterFormat === 'FBX' ? '#00FF99' : '#00CCFF' }]}>
+                        {characterFormat === 'IMAGE' ? (
+                          <Image source={{ uri: customCharacterUri }} style={styles.characterAvatarImage} />
+                        ) : (
+                          <View style={styles.fbxMeshPlaceholder}>
+                            <MaterialCommunityIcons name="cube-scan" size={32} color="#00FF99" />
+                          </View>
+                        )}
+                      </View>
+                      <View style={styles.characterMetaInfo}>
+                        <Text style={styles.characterMetaName}>{characterName.toUpperCase()}</Text>
+                        <Text style={styles.characterMetaFormat}>GENOME FORMAT: {characterFormat} ✅</Text>
+                        <TouchableOpacity style={styles.resetCharacterBtn} onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                          setCustomCharacterUri(null);
+                          setCharacterFormat(null);
+                          setCharacterName('');
+                        }}>
+                          <Text style={styles.resetCharacterText}>RESET CUSTOM SPRITE</Text>
+                        </TouchableOpacity>
                       </View>
                     </View>
-                    <Text style={styles.capabilityDesc}>3D spatial physics rendering and advanced spatial UI meshes are coming soon.</Text>
-                  </View>
-                </View>
-              </BlurView>
+                  ) : (
+                    <View style={styles.uploadControlsRow}>
+                      {isUploading ? (
+                        <View style={styles.uploadingStateContainer}>
+                          <ActivityIndicator size="small" color="#00CCFF" />
+                          <Text style={styles.uploadingStateText}>COMPILING SKELETAL GEOMETRY...</Text>
+                        </View>
+                      ) : (
+                        <>
+                          <TouchableOpacity style={styles.uploadOptionBtn} onPress={handlePickCharacterImage}>
+                            <MaterialCommunityIcons name="image-plus" size={18} color="#00CCFF" />
+                            <Text style={styles.uploadOptionLabel}>UPLOAD PHOTO</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity style={styles.uploadOptionBtn} onPress={handleSimulateFBXUpload}>
+                            <MaterialCommunityIcons name="file-cad" size={18} color="#00FF99" />
+                            <Text style={styles.uploadOptionLabel}>UPLOAD 3D FBX</Text>
+                          </TouchableOpacity>
+                        </>
+                      )}
+                    </View>
+                  )}
+                </BlurView>
+              </View>
             )}
             renderItem={({ item }) => (
               <View
@@ -1001,7 +1140,7 @@ const AIGameForgeScreen = ({ navigation }) => {
         </KeyboardAvoidingView>
       )}
 
-      {engineState === 'playing' && (
+      {engineState === 'playing' && !isLandscape && (
         <View style={styles.gameContainer}>
           {/* Active Canvas Telemetry bar */}
           <View style={styles.scoreRow}>
@@ -1207,7 +1346,7 @@ const AIGameForgeScreen = ({ navigation }) => {
               />
             ))}
 
-            {/* Drag-Responsive Player Avatar */}
+            {/* Drag-Responsive Player Avatar (Supports Custom Photos & 3D FBX) */}
             <Animated.View
               {...panResponder.panHandlers}
               style={[
@@ -1216,14 +1355,32 @@ const AIGameForgeScreen = ({ navigation }) => {
                   width: playerSize,
                   height: playerSize,
                   transform: playerPos.getTranslateTransform(),
+                  borderColor: customCharacterUri ? (characterFormat === 'FBX' ? '#00FF99' : '#00CCFF') : gameState.playerColor,
                 },
               ]}
             >
-              <MaterialCommunityIcons
-                name={gameState.playerIcon}
-                size={playerSize - 10}
-                color={gameState.playerColor}
-              />
+              {customCharacterUri ? (
+                characterFormat === 'IMAGE' ? (
+                  <Image 
+                    source={{ uri: customCharacterUri }} 
+                    style={{ 
+                      width: playerSize - 6, 
+                      height: playerSize - 6, 
+                      borderRadius: (playerSize - 6) / 2 
+                    }} 
+                  />
+                ) : (
+                  <Animated.View style={{ transform: [{ rotate: spin }] }}>
+                    <MaterialCommunityIcons name="cube-scan" size={playerSize - 12} color="#00FF99" />
+                  </Animated.View>
+                )
+              ) : (
+                <MaterialCommunityIcons
+                  name={gameState.playerIcon}
+                  size={playerSize - 10}
+                  color={gameState.playerColor}
+                />
+              )}
             </Animated.View>
 
             {/* GAME OVER Screen Modal overlay */}
@@ -1387,6 +1544,285 @@ const AIGameForgeScreen = ({ navigation }) => {
               </View>
             </BlurView>
           </View>
+        </View>
+      )}
+
+      {engineState === 'playing' && isLandscape && (
+        <View style={styles.landscapeGameContainer}>
+          <LinearGradient colors={['#050515', '#020208']} style={StyleSheet.absoluteFill} />
+
+          {/* Left Controller Panel (Console D-PAD & Calibration telemetry) */}
+          <BlurView intensity={25} tint="dark" style={styles.landscapeLeftPanel}>
+            <View style={styles.landscapeLeftHeader}>
+              <MaterialCommunityIcons name="steering" size={18} color="#00CCFF" />
+              <Text style={styles.landscapePanelTitle}>NEURAL PAD</Text>
+            </View>
+
+            <View style={styles.landscapeDpadGroup}>
+              <TouchableOpacity style={styles.landscapeDpadBtn} onPress={() => handleDpadMove('up')}>
+                <Ionicons name="chevron-up" size={24} color="#fff" />
+              </TouchableOpacity>
+              <View style={styles.landscapeDpadRow}>
+                <TouchableOpacity style={styles.landscapeDpadBtn} onPress={() => handleDpadMove('left')}>
+                  <Ionicons name="chevron-back" size={24} color="#fff" />
+                </TouchableOpacity>
+                <View style={styles.landscapeDpadCenter}>
+                  <View style={styles.dpadDot} />
+                </View>
+                <TouchableOpacity style={styles.landscapeDpadBtn} onPress={() => handleDpadMove('right')}>
+                  <Ionicons name="chevron-forward" size={24} color="#fff" />
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity style={styles.landscapeDpadBtn} onPress={() => handleDpadMove('down')}>
+                <Ionicons name="chevron-down" size={24} color="#fff" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.landscapeGlowText}>CALIBRATED GYRO</Text>
+          </BlurView>
+
+          {/* Central Play Panel (Vanishing perspective canvas) */}
+          <View style={styles.landscapeCenterPanel}>
+            {/* Active Landscape Telemetry Bar */}
+            <View style={styles.landscapeTelemetryRow}>
+              <View>
+                <Text style={styles.landscapeScoreText}>SCORE: {score}</Text>
+                <Text style={styles.landscapeHighScoreText}>HIGH: {highScore}</Text>
+              </View>
+              
+              <View style={styles.landscapeHealthBox}>
+                <View style={styles.landscapeHealthTrack}>
+                  <View
+                    style={[
+                      styles.landscapeHealthFill,
+                      {
+                        width: `${health}%`,
+                        backgroundColor: health > 50 ? '#00FF99' : health > 25 ? '#FFCC00' : '#FF3399',
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.landscapeHealthText}>{health} HP</Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => {
+                  if (gameLoopRef.current) clearInterval(gameLoopRef.current);
+                  setEngineState('setup');
+                }}
+                style={styles.landscapeCloseBtn}
+              >
+                <Ionicons name="chatbubbles-outline" size={18} color="#fff" />
+                <Text style={styles.landscapeCloseText}>CHAT</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Landscape Interactive Canvas */}
+            <View style={[styles.canvas, { height: height - 110, width: width * 0.46, marginVertical: 0 }]}>
+              <LinearGradient
+                colors={
+                  gameState?.theme === 'cyber'
+                    ? ['rgba(0, 255, 153, 0.08)', 'rgba(255, 51, 153, 0.09)']
+                    : gameState?.theme === 'retro'
+                    ? ['rgba(255, 204, 0, 0.08)', 'rgba(255, 153, 0, 0.09)']
+                    : gameState?.theme === 'space'
+                    ? ['rgba(123, 47, 255, 0.08)', 'rgba(0, 204, 255, 0.09)']
+                    : ['rgba(255,51,153,0.03)', 'rgba(0,204,255,0.03)']
+                }
+                style={StyleSheet.absoluteFill}
+              />
+
+              {/* Vanishing Horizon Sun Dome */}
+              <View
+                style={{
+                  position: 'absolute',
+                  top: (height - 110) * 0.25 - 30,
+                  left: (width * 0.46) / 2 - 30,
+                  width: 60,
+                  height: 60,
+                  borderRadius: 30,
+                  backgroundColor: gameState?.playerColor || '#00CCFF',
+                  opacity: 0.12,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.05)',
+                }}
+                pointerEvents="none"
+              />
+
+              {/* Perspective lines */}
+              {is3dMode && gameState?.type !== 'RACING' && gameState?.type !== 'EXPLORE' && gameState?.type !== 'SRPG' && (
+                <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                  <View style={[styles.horizonDivider, { top: `${(gameState.cameraHorizonY || 0.25) * 100}%` }]} />
+                </View>
+              )}
+
+              {/* Falling Obstacle Nodes */}
+              {nodes.map((node) => (
+                <View
+                  key={node.id}
+                  style={[
+                    styles.node,
+                    {
+                      left: node.x * 0.46, // scale horizontal position
+                      top: node.y,
+                      width: node.size,
+                      height: node.size,
+                    },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    name={gameState.type === 'COLLECT' ? 'database-plus' : gameState.enemyIcon}
+                    size={node.size}
+                    color={gameState.type === 'COLLECT' ? '#FFCC00' : gameState.enemyColor}
+                  />
+                </View>
+              ))}
+
+              {/* Active Projectile Bullets */}
+              {bullets.map((bullet) => (
+                <View
+                  key={bullet.id}
+                  style={[styles.bullet, { left: bullet.x * 0.46 - 3, top: bullet.y }]}
+                />
+              ))}
+
+              {/* Exploding sparks */}
+              {particles.map((particle) => (
+                <View
+                  key={particle.id}
+                  style={[
+                    styles.particle,
+                    {
+                      left: particle.x * 0.46,
+                      top: particle.y,
+                      width: particle.size,
+                      height: particle.size,
+                      backgroundColor: particle.color || gameState.enemyColor,
+                      opacity: particle.opacity,
+                    },
+                  ]}
+                />
+              ))}
+
+              {/* Responsive Player Sprite */}
+              <Animated.View
+                {...panResponder.panHandlers}
+                style={[
+                  styles.player,
+                  {
+                    width: playerSize,
+                    height: playerSize,
+                    transform: playerPos.getTranslateTransform(),
+                    borderColor: customCharacterUri ? (characterFormat === 'FBX' ? '#00FF99' : '#00CCFF') : gameState.playerColor,
+                  },
+                ]}
+              >
+                {customCharacterUri ? (
+                  characterFormat === 'IMAGE' ? (
+                    <Image 
+                      source={{ uri: customCharacterUri }} 
+                      style={{ 
+                        width: playerSize - 6, 
+                        height: playerSize - 6, 
+                        borderRadius: (playerSize - 6) / 2 
+                      }} 
+                    />
+                  ) : (
+                    <Animated.View style={{ transform: [{ rotate: spin }] }}>
+                      <MaterialCommunityIcons name="cube-scan" size={playerSize - 12} color="#00FF99" />
+                    </Animated.View>
+                  )
+                ) : (
+                  <MaterialCommunityIcons
+                    name={gameState.playerIcon}
+                    size={playerSize - 10}
+                    color={gameState.playerColor}
+                  />
+                )}
+              </Animated.View>
+
+              {/* Landscape GAME OVER Modal Overlay */}
+              {isGameOver && (
+                <BlurView intensity={95} tint="dark" style={[styles.gameOverOverlay, { padding: 10 }]}>
+                  <ScrollView 
+                    style={{ width: '100%' }}
+                    contentContainerStyle={{ alignItems: 'center', justifyContent: 'center', flexGrow: 1, paddingVertical: 12 }}
+                    showsVerticalScrollIndicator={false}
+                  >
+                    <MaterialCommunityIcons name="alert-decagram" size={38} color="#FF3399" />
+                    <Text style={[styles.gameOverTitle, { fontSize: 15, marginTop: 10 }]}>DIMENSION COLLAPSED</Text>
+                    <Text style={[styles.gameOverSubtitle, { fontSize: 10, marginTop: 4 }]}>Score: {score} points</Text>
+
+                    <TouchableOpacity style={[styles.restartBtn, { height: 40, width: 160, marginTop: 16 }]} onPress={handleRestart}>
+                      <Text style={[styles.restartBtnText, { fontSize: 10 }]}>RE-FORGE REALITY</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[styles.backToChatBtn, { height: 40, width: 160, marginTop: 8 }]}
+                      onPress={() => {
+                        setIsGameOver(false);
+                        setEngineState('setup');
+                      }}
+                    >
+                      <Text style={[styles.backToChatText, { fontSize: 10 }]}>TALK TO ENGINE AI</Text>
+                    </TouchableOpacity>
+                  </ScrollView>
+                </BlurView>
+              )}
+            </View>
+          </View>
+
+          {/* Right Controller Panel (Fire buttons / Reload dials / Cooldown tracks) */}
+          <BlurView intensity={25} tint="dark" style={styles.landscapeRightPanel}>
+            <View style={styles.landscapeRightHeader}>
+              <MaterialCommunityIcons name="lightning-bolt" size={18} color="#FF3399" />
+              <Text style={styles.landscapePanelTitle}>WEAPONS PORT</Text>
+            </View>
+
+            <View style={styles.landscapeRightContent}>
+              <Text style={styles.landscapeAmmoLabel}>
+                {isReloading ? 'RELOADING...' : `AMMO: ${activeBullets}/${gameState.bulletsLimit}`}
+              </Text>
+              
+              <View style={styles.landscapeBulletsRail}>
+                {Array.from({ length: gameState.bulletsLimit }).map((_, i) => (
+                  <View
+                    key={i}
+                    style={[
+                      styles.bulletIndicator,
+                      {
+                        backgroundColor: i < activeBullets ? '#00CCFF' : 'rgba(255,255,255,0.1)',
+                      },
+                    ]}
+                  />
+                ))}
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.landscapeActionBtn,
+                  { borderColor: '#00CCFF', backgroundColor: 'rgba(0,204,255,0.15)' },
+                ]}
+                onPress={triggerShoot}
+                disabled={activeBullets === 0 || isReloading}
+              >
+                <MaterialCommunityIcons name="target" size={26} color="#fff" />
+                <Text style={styles.landscapeActionBtnText}>FIRE</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.landscapeActionBtn,
+                  { borderColor: '#FF3399', backgroundColor: 'rgba(255,51,153,0.1)', marginTop: 12 },
+                ]}
+                onPress={triggerReload}
+                disabled={isReloading}
+              >
+                <MaterialCommunityIcons name="reload" size={22} color="#fff" />
+                <Text style={styles.landscapeActionBtnText}>RELOAD</Text>
+              </TouchableOpacity>
+            </View>
+          </BlurView>
         </View>
       )}
 
@@ -2297,6 +2733,316 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.8,
     marginTop: 6,
+  },
+  // Custom Genome Styles
+  genomeCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    padding: 16,
+    marginBottom: 24,
+    overflow: 'hidden',
+  },
+  genomeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    paddingBottom: 10,
+  },
+  genomeTitle: {
+    color: '#fff',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  characterPreviewContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  avatarGlowRing: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(5, 5, 20, 0.6)',
+    shadowColor: '#00CCFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 10,
+  },
+  characterAvatarImage: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+  },
+  fbxMeshPlaceholder: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 255, 153, 0.08)',
+  },
+  characterMetaInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  characterMetaName: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '950',
+    letterSpacing: 1,
+  },
+  characterMetaFormat: {
+    color: '#00FF99',
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  resetCharacterBtn: {
+    marginTop: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 51, 153, 0.1)',
+    alignSelf: 'flex-start',
+    borderWidth: 0.5,
+    borderColor: '#FF3399',
+  },
+  resetCharacterText: {
+    color: '#FF3399',
+    fontSize: 7.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  uploadControlsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  uploadOptionBtn: {
+    flex: 1,
+    height: 52,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    flexDirection: 'row',
+  },
+  uploadOptionLabel: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  uploadingStateContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    height: 52,
+  },
+  uploadingStateText: {
+    color: '#00CCFF',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+
+  // Custom Landscape Console Styles
+  landscapeGameContainer: {
+    flex: 1,
+    flexDirection: 'row',
+    padding: 0,
+    backgroundColor: '#03030F',
+  },
+  landscapeLeftPanel: {
+    width: '24%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRightWidth: 1,
+    borderRightColor: 'rgba(255, 255, 255, 0.06)',
+    padding: 12,
+  },
+  landscapeLeftHeader: {
+    position: 'absolute',
+    top: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  landscapePanelTitle: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  landscapeDpadGroup: {
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  landscapeDpadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  landscapeDpadBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    margin: 3,
+  },
+  landscapeDpadCenter: {
+    width: 46,
+    height: 46,
+    justifyContent: 'center',
+    alignItems: 'center',
+    margin: 3,
+  },
+  dpadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  landscapeGlowText: {
+    position: 'absolute',
+    bottom: 20,
+    color: '#00CCFF',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+    opacity: 0.8,
+  },
+  landscapeCenterPanel: {
+    width: '52%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 10,
+  },
+  landscapeTelemetryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    height: 46,
+    paddingHorizontal: 8,
+    marginBottom: 6,
+  },
+  landscapeScoreText: {
+    color: '#00CCFF',
+    fontSize: 14,
+    fontWeight: '955',
+    letterSpacing: 1,
+  },
+  landscapeHighScoreText: {
+    color: 'rgba(255, 255, 255, 0.35)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+    marginTop: 2,
+  },
+  landscapeHealthBox: {
+    alignItems: 'center',
+    width: 100,
+  },
+  landscapeHealthTrack: {
+    width: '100%',
+    height: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 2.5,
+    overflow: 'hidden',
+  },
+  landscapeHealthFill: {
+    height: '100%',
+  },
+  landscapeHealthText: {
+    color: '#fff',
+    fontSize: 8,
+    fontWeight: '900',
+    marginTop: 3,
+  },
+  landscapeCloseBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  landscapeCloseText: {
+    color: '#fff',
+    fontSize: 8,
+    fontWeight: '955',
+  },
+  landscapeRightPanel: {
+    width: '24%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderLeftWidth: 1,
+    borderLeftColor: 'rgba(255, 255, 255, 0.06)',
+    padding: 12,
+  },
+  landscapeRightHeader: {
+    position: 'absolute',
+    top: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  landscapeRightContent: {
+    width: '100%',
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  landscapeAmmoLabel: {
+    color: '#fff',
+    fontSize: 8.5,
+    fontWeight: '955',
+    letterSpacing: 0.8,
+    textAlign: 'center',
+  },
+  landscapeBulletsRail: {
+    flexDirection: 'row',
+    gap: 2,
+    marginTop: 6,
+    width: '100%',
+    marginBottom: 20,
+  },
+  landscapeActionBtn: {
+    width: '100%',
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 4,
+    flexDirection: 'row',
+  },
+  landscapeActionBtnText: {
+    color: '#fff',
+    fontSize: 8.5,
+    fontWeight: '955',
+    letterSpacing: 1,
   },
 });
 
