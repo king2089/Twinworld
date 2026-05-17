@@ -93,17 +93,17 @@ export default function JoinLiveScreen({ route, navigation }) {
         streamId: liveRoomId,
         isLive: true,
         isHost: false,
-        host: data.host,
+        otherUser: data.host,
         viewerCount: data.viewerCount,
       });
     } catch (err) {
       console.log("[Quantum Link] Direct HTTP tunnel offline. Resolving database frequency via Supabase...");
 
-      // B: Resilient Fallback - Pull direct from real-time database records
+      // B: Resilient Fallback - Pull direct from real-time database records with host profile
       try {
         const { data: streamData, error: dbError } = await supabase
           .from('live_streams')
-          .select('*')
+          .select('*, profiles:user_id(*)')
           .eq('id', liveRoomId)
           .single();
 
@@ -118,6 +118,8 @@ export default function JoinLiveScreen({ route, navigation }) {
           streamId: liveRoomId,
           isLive: true,
           isHost: false,
+          otherUser: streamData.profiles,
+          viewerCount: streamData.viewer_count,
         });
       } catch (fallbackErr) {
         setError(fallbackErr.message || "Quantum synchronization failure.");
