@@ -231,7 +231,7 @@ const VideoCallScreen = ({ route, navigation }) => {
 
     const startCallSignaling = async () => {
       console.log(`--- Manifesting Neural Link on Channel: ${channelToUse} (${isAudioOnly ? 'AUDIO' : 'VIDEO'}) ---`);
-      init(isLive ? 2 : 1); // Initialize Agora (2 = Audience for live stream viewer, 1 = Broadcaster for P2P call)
+      init(); // Initialize Agora
       
       // Presence subscription is handled by useLivePresence hook above
 
@@ -446,14 +446,7 @@ const VideoCallScreen = ({ route, navigation }) => {
     : { uri: otherUser?.avatar || otherUser?.avatar_url || DEFAULT_AVATAR };
 
   const renderRemoteView = () => {
-    if (isSimulation) {
-      // High-Fidelity Simulated Live Stream Video Preview (Actual Live Camera Feed, no placeholders!)
-      return (
-        <CameraView style={StyleSheet.absoluteFill} facing="back" />
-      );
-    }
-
-    if (isAudioOnly || !isJoined || remoteUid === 0) {
+    if (isAudioOnly || !isJoined || remoteUid === 0 || isSimulation) {
       return (
         <View style={styles.blackoutContainer}>
           <Image 
