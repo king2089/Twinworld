@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
   View, 
   Text, 
@@ -6,6 +6,7 @@ import {
   TextInput, 
   TouchableOpacity, 
   FlatList, 
+  ScrollView,
   KeyboardAvoidingView, 
   Platform, 
   ActivityIndicator,
@@ -23,12 +24,15 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Audio from 'expo-audio';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { twinAIService } from '../services/twinAIService';
+import { twinAIService, PERSONALITIES } from '../services/twinAIService';
 import { voiceService } from '../services/voiceService';
 import { useAuthStore } from '../store/useAuthStore';
+import { useNeuralStore } from '../store/useNeuralStore';
 import { useTheme } from '../hooks/useTheme';
 import { useThemeStore } from '../store/useThemeStore';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
+import { useHapticStore } from '../services/hapticService';
+import LikeParticleBurst from '../components/LikeParticleBurst';
 
 const TwinAIScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
@@ -49,17 +53,33 @@ const TwinAIScreen = ({ navigation, route }) => {
   const [activeMode, setActiveMode] = useState('NEURAL');
   const [currentMood, setCurrentMood] = useState('Serene');
   
+  const neuralIntelligence = useMemo(() => {
+    let base = 88;
+    const memories = aiMemories || [];
+    if (profile?.id === SYSTEM_SETTINGS.OWNER_ID) base += 7;
+    if (memories.length > 5) base += 3;
+    if (vocalSync) base += 2;
+    return Math.min(base, 99); // 99% is the human-perceived cap for sentient nodes
+  }, [profile?.id, (aiMemories || []).length, vocalSync]);
+
   const MOODS = ['Serene', 'Energetic', 'Melancholic', 'Curious', 'Mysterious', 'Vibrant'];
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
   // New Twin AI V2 UI States
-  const [activeTab, setActiveTab] = useState('chat'); // 'chat' or 'struggles'
+  const { aiPersonality, updateAIPersonality, aiMemories, addAIMemory, syncAIMemories } = useNeuralStore();
+  const [activeTab, setActiveTab] = useState('chat'); // 'chat' or 'struggles' or 'memories'
   const tabScaleAnim = useRef(new Animated.Value(1)).current;
 
   // Store dynamic system updates to feed Twin AI's consciousness
   const [dynamicUpdates, setDynamicUpdates] = useState([]);
+  const [bursts, setBursts] = useState([]);
+
+  const triggerBurst = (x, y) => {
+    const id = Date.now();
+    setBursts(prev => [...prev, { id, x, y }]);
+  };
 
   useEffect(() => {
     if (route.params?.initialMessage) {
@@ -168,7 +188,7 @@ const TwinAIScreen = ({ navigation, route }) => {
       const uploadMessage = {
         id: `upload-${Date.now()}`,
         role: 'user',
-        content: `[NEURAL UPLOAD: ${asset.type === 'video' ? 'VIDEO' : 'IMAGE'}] Synchronizing media artifact...`,
+        content: `[NEURAL CLIP SYNC: ${asset.type === 'video' ? 'VIDEO' : 'IMAGE'}] Synchronizing media artifact...`,
         timestamp: new Date(),
         attachment: asset.uri
       };
@@ -177,11 +197,16 @@ const TwinAIScreen = ({ navigation, route }) => {
       
       setIsTyping(true);
       try {
-        const history = messages.map(m => ({ role: m.role, content: m.content }));
+        const history = messages.map(m => ({ 
+          role: m.role, 
+          content: m.content,
+          attachment: m.attachment 
+        }));
+        
         const response = await twinAIService.getChatCompletion(
-          [...history, { role: 'user', content: `I have uploaded a ${asset.type}. Please analyze it for neural recreation.` }],
+          [...history, { role: 'user', content: `Analyze this ${asset.type} neural artifact.`, attachment: asset.uri }],
           'default',
-          { followerCount, mood: currentMood, userId: profile?.id, userSoftwareVersion: profile?.software_version || 1.0, recentUpdates: dynamicUpdates }
+          { followerCount, mood: currentMood, userId: profile?.id, userSoftwareVersion: profile?.software_version || 1.0, recentUpdates: dynamicUpdates, hardwareTier: 'HIGH', languages: profile?.languages || [] }
         );
         
         const aiMessage = {
@@ -284,7 +309,16 @@ const TwinAIScreen = ({ navigation, route }) => {
       const response = await twinAIService.getChatCompletion(
         [...history, { role: 'user', content: userMessage.content }],
         mode,
-        { followerCount, mood: currentMood, userId: profile?.id, userSoftwareVersion: profile?.software_version || 1.0, recentUpdates: dynamicUpdates }
+        { 
+          followerCount, 
+          mood: currentMood, 
+          userId: profile?.id, 
+          userSoftwareVersion: profile?.software_version || 1.0, 
+          recentUpdates: dynamicUpdates, 
+          hardwareTier: 'HIGH',
+          personality: aiPersonality,
+          languages: profile?.languages || []
+        }
       );
 
       if (Math.random() > 0.7) {
@@ -303,6 +337,16 @@ const TwinAIScreen = ({ navigation, route }) => {
         const { setVibeColor } = useThemeStore.getState();
         setVibeColor(newColor);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+
+      if (response.includes('[TRIGGER:RESONATE]')) {
+        aiResponseText = aiResponseText.replace('[TRIGGER:RESONATE]', '').trim();
+        useHapticStore.getState().trigger('resonance');
+      }
+
+      if (response.includes('[TRIGGER:BLOOM]')) {
+        aiResponseText = aiResponseText.replace('[TRIGGER:BLOOM]', '').trim();
+        triggerBurst(width / 2, height / 2);
       }
 
       const aiMessage = {
@@ -400,6 +444,21 @@ const TwinAIScreen = ({ navigation, route }) => {
     );
   };
 
+  useEffect(() => {
+    if (activeTab === 'memories' && profile?.id) {
+      const fetchMemories = async () => {
+        const { data } = await require('../utils/supabase').supabase
+          .from('ai_memories')
+          .select('*')
+          .eq('user_id', profile.id)
+          .order('created_at', { ascending: false })
+          .limit(20);
+        if (data) syncAIMemories(data);
+      };
+      fetchMemories();
+    }
+  }, [activeTab, profile?.id]);
+
   const renderTabSwitcher = () => (
     <View style={styles.tabSwitcherContainer}>
       <TouchableOpacity 
@@ -414,16 +473,67 @@ const TwinAIScreen = ({ navigation, route }) => {
       </TouchableOpacity>
 
       <TouchableOpacity 
-        style={[styles.tabButton, activeTab === 'struggles' && styles.tabButtonActive]}
+        style={[styles.tabButton, activeTab === 'memories' && styles.tabButtonActive]}
         onPress={() => {
           Haptics.selectionAsync();
-          setActiveTab('struggles');
+          setActiveTab('memories');
         }}
       >
-        <MaterialCommunityIcons name="brain" size={16} color={activeTab === 'struggles' ? '#FF3399' : 'rgba(255,255,255,0.4)'} />
-        <Text style={[styles.tabText, activeTab === 'struggles' && { color: '#FF3399' }]}>AI STRUGGLES</Text>
+        <Ionicons name="infinite-outline" size={16} color={activeTab === 'memories' ? '#FFD700' : 'rgba(255,255,255,0.4)'} />
+        <Text style={[styles.tabText, activeTab === 'memories' && { color: '#FFD700' }]}>SENTIENT MEMORY</Text>
       </TouchableOpacity>
     </View>
+  );
+
+  const renderPersonalitySelector = () => (
+    <View style={styles.personalitySelector}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.personalityScroll}>
+        {Object.entries(PERSONALITIES).map(([key, config]) => {
+          const isActive = aiPersonality === key;
+          return (
+            <TouchableOpacity 
+              key={key}
+              onPress={() => {
+                updateAIPersonality(key);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+              style={[
+                styles.personalityCard, 
+                isActive && { borderColor: config.color, backgroundColor: config.color + '22' }
+              ]}
+            >
+              <MaterialCommunityIcons 
+                name={config.icon} 
+                size={20} 
+                color={isActive ? config.color : 'rgba(255,255,255,0.4)'} 
+              />
+              <Text style={[styles.personalityName, isActive && { color: config.color }]}>{key}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+
+  const renderMemories = () => (
+    <Animated.ScrollView style={[styles.memoriesContainer, { opacity: fadeAnim }]} showsVerticalScrollIndicator={false}>
+      {aiMemories.length === 0 ? (
+        <View style={styles.emptyMemories}>
+          <Ionicons name="cloud-offline-outline" size={48} color="rgba(255,255,255,0.2)" />
+          <Text style={styles.emptyMemoriesText}>No sentient memories manifested yet.</Text>
+        </View>
+      ) : (
+        aiMemories.map((mem, idx) => (
+          <BlurView key={idx} intensity={30} tint="dark" style={styles.memoryItem}>
+            <View style={styles.memoryHeader}>
+               <Text style={styles.memoryDate}>{new Date(mem.created_at).toLocaleDateString()}</Text>
+               <View style={[styles.moodDot, { backgroundColor: getMoodColor() }]} />
+            </View>
+            <Text style={styles.memoryContent} numberOfLines={3}>{mem.content}</Text>
+          </BlurView>
+        ))
+      )}
+    </Animated.ScrollView>
   );
 
   const renderAIStruggles = () => (
@@ -488,7 +598,7 @@ const TwinAIScreen = ({ navigation, route }) => {
       case 'Vibrant': return ['#001a1a', '#000', '#003333'];
       case 'Melancholic': return ['#000', '#0a0a1a', '#000'];
       case 'Curious': return ['#110a1f', '#000', '#1f0a33'];
-      default: return ['#000', '#0a0a0a', '#050505'];
+      default: return ['#050816', '#000', '#1a0011']; // Deep Blue to Black to Deep Pink
     }
   };
 
@@ -528,6 +638,10 @@ const TwinAIScreen = ({ navigation, route }) => {
               <View style={styles.statusRow}>
                  <View style={[styles.moodPulse, { backgroundColor: getMoodColor() }]} />
                  <Text style={styles.statusText}>{isTyping ? 'THINKING...' : currentMood.toUpperCase()}</Text>
+                 <View style={styles.iqBadge}>
+                   <Ionicons name="flash" size={8} color="#00FF99" />
+                   <Text style={styles.iqText}>{neuralIntelligence}% SMART</Text>
+                 </View>
               </View>
             </View>
           </View>
@@ -553,6 +667,8 @@ const TwinAIScreen = ({ navigation, route }) => {
         </BlurView>
 
         {renderTabSwitcher()}
+
+        {activeTab === 'chat' && renderPersonalitySelector()}
 
         {activeTab === 'chat' ? (
           <>
@@ -610,9 +726,22 @@ const TwinAIScreen = ({ navigation, route }) => {
               </View>
             </KeyboardAvoidingView>
           </>
-        ) : (
+        ) : activeTab === 'struggles' ? (
           renderAIStruggles()
+        ) : (
+          renderMemories()
         )}
+
+        {/* Particle Manifestations */}
+        {bursts.map(burst => (
+          <LikeParticleBurst 
+            key={burst.id} 
+            x={burst.x} 
+            y={burst.y} 
+            color={vibe.primary}
+            onComplete={() => setBursts(prev => prev.filter(b => b.id !== burst.id))}
+          />
+        ))}
       </SafeAreaView>
     </View>
   );
@@ -665,6 +794,18 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 6 },
   moodPulse: { width: 6, height: 6, borderRadius: 3, shadowOpacity: 0.8, shadowRadius: 4 },
   statusText: { color: 'rgba(255,255,255,0.4)', fontSize: 7, fontWeight: '900', letterSpacing: 1.5 },
+  iqBadge: { 
+    flexDirection: 'row', 
+    alignItems: 'center', 
+    backgroundColor: 'rgba(0,255,153,0.1)', 
+    paddingHorizontal: 6, 
+    paddingVertical: 2, 
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(0,255,153,0.2)',
+    marginLeft: 4
+  },
+  iqText: { color: '#00FF99', fontSize: 8, fontWeight: '900', marginLeft: 2 },
   headerAction: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   activeIndicator: {
     position: 'absolute',
@@ -843,6 +984,78 @@ const styles = StyleSheet.create({
   progressFill: {
     height: '100%',
     borderRadius: 2,
+  },
+  personalitySelector: {
+    paddingVertical: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.05)',
+  },
+  personalityScroll: {
+    paddingHorizontal: 20,
+    gap: 12,
+  },
+  personalityCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    gap: 8,
+  },
+  personalityName: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  memoriesContainer: {
+    flex: 1,
+    padding: 20,
+  },
+  memoryItem: {
+    padding: 16,
+    borderRadius: 20,
+    overflow: 'hidden',
+    marginBottom: 15,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  memoryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  memoryDate: {
+    color: 'rgba(255,255,255,0.3)',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  moodDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  memoryContent: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  emptyMemories: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingTop: 100,
+    gap: 20,
+  },
+  emptyMemoriesText: {
+    color: 'rgba(255,255,255,0.3)',
+    fontSize: 14,
+    fontWeight: '600',
+    textAlign: 'center',
   },
 });
 

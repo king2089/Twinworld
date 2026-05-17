@@ -57,7 +57,6 @@ serve(async (req) => {
       // For this specific function, we create it if missing, 
       // but we add a log for tracing.
       console.log('🏦 No Stripe ID found. Initiating manifest creation...')
-    }
       console.log('🏦 Creating Stripe Express account...')
       const accountParams: any = {
         type: 'express',
@@ -87,7 +86,7 @@ serve(async (req) => {
     })
 
     return new Response(
-      JSON.stringify({ url: accountLink.url, accountId: account.id }),
+      JSON.stringify({ url: accountLink.url, accountId: stripeConnectId }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         status: 200,

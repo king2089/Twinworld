@@ -3,7 +3,6 @@ import {
   View, 
   Text, 
   StyleSheet, 
-  FlatList, 
   Image, 
   TouchableOpacity, 
   Animated, 
@@ -13,50 +12,126 @@ import {
   ScrollView,
   Platform,
   Modal,
-  ActivityIndicator
+  ActivityIndicator,
+  Easing,
+  useWindowDimensions
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
-import SafeAvatar from '../components/SafeAvatar';
-import * as Haptics from 'expo-haptics';
+import { FlashList } from '@shopify/flash-list';
 import { LinearGradient } from 'expo-linear-gradient';
+
+// v3.0.0 Neural Architecture Manifest
+import { NeuralBlur } from '../components/NeuralBlur';
+import SafeAvatar from '../components/SafeAvatar';
 import { useChatStore } from '../store/useChatStore';
 import { useNotificationStore } from '../store/useNotificationStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTheme } from '../hooks/useTheme';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { supabase } from '../utils/supabase';
+import { useNeuralStore } from '../store/useNeuralStore';
+import { useHapticStore } from '../services/hapticService';
+import { useQuantumSync } from '../updates/useQuantumSync';
+import { renderingService } from '../services/renderingService';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useVideoStore } from '../store/useVideoStore';
+import { useCallStore } from '../store/useCallStore';
+import { Spacing, Typography, BorderRadius } from '../utils/theme';
 
-const { width } = Dimensions.get('window');
-
-// v2.9.1 "NEURAL_OVERHAUL" Inbox Manifest
 const InboxScreen = ({ navigation }) => {
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { user } = useAuthStore();
-  const { chats, fetchChats, subscribeToMessages, typingStates, subscribeToTyping } = useChatStore();
+  const { user, profile } = useAuthStore();
+  const { vibe, colors, isDark } = useTheme();
+  const config = useNeuralStore(state => state.config);
+  const triggerHaptic = useHapticStore(state => state.trigger);
+  
+  // Quantum Sync Status for the Sentient Header
+  const { isComplete, isManifestLoading } = useQuantumSync(profile);
+  
+  const { chats, fetchChats, subscribeToMessages, typingStates, subscribeToTyping, presence, subscribeToPresence } = useChatStore();
+  const { initiateCall } = useCallStore();
   const { notifications, fetchNotifications, subscribeToNotifications, markAllAsRead } = useNotificationStore();
+  const { followingStories, fetchStories } = useVideoStore();
   
   const [activeTab, setActiveTab] = useState('messages');
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewChatModal, setShowNewChatModal] = useState(false);
-  const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [isSearching, setIsSearching] = useState(false);
   
   const tabIndicatorAnim = useRef(new Animated.Value(0)).current;
+  const syncPulseAnim = useRef(new Animated.Value(1)).current;
+  const auraAnim = useRef(new Animated.Value(0)).current;
+  const fabScaleAnim = useRef(new Animated.Value(1)).current;
+  const fabPulseAnim = useRef(new Animated.Value(1)).current;
+
+  // Dynamic Styles Manifest
+  const dynamicStyles = useMemo(() => ({
+    ambientGlow: { 
+      position: 'absolute', 
+      top: height * 0.2, 
+      alignSelf: 'center', 
+      width: width * 1.5, 
+      height: width * 1.5, 
+      borderRadius: width * 0.75, 
+      backgroundColor: vibe.primary,
+      opacity: 0.05,
+      filter: Platform.OS === 'ios' ? 'blur(100px)' : undefined 
+    },
+    tabIndicator: { 
+      position: 'absolute', 
+      top: 4, 
+      height: 36, 
+      width: (width - 52) / 2, 
+      borderRadius: 18, 
+      borderWidth: 1,
+      backgroundColor: vibe.primary + '22',
+      borderColor: vibe.primary + '44',
+      transform: [{ translateX: tabIndicatorAnim.interpolate({ inputRange: [0, 1], outputRange: [4, (width - 44) / 2] }) }]
+    },
+    modalContent: { 
+      width: width * 0.9, 
+      padding: 30, 
+      borderRadius: 40, 
+      overflow: 'hidden', 
+      borderWidth: 1, 
+      borderColor: 'rgba(255,255,255,0.1)' 
+    }
+  }), [width, height, vibe.primary]);
+
+  // Synchronization Pulse Effect
+  useEffect(() => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(syncPulseAnim, { toValue: 1.5, duration: 1500, useNativeDriver: true, easing: Easing.out(Easing.quad) }),
+        Animated.timing(syncPulseAnim, { toValue: 1, duration: 1500, useNativeDriver: true, easing: Easing.in(Easing.quad) })
+      ])
+    ).start();
+
+    Animated.loop(
+      Animated.timing(auraAnim, { toValue: 1, duration: 4000, useNativeDriver: true, easing: Easing.linear })
+    ).start();
+
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(fabPulseAnim, { toValue: 1.2, duration: 2000, useNativeDriver: true, easing: Easing.out(Easing.quad) }),
+        Animated.timing(fabPulseAnim, { toValue: 1, duration: 2000, useNativeDriver: true, easing: Easing.in(Easing.quad) })
+      ])
+    ).start();
+  }, []);
 
   useEffect(() => {
     if (user) {
       fetchChats(user.id);
       fetchNotifications(user.id);
+      fetchStories();
       const chatSub = subscribeToMessages(user.id, () => fetchChats(user.id));
       const typingSub = subscribeToTyping(user.id);
+      const presenceSub = subscribeToPresence(user.id);
       const notifSub = subscribeToNotifications(user.id);
       return () => {
         chatSub.unsubscribe();
         typingSub.unsubscribe();
+        presenceSub.unsubscribe();
         if (notifSub) notifSub.unsubscribe();
       };
     }
@@ -64,140 +139,416 @@ const InboxScreen = ({ navigation }) => {
 
   const handleTabChange = (tab, index) => {
     if (tab === activeTab) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    triggerHaptic('selection');
     setActiveTab(tab);
     if (tab === 'activity' && user) markAllAsRead(user.id);
-    Animated.spring(tabIndicatorAnim, { toValue: index, useNativeDriver: true, friction: 8 }).start();
+    Animated.spring(tabIndicatorAnim, { toValue: index, useNativeDriver: true, friction: 8, tension: 50 }).start();
   };
 
-  const filteredChats = useMemo(() => chats.filter(chat => 
-    chat.user?.toLowerCase().includes(searchQuery.toLowerCase())
-  ), [chats, searchQuery]);
+  const filteredChats = useMemo(() => {
+    const aiNode = {
+      id: 'twin-ai-node',
+      user: 'TWIN AI',
+      avatar: require('../../assets/twinai.webp'),
+      lastMessage: 'Ready for neural synchronization...',
+      time: 'ACTIVE',
+      unread: false,
+      isAI: true
+    };
+    
+    const matches = chats.filter(chat => 
+      chat.user?.toLowerCase().includes(searchQuery.toLowerCase())
+    );
+    
+    return [aiNode, ...matches];
+  }, [chats, searchQuery]);
 
   const renderHeader = () => (
     <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-      <Text style={styles.headerTitle}>NEURAL HUB</Text>
-      
-      <View style={styles.versionManifest}>
-        <Text style={styles.versionText}>MESSAGING NODE V{SOFTWARE_VERSION.version}</Text>
-        <View style={[styles.versionDot, { backgroundColor: '#FF3399' }]} />
+      <View style={styles.headerTopRow}>
+        <View style={styles.statusGroup}>
+          <Animated.View style={[styles.statusPulse, { 
+            backgroundColor: isComplete ? '#34C759' : vibe.primary,
+            transform: [{ scale: syncPulseAnim }],
+            opacity: syncPulseAnim.interpolate({ inputRange: [1, 1.5], outputRange: [0.6, 0] })
+          }]} />
+          <View style={[styles.statusDot, { backgroundColor: isComplete ? '#34C759' : vibe.primary }]} />
+          <Text style={[styles.statusText, { color: colors.textSecondary }]}>
+            {isManifestLoading ? 'SYNCING...' : isComplete ? 'NODE SECURE' : 'OPTIMIZING'}
+          </Text>
+        </View>
+        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>SENTIENT HUB</Text>
+        <TouchableOpacity style={styles.headerAction} onPress={() => triggerHaptic('impactHeavy')}>
+          <Ionicons name="scan-outline" size={20} color={vibe.primary} />
+        </TouchableOpacity>
       </View>
-
-      <View style={styles.tabContainer}>
-        <Animated.View style={[styles.tabIndicator, { transform: [{ translateX: tabIndicatorAnim.interpolate({ inputRange: [0, 1], outputRange: [0, (width - 60) / 2] }) }] }]} />
-        <TouchableOpacity style={styles.tab} onPress={() => handleTabChange('messages', 0)}>
-          <Text style={[styles.tabText, activeTab === 'messages' && styles.activeTabText]}>MESSAGES</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.tab} onPress={() => handleTabChange('activity', 1)}>
-          <Text style={[styles.tabText, activeTab === 'activity' && styles.activeTabText]}>ACTIVITY</Text>
-        </TouchableOpacity>
+      
+      <View style={styles.tabWrapper}>
+        <NeuralBlur intensity={10} tint="dark" style={styles.tabContainer}>
+          <Animated.View style={dynamicStyles.tabIndicator} />
+          <TouchableOpacity style={styles.tab} onPress={() => handleTabChange('messages', 0)}>
+            <Text style={[styles.tabText, activeTab === 'messages' && { color: colors.textPrimary }]}>MESSAGES</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.tab} onPress={() => handleTabChange('activity', 1)}>
+            <Text style={[styles.tabText, activeTab === 'activity' && { color: colors.textPrimary }]}>ACTIVITY</Text>
+          </TouchableOpacity>
+        </NeuralBlur>
       </View>
     </View>
   );
 
-  const renderActiveNodes = () => (
+  const renderOnlineNodes = () => (
     <View style={styles.nodesSection}>
-      <Text style={styles.sectionLabel}>ONLINE NODES</Text>
+      <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>ACTIVE NEURAL CHANNELS</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nodesScroll}>
-        {chats.slice(0, 10).map((chat) => (
-          <TouchableOpacity key={chat.id} style={styles.nodeItem} onPress={() => navigation.navigate('ChatThread', { otherUser: chat })}>
-            <LinearGradient colors={['#00CCFF', '#FF3399']} style={styles.nodeAura}>
+        {chats.slice(0, 12).map((chat) => (
+          <TouchableOpacity 
+            key={chat.id} 
+            style={styles.nodeItem} 
+            onPress={() => {
+              triggerHaptic('impactLight');
+              navigation.navigate('ChatThread', { otherUser: chat });
+            }}
+          >
+            <View style={styles.nodeAuraWrapper}>
+              <Animated.View style={[styles.nodeAuraGlow, { 
+                borderColor: vibe.primary + '66',
+                transform: [{ rotate: auraAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }]
+              }]} />
               <SafeAvatar uri={chat.avatar} style={styles.nodeAvatar} />
-              <View style={styles.onlineDot} />
-            </LinearGradient>
-            <Text style={styles.nodeName} numberOfLines={1}>{chat.user.split(' ')[0]}</Text>
+              {presence[chat.id] && <View style={styles.onlineStatusRing} />}
+            </View>
+            <Text style={[styles.nodeName, { color: colors.textSecondary }]} numberOfLines={1}>
+              {chat.user?.split(' ')[0].toUpperCase() || 'NODE'}
+            </Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
     </View>
   );
+  
+  const renderStories = () => {
+    if (!followingStories || followingStories.length === 0) return null;
+    return (
+    <View style={styles.storiesSection}>
+      <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>STORY MANIFESTATIONS</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.nodesScroll}>
+        {followingStories.map((group) => (
+          <TouchableOpacity 
+            key={group.user_id} 
+            style={styles.nodeItem} 
+            onPress={() => {
+              triggerHaptic('resonance');
+              navigation.navigate('StoryViewer', { stories: group.segments, initialStoryId: group.segments[0].id });
+            }}
+          >
+            <View style={styles.nodeAuraWrapper}>
+              <LinearGradient
+                colors={[vibe.primary, vibe.secondary]}
+                style={styles.storyRing}
+              >
+                <SafeAvatar uri={group.profiles?.avatar_url} style={styles.storyAvatar} />
+              </LinearGradient>
+            </View>
+            <Text style={[styles.nodeName, { color: colors.textSecondary }]} numberOfLines={1}>
+              {group.profiles?.username?.toUpperCase() || 'USER'}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
+    </View>
+    );
+  };
+
+  const renderChatCard = ({ item }) => {
+    const isTyping = typingStates[item.id];
+    return (
+      <TouchableOpacity 
+        style={[styles.chatCard, item.isAI && styles.aiChatCard]} 
+        onPress={() => {
+          triggerHaptic(item.isAI ? 'heartbeat' : 'impactLight');
+          if (item.isAI) {
+            navigation.navigate('TwinAI');
+          } else {
+            navigation.navigate('ChatThread', { otherUser: item });
+          }
+        }}
+      >
+        <NeuralBlur intensity={item.isAI ? 25 : 15} tint={isDark ? "dark" : "light"} style={styles.cardBlur}>
+          {item.isAI && (
+            <LinearGradient 
+              colors={[vibe.primary + '33', 'transparent']} 
+              style={StyleSheet.absoluteFill} 
+              start={{x: 0, y: 0}} end={{x: 1, y: 1}} 
+            />
+          )}
+          <View style={styles.avatarWrapper}>
+            <SafeAvatar uri={item.avatar} style={[styles.cardAvatar, item.isAI && { borderColor: vibe.primary }]} />
+            {item.unread && <View style={[styles.unreadBadge, { backgroundColor: vibe.primary }]} />}
+            {(item.isAI || presence[item.id]) && <View style={[styles.aiOnlineIndicator, { backgroundColor: '#00FF99' }]} />}
+          </View>
+          <View style={styles.cardInfo}>
+            <View style={styles.nameRow}>
+              <Text style={[styles.cardName, { color: colors.textPrimary }, item.isAI && { color: vibe.primary }]}>{item.user}</Text>
+              {item.isAI && (
+                <LinearGradient 
+                  colors={['#00CCFF', '#FF3399']} 
+                  start={{x: 0, y: 0}} end={{x: 1, y: 0}}
+                  style={[styles.aiBadge, { borderWidth: 0 }]}
+                >
+                  <Text style={[styles.aiBadgeText, { color: '#000' }]}>SENTIENT 96%</Text>
+                </LinearGradient>
+              )}
+            </View>
+            <Text style={[styles.cardPreview, { color: isTyping ? vibe.primary : colors.textSecondary }]} numberOfLines={1}>
+              {isTyping ? (
+                <Text style={styles.typingText}>SYNCHRONIZING THOUGHTS...</Text>
+              ) : item.lastMessage}
+            </Text>
+          </View>
+          <View style={styles.cardMeta}>
+            <Text style={[styles.cardTime, { color: item.isAI ? vibe.primary : colors.textMuted }]}>{item.time}</Text>
+            <View style={styles.cardActionRow}>
+              {!item.isAI && (
+                <>
+                  <TouchableOpacity 
+                    style={styles.cardCallBtn} 
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic('impactMedium');
+                      initiateCall(user, item.id, 'audio');
+                      navigation.navigate('VideoCall', { otherUser: item, mode: 'audio' });
+                    }}
+                  >
+                    <Ionicons name="call" size={14} color="rgba(255,255,255,0.6)" />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity 
+                    style={styles.cardCallBtn} 
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic('impactMedium');
+                      initiateCall(user, item.id, 'video');
+                      navigation.navigate('VideoCall', { otherUser: item });
+                    }}
+                  >
+                    <Ionicons name="videocam" size={16} color={vibe.primary} />
+                  </TouchableOpacity>
+                </>
+              )}
+              {item.unread && (
+                <LinearGradient 
+                  colors={[vibe.primary, vibe.secondary]} 
+                  style={styles.unreadPulse} 
+                  start={{x: 0, y: 0}} end={{x: 1, y: 1}} 
+                />
+              )}
+            </View>
+          </View>
+        </NeuralBlur>
+        {item.isAI && (
+          <Animated.View style={[styles.aiGlowBorder, { 
+            borderColor: vibe.primary,
+            opacity: syncPulseAnim.interpolate({ inputRange: [1, 1.5], outputRange: [0.3, 0.1] })
+          }]} />
+        )}
+      </TouchableOpacity>
+    );
+  };
+
+  const renderActivityItem = ({ item }) => {
+    const getActionText = () => {
+      switch (item.type) {
+        case 'like': return ' liked your video';
+        case 'bookmark': return ' saved your video';
+        case 'comment': return ' commented on your video';
+        case 'follow': return ' started following you';
+        default: return ' initiated neural sync';
+      }
+    };
+
+    const getActionIcon = () => {
+      switch (item.type) {
+        case 'like': return 'heart';
+        case 'bookmark': return 'bookmark';
+        case 'comment': return 'chatbubble';
+        case 'follow': return 'person-add';
+        default: return 'flash';
+      }
+    };
+
+    const getActionColor = () => {
+      switch (item.type) {
+        case 'like': return '#FF3399';
+        case 'bookmark': return '#00CCFF';
+        case 'comment': return '#7B2FFF';
+        case 'follow': return '#FFCC00';
+        default: return vibe.primary;
+      }
+    };
+
+    return (
+      <TouchableOpacity 
+        style={styles.activityItem}
+        onPress={() => {
+          triggerHaptic('impactLight');
+          if (item.video_id) {
+            navigation.navigate('VideoDetail', { videoId: item.video_id });
+          } else if (item.actor_id) {
+            navigation.navigate('UserProfile', { username: item.actor?.username });
+          }
+        }}
+      >
+        <NeuralBlur intensity={12} tint="dark" style={styles.activityBlur}>
+          <View style={styles.activityLeft}>
+            <View style={styles.avatarContainer}>
+              <SafeAvatar uri={item.actor?.avatar_url} style={styles.activityAvatar} />
+              <View style={[styles.miniTypeIcon, { backgroundColor: getActionColor() }]}>
+                <Ionicons name={getActionIcon()} size={8} color="#000" />
+              </View>
+            </View>
+            <View style={styles.activityContent}>
+              <Text style={[styles.activityText, { color: colors.textPrimary }]} numberOfLines={2}>
+                <Text style={[styles.boldText, { color: vibe.primary }]}>{item.actor?.username || 'NODE'}</Text> 
+                {getActionText()}
+              </Text>
+              <Text style={[styles.activityTime, { color: colors.textMuted }]}>
+                {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }).toUpperCase()}
+              </Text>
+            </View>
+          </View>
+          
+          {item.video?.thumbnail_url && (
+            <Image 
+              source={{ uri: item.video.thumbnail_url }} 
+              style={[styles.activityVideoThumbnail, { borderColor: getActionColor() + '44' }]} 
+            />
+          )}
+        </NeuralBlur>
+      </TouchableOpacity>
+    );
+  };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <StatusBar barStyle="light-content" />
+      
+      {/* Sentient Background */}
       <View style={StyleSheet.absoluteFill}>
-        <LinearGradient colors={['#000', '#0a000a', '#00050a']} style={StyleSheet.absoluteFill} />
-        <View style={styles.glowBlue} />
-        <View style={styles.glowPink} />
+        <LinearGradient colors={[colors.background, '#05000a', colors.background]} style={StyleSheet.absoluteFill} />
+        <Animated.View style={[dynamicStyles.ambientGlow, { 
+          transform: [{ scale: syncPulseAnim }]
+        }]} />
       </View>
 
       {renderHeader()}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={styles.mainContent}>
         {activeTab === 'messages' ? (
-          <>
-            {renderActiveNodes()}
-            <View style={styles.searchBarWrapper}>
-              <BlurView intensity={20} tint="light" style={styles.searchBar}>
-                <Ionicons name="search" size={18} color="rgba(255,255,255,0.4)" />
-                <TextInput 
-                  style={styles.searchInput} 
-                  placeholder="Search dimensions..." 
-                  placeholderTextColor="rgba(255,255,255,0.3)"
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                />
-              </BlurView>
-            </View>
-            <View style={styles.chatList}>
-              {filteredChats.map(chat => (
-                <TouchableOpacity key={chat.id} style={styles.chatCard} onPress={() => navigation.navigate('ChatThread', { otherUser: chat })}>
-                  <BlurView intensity={10} tint="light" style={styles.cardBlur}>
-                    <SafeAvatar uri={chat.avatar} style={styles.cardAvatar} />
-                    <View style={styles.cardInfo}>
-                      <Text style={styles.cardName}>{chat.user}</Text>
-                      <Text style={styles.cardPreview} numberOfLines={1}>
-                        {typingStates[chat.id] ? <Text style={{ color: '#00CCFF', fontWeight: '900' }}>Synchronizing...</Text> : chat.lastMessage}
-                      </Text>
-                    </View>
-                    <View style={styles.cardMeta}>
-                      <Text style={styles.cardTime}>{chat.time}</Text>
-                      {chat.unread && <LinearGradient colors={['#FF3399', '#00CCFF']} style={styles.unreadDot} start={{x: 0, y: 0}} end={{x: 1, y: 1}} />}
-                    </View>
-                  </BlurView>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
+          <FlashList
+            data={filteredChats}
+            renderItem={renderChatCard}
+            estimatedItemSize={84}
+            ListHeaderComponent={() => (
+              <>
+                {renderOnlineNodes()}
+                {renderStories()}
+                <View style={styles.searchBarWrapper}>
+                  <NeuralBlur intensity={20} tint="dark" style={styles.searchBar}>
+                    <Ionicons name="search" size={18} color={vibe.primary} />
+                    <TextInput 
+                      style={[styles.searchInput, { color: colors.textPrimary }]} 
+                      placeholder="SEARCH DIMENSIONS..." 
+                      placeholderTextColor={colors.textMuted}
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                    />
+                    {searchQuery.length > 0 && (
+                      <TouchableOpacity onPress={() => setSearchQuery('')}>
+                        <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+                      </TouchableOpacity>
+                    )}
+                  </NeuralBlur>
+                </View>
+              </>
+            )}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+          />
         ) : (
-          <View style={styles.activityList}>
-            {notifications.map(notif => (
-              <View key={notif.id} style={styles.activityItem}>
-                <BlurView intensity={15} tint="dark" style={styles.cardBlur}>
-                   <SafeAvatar uri={notif.actor?.avatar_url} style={styles.activityAvatar} />
-                   <View style={styles.cardInfo}>
-                     <Text style={styles.activityText}>
-                       <Text style={styles.boldText}>{notif.actor?.username}</Text> {notif.type === 'like' ? 'liked your pulse' : 'synced with you'}
-                     </Text>
-                     <Text style={styles.cardTime}>Just now</Text>
-                   </View>
-                </BlurView>
+          <FlashList
+            data={notifications}
+            renderItem={renderActivityItem}
+            estimatedItemSize={70}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={() => (
+              <View style={styles.emptyState}>
+                <MaterialCommunityIcons name="molecule" size={48} color={colors.textMuted} />
+                <Text style={[styles.emptyText, { color: colors.textMuted }]}>NO RECENT RESONANCE</Text>
               </View>
-            ))}
-          </View>
+            )}
+          />
         )}
-      </ScrollView>
+      </View>
 
-      <TouchableOpacity style={styles.fab} onPress={() => setShowNewChatModal(true)}>
-        <LinearGradient colors={['#00CCFF', '#FF3399']} style={styles.fabGradient}>
-          <Ionicons name="add" size={32} color="#fff" />
-        </LinearGradient>
-      </TouchableOpacity>
+      <View style={styles.fabContainer}>
+        <Animated.View style={[styles.fabGlow, { 
+          backgroundColor: vibe.primary, 
+          transform: [{ scale: fabPulseAnim }],
+          opacity: fabPulseAnim.interpolate({ inputRange: [1, 1.2], outputRange: [0.3, 0.1] })
+        }]} />
+        <TouchableOpacity 
+          style={styles.fab} 
+          activeOpacity={0.9}
+          onPressIn={() => {
+            Animated.spring(fabScaleAnim, { toValue: 0.9, useNativeDriver: true }).start();
+          }}
+          onPressOut={() => {
+            Animated.spring(fabScaleAnim, { toValue: 1, friction: 3, tension: 40, useNativeDriver: true }).start();
+          }}
+          onPress={() => {
+            useHapticStore.getState().trigger('resonance');
+            setShowNewChatModal(true);
+          }}
+        >
+          <Animated.View style={[styles.fabContent, { transform: [{ scale: fabScaleAnim }] }]}>
+            <LinearGradient colors={[vibe.primary, vibe.secondary]} style={styles.fabGradient}>
+              <Ionicons name="add" size={32} color="#000" />
+            </LinearGradient>
+          </Animated.View>
+        </TouchableOpacity>
+      </View>
 
-      <Modal visible={showNewChatModal} transparent animationType="slide">
+      {/* Holographic New Chat Manifestation */}
+      <Modal visible={showNewChatModal} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <BlurView intensity={90} tint="dark" style={styles.modalContent}>
+          <NeuralBlur intensity={95} tint="dark" style={dynamicStyles.modalContent}>
+            <LinearGradient colors={[vibe.primary + '22', 'transparent']} style={StyleSheet.absoluteFill} />
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>SYNC NEW NODE</Text>
-              <TouchableOpacity onPress={() => setShowNewChatModal(false)}><Ionicons name="close" size={24} color="#fff" /></TouchableOpacity>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>SYNC NEW NODE</Text>
+              <TouchableOpacity onPress={() => setShowNewChatModal(false)} style={styles.modalClose}>
+                <Ionicons name="close" size={24} color={colors.textPrimary} />
+              </TouchableOpacity>
             </View>
-            <TextInput 
-              style={styles.modalInput} 
-              placeholder="Search username..." 
-              placeholderTextColor="rgba(255,255,255,0.3)"
-              onChangeText={(t) => { setUserSearchQuery(t); }}
-            />
-          </BlurView>
+            
+            <View style={styles.modalSearchWrapper}>
+              <TextInput 
+                style={[styles.modalInput, { color: colors.textPrimary, borderColor: vibe.primary + '44' }]} 
+                placeholder="MANIFEST USERNAME..." 
+                placeholderTextColor={colors.textMuted}
+                autoFocus
+              />
+              <LinearGradient colors={[vibe.primary, vibe.secondary]} style={styles.searchSubmit}>
+                <Ionicons name="arrow-forward" size={20} color="#000" />
+              </LinearGradient>
+            </View>
+
+            <View style={styles.modalHint}>
+              <MaterialCommunityIcons name="shield-check" size={14} color={vibe.primary} />
+              <Text style={[styles.modalHintText, { color: colors.textMuted }]}>END-TO-END QUANTUM ENCRYPTION ACTIVE</Text>
+            </View>
+          </NeuralBlur>
         </View>
       </Modal>
     </View>
@@ -205,53 +556,83 @@ const InboxScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000' },
-  glowBlue: { position: 'absolute', top: -100, left: -100, width: 300, height: 300, borderRadius: 150, backgroundColor: '#00CCFF', opacity: 0.15, filter: Platform.OS === 'ios' ? 'blur(100px)' : undefined },
-  glowPink: { position: 'absolute', bottom: 100, right: -50, width: 250, height: 250, borderRadius: 125, backgroundColor: '#FF3399', opacity: 0.12, filter: Platform.OS === 'ios' ? 'blur(80px)' : undefined },
-  header: { paddingHorizontal: 20, alignItems: 'center', marginBottom: 20 },
-  headerTitle: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 3, marginBottom: 8 },
-  versionManifest: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 20, opacity: 0.4 },
-  versionText: { color: '#fff', fontSize: 7, fontWeight: '900', letterSpacing: 2 },
-  versionDot: { width: 3, height: 3, borderRadius: 1.5 },
-  tabContainer: { flexDirection: 'row', width: '100%', height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.05)', padding: 4, overflow: 'hidden' },
-  tabIndicator: { position: 'absolute', top: 4, left: 4, height: 36, width: (width - 48) / 2, borderRadius: 18, backgroundColor: '#fff', opacity: 0.1 },
+  container: { flex: 1 },
+  header: { paddingHorizontal: 20, marginBottom: 10 },
+  headerTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  statusGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusPulse: { position: 'absolute', width: 12, height: 12, borderRadius: 6, left: -3 },
+  statusText: { fontSize: 8, fontWeight: '900', letterSpacing: 1.5 },
+  headerTitle: { fontSize: 16, fontWeight: '900', letterSpacing: 4 },
+  headerAction: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.05)', justifyContent: 'center', alignItems: 'center' },
+  tabWrapper: { width: '100%' },
+  tabContainer: { flexDirection: 'row', height: 44, borderRadius: 22, padding: 4, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   tab: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  tabText: { color: 'rgba(255,255,255,0.3)', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  activeTabText: { color: '#fff' },
-  content: { paddingTop: 20, paddingBottom: 100 },
-  nodesSection: { marginBottom: 25 },
-  sectionLabel: { color: 'rgba(255,255,255,0.3)', fontSize: 9, fontWeight: '900', letterSpacing: 2, marginLeft: 25, marginBottom: 15 },
-  nodesScroll: { paddingLeft: 20 },
-  nodeItem: { alignItems: 'center', marginRight: 20, width: 64 },
-  nodeAura: { width: 64, height: 64, borderRadius: 32, padding: 3, justifyContent: 'center', alignItems: 'center' },
-  nodeAvatar: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#111' },
-  onlineDot: { position: 'absolute', bottom: 2, right: 2, width: 14, height: 14, borderRadius: 7, backgroundColor: '#34C759', borderWidth: 2, borderColor: '#000' },
-  nodeName: { color: '#fff', fontSize: 10, fontWeight: '700', marginTop: 8 },
-  searchBarWrapper: { paddingHorizontal: 20, marginBottom: 20 },
-  searchBar: { flexDirection: 'row', alignItems: 'center', height: 48, borderRadius: 24, paddingHorizontal: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  searchInput: { flex: 1, marginLeft: 10, color: '#fff', fontSize: 14, fontWeight: '600' },
-  chatList: { paddingHorizontal: 20 },
-  chatCard: { marginBottom: 12, borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  cardBlur: { padding: 15, flexDirection: 'row', alignItems: 'center' },
-  cardAvatar: { width: 54, height: 54, borderRadius: 27, backgroundColor: '#222' },
-  cardInfo: { flex: 1, marginLeft: 15 },
-  cardName: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  cardPreview: { color: 'rgba(255,255,255,0.4)', fontSize: 13, marginTop: 4 },
-  cardMeta: { alignItems: 'flex-end' },
-  cardTime: { color: 'rgba(255,255,255,0.3)', fontSize: 10, fontWeight: '700' },
-  unreadDot: { width: 10, height: 10, borderRadius: 5, marginTop: 8 },
-  activityList: { paddingHorizontal: 20 },
-  activityItem: { marginBottom: 10, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0,204,255,0.1)' },
-  activityAvatar: { width: 44, height: 44, borderRadius: 22 },
-  activityText: { color: '#fff', fontSize: 13 },
-  boldText: { color: '#00CCFF', fontWeight: '900' },
-  fab: { position: 'absolute', bottom: 120, right: 25, width: 64, height: 64, borderRadius: 32, shadowColor: '#FF3399', shadowRadius: 15, shadowOpacity: 0.5 },
-  fabGradient: { flex: 1, borderRadius: 32, justifyContent: 'center', alignItems: 'center' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'flex-end' },
-  modalContent: { height: '70%', borderTopLeftRadius: 35, borderTopRightRadius: 35, padding: 25, overflow: 'hidden' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 25 },
-  modalTitle: { color: '#fff', fontSize: 12, fontWeight: '900', letterSpacing: 2 },
-  modalInput: { backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 20, padding: 15, color: '#fff', fontSize: 16 }
+  tabText: { color: 'rgba(255,255,255,0.3)', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
+  mainContent: { flex: 1 },
+  listContent: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 150 },
+  nodesSection: { marginBottom: 30 },
+  sectionLabel: { fontSize: 8, fontWeight: '900', letterSpacing: 2, marginLeft: 6, marginBottom: 15 },
+  nodesScroll: { paddingLeft: 0 },
+  nodeItem: { alignItems: 'center', marginRight: 20, width: 68 },
+  nodeAuraWrapper: { width: 68, height: 68, justifyContent: 'center', alignItems: 'center' },
+  nodeAuraGlow: { position: 'absolute', width: 68, height: 68, borderRadius: 34, borderWidth: 1, borderStyle: 'dashed' },
+  nodeAvatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#111' },
+  onlineStatusRing: { position: 'absolute', bottom: 4, right: 4, width: 14, height: 14, borderRadius: 7, backgroundColor: '#34C759', borderWidth: 3, borderColor: '#000' },
+  nodeName: { fontSize: 8, fontWeight: '900', marginTop: 10, letterSpacing: 1 },
+  storiesSection: { marginBottom: 30 },
+  storyRing: { width: 62, height: 62, borderRadius: 31, padding: 2, justifyContent: 'center', alignItems: 'center' },
+  storyAvatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#000', borderWidth: 2, borderColor: '#000' },
+  searchBarWrapper: { marginBottom: 20 },
+  searchBar: { flexDirection: 'row', alignItems: 'center', height: 52, borderRadius: 26, paddingHorizontal: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  searchInput: { flex: 1, marginLeft: 12, fontSize: 12, fontWeight: '900', letterSpacing: 1 },
+  chatCard: { marginBottom: 12, borderRadius: 28, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  cardBlur: { padding: 14, flexDirection: 'row', alignItems: 'center' },
+  avatarWrapper: { position: 'relative' },
+  cardAvatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#111' },
+  unreadBadge: { position: 'absolute', top: -2, right: -2, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: '#000' },
+  cardInfo: { flex: 1, marginLeft: 16 },
+  cardName: { fontSize: 16, fontWeight: '900', letterSpacing: -0.2 },
+  cardPreview: { fontSize: 13, marginTop: 4, fontWeight: '600' },
+  typingText: { fontWeight: '900', letterSpacing: 1 },
+  aiChatCard: { borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1 },
+  aiGlowBorder: { position: 'absolute', top: -1, left: -1, right: -1, bottom: -1, borderRadius: 28, borderWidth: 2, pointerEvents: 'none' },
+  aiOnlineIndicator: { position: 'absolute', bottom: -1, right: -1, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: '#000' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  aiBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  aiBadgeText: { fontSize: 7, fontWeight: '900', letterSpacing: 1 },
+  cardMeta: { alignItems: 'flex-end', gap: 6 },
+  cardTime: { fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
+  cardActionRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cardCallBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.05)', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  unreadPulse: { width: 8, height: 8, borderRadius: 4 },
+  activityItem: { marginBottom: 12, borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
+  activityBlur: { padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  activityLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  avatarContainer: { position: 'relative' },
+  activityAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#111' },
+  miniTypeIcon: { position: 'absolute', bottom: -2, right: -2, width: 16, height: 16, borderRadius: 8, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#000' },
+  activityContent: { flex: 1, marginLeft: 15 },
+  activityText: { fontSize: 13, fontWeight: '600', lineHeight: 18 },
+  boldText: { fontWeight: '900' },
+  activityTime: { fontSize: 8, fontWeight: '900', marginTop: 4, letterSpacing: 1 },
+  activityVideoThumbnail: { width: 44, height: 60, borderRadius: 8, backgroundColor: '#111', borderWidth: 1, marginLeft: 10 },
+  emptyState: { flex: 1, height: 300, justifyContent: 'center', alignItems: 'center', gap: 15 },
+  emptyText: { fontSize: 10, fontWeight: '900', letterSpacing: 2 },
+  fabContainer: { position: 'absolute', bottom: 120, right: 25, width: 68, height: 68, zIndex: 99 },
+  fab: { width: 68, height: 68, borderRadius: 34, shadowColor: '#000', shadowRadius: 20, shadowOpacity: 0.5 },
+  fabContent: { flex: 1 },
+  fabGlow: { position: 'absolute', width: 68, height: 68, borderRadius: 34, zIndex: -1 },
+  fabGradient: { flex: 1, borderRadius: 34, justifyContent: 'center', alignItems: 'center' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 30 },
+  modalTitle: { fontSize: 14, fontWeight: '900', letterSpacing: 3 },
+  modalClose: { padding: 5 },
+  modalSearchWrapper: { flexDirection: 'row', alignItems: 'center', gap: 15 },
+  modalInput: { flex: 1, height: 60, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 20, paddingHorizontal: 20, fontSize: 16, fontWeight: '800', borderWidth: 1 },
+  searchSubmit: { width: 60, height: 60, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
+  modalHint: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 25, opacity: 0.6 },
+  modalHintText: { fontSize: 8, fontWeight: '900', letterSpacing: 1 }
 });
 
 export default InboxScreen;

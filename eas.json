@@ -1,18 +1,57 @@
 {
   "cli": {
+    "version": ">= 3.11.2",
     "appVersionSource": "local"
   },
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "channel": "development"
     },
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "channel": "preview",
+      "android": {
+        "buildType": "apk"
+      }
     },
-    "production": {}
+    "staging": {
+      "extends": "production",
+      "channel": "staging",
+      "env": {
+        "APP_VARIANT": "staging",
+        "NEURAL_DIMENSION": "beta"
+      }
+    },
+    "production": {
+      "channel": "production",
+      "autoIncrement": true,
+      "ios": {
+        "simulator": false,
+        "resourceClass": "m1-medium"
+      },
+      "env": {
+        "APP_VARIANT": "production",
+        "NEURAL_DIMENSION": "production"
+      }
+    },
+    "twinworld": {
+      "channel": "twinworld",
+      "autoIncrement": true,
+      "env": {
+        "APP_VARIANT": "production",
+        "NEURAL_DIMENSION": "production"
+      }
+    }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "appleId": "kendallgipson@me.com",
+        "ascAppId": "6472310245",
+        "appleTeamId": "YX28KZ28AJ"
+      }
+    }
   }
 }

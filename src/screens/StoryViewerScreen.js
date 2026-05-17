@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { 
-  View, 
-  StyleSheet, 
-  useWindowDimensions, 
-  TouchableOpacity, 
-  Text, 
-  Image, 
-  ActivityIndicator, 
+import {
+  View,
+  StyleSheet,
+  useWindowDimensions,
+  TouchableOpacity,
+  Text,
+  Image,
+  ActivityIndicator,
   TextInput,
   ScrollView,
   StatusBar,
@@ -16,16 +16,17 @@ import {
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useAudioPlayer } from 'expo-audio';
 import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
+import { NeuralBlur } from '../components/NeuralBlur';
+import { useHapticStore } from '../services/hapticService';
 import SafeAvatar from '../components/SafeAvatar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withTiming, 
-  withSpring, 
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
   withSequence,
   withRepeat,
   Easing,
@@ -46,12 +47,12 @@ const MONETIZATION_VIBE = '/Users/kendallgipson/.gemini/antigravity/brain/92aae5
 const StoryViewerScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
   const { stories, initialStoryId } = route.params;
-  const { user } = useAuthStore();
-  const { addEarnings } = useWalletStore();
-  const { colors, isDark } = useTheme();
-  const { markStoryAsSeen, fetchStoryViewers, toggleLikeStory } = useVideoStore();
-  const { shareStoryToChat } = useChatStore();
+  const user = useAuthStore(state => state?.user);
+  const addEarnings = useWalletStore(state => state?.addEarnings);
+  const shareStoryToChat = useChatStore(state => state?.shareStoryToChat);
   const insets = useSafeAreaInsets();
+  const { vibe } = useTheme();
+  const triggerHaptic = useHapticStore.getState().trigger;
 
   const [currentIndex, setCurrentIndex] = useState(
     stories.findIndex(s => s.id === initialStoryId) || 0
@@ -84,7 +85,7 @@ const StoryViewerScreen = ({ navigation, route }) => {
 
   // Neural Music Manifest: Initialize secondary frequency if present
   const musicPlayer = useAudioPlayer(currentStory.music?.url || null);
-  
+
   useEffect(() => {
     if (musicPlayer) {
       musicPlayer.loop = true;
@@ -102,20 +103,20 @@ const StoryViewerScreen = ({ navigation, route }) => {
   useEffect(() => {
     if (currentStory && user?.id) {
       markStoryAsSeen(currentStory.id, user.id);
-      
+
       // Intelligent Muting Handshake
       if (currentStory.music?.url && musicPlayer) {
         player.muted = true;
-        try { musicPlayer.play(); } catch (e) {}
+        try { musicPlayer.play(); } catch (e) { }
       } else {
         player.muted = false;
-        try { player.play(); } catch (e) {}
+        try { player.play(); } catch (e) { }
       }
 
       // Monetization Logic: View Attribution
       if (!isOwnStory) {
-        const viewRevenue = 0.0025; // $0.0025 per view
-        addEarnings(currentStory.user_id, viewRevenue);
+        const viewRevenue = currentStory.is_story_ai ? 0.0085 : 0.0025; // Boosted for AI
+        addEarnings(currentStory.user_id, viewRevenue, currentStory.is_story_ai ? 'Story AI Ad Sync' : 'Neural View Sync', currentStory.is_story_ai);
         setSessionEarnings(prev => prev + viewRevenue);
         triggerEarningsPop();
       }
@@ -140,7 +141,7 @@ const StoryViewerScreen = ({ navigation, route }) => {
   const handleNext = () => {
     if (currentIndex < stories.length - 1) {
       setCurrentIndex(prev => prev + 1);
-      HapticEngine.impact('LIGHT');
+      triggerHaptic('light');
     } else {
       navigation.goBack();
     }
@@ -149,21 +150,21 @@ const StoryViewerScreen = ({ navigation, route }) => {
   const handlePrev = () => {
     if (currentIndex > 0) {
       setCurrentIndex(prev => prev - 1);
-      HapticEngine.impact('LIGHT');
+      triggerHaptic('light');
     }
   };
 
   const handleLike = async () => {
-    HapticEngine.heartbeat();
+    triggerHaptic('heartbeat');
     await toggleLikeStory(currentStory.id, user.id);
-    
+
     if (!isOwnStory) {
       const likeRevenue = 0.0125;
-      addEarnings(currentStory.user_id, likeRevenue);
+      addEarnings(currentStory.user_id, likeRevenue, currentStory.is_story_ai ? 'Story AI Resonance' : 'Neural Like Sync', currentStory.is_story_ai);
       setSessionEarnings(prev => prev + likeRevenue);
       triggerEarningsPop();
     }
-    
+
     bloomOpacity.value = withSequence(
       withTiming(0.6, { duration: 300 }),
       withTiming(0, { duration: 800 })
@@ -172,7 +173,7 @@ const StoryViewerScreen = ({ navigation, route }) => {
 
   const handleReaction = (emoji) => {
     setActiveBloom(emoji);
-    HapticEngine.impact('MEDIUM');
+    triggerHaptic('resonance');
     setTimeout(() => setActiveBloom(null), 800);
     triggerReaction(emoji);
   };
@@ -209,62 +210,71 @@ const StoryViewerScreen = ({ navigation, route }) => {
   return (
     <View style={styles.container}>
       <StatusBar hidden />
-      
+
       <View style={[StyleSheet.absoluteFill, { opacity: 0.6 }]}>
-        <Image 
-          source={{ uri: currentStory.video_url }} 
-          style={styles.bloomImage} 
+        <Image
+          source={{ uri: currentStory.video_url }}
+          style={styles.bloomImage}
           blurRadius={60}
         />
-        <LinearGradient 
-          colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.8)']} 
-          style={StyleSheet.absoluteFill} 
+        <LinearGradient
+          colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.8)']}
+          style={StyleSheet.absoluteFill}
         />
       </View>
 
       <Animated.View style={[StyleSheet.absoluteFill, bloomStyle]} pointerEvents="none">
-         <Image source={{ uri: `file://${MONETIZATION_VIBE}` }} style={styles.monetizationVibeBg} opacity={0.3} />
+        <Image source={{ uri: `file://${MONETIZATION_VIBE}` }} style={styles.monetizationVibeBg} opacity={0.3} />
       </Animated.View>
 
       <View style={[styles.topControls, { paddingTop: insets.top + 10 }]}>
         <View style={styles.progressContainer}>
           {stories.map((_, index) => (
-            <TouchableOpacity 
-              key={index} 
+            <TouchableOpacity
+              key={index}
               style={styles.progressBarBg}
               onPressIn={() => setIsScrubbing(true)}
               onPressOut={() => setIsScrubbing(false)}
             >
-              <View style={[styles.progressBarFill, { width: index < currentIndex ? '100%' : index === currentIndex ? '50%' : '0%' }]} />
+              <View style={[styles.progressBarFill, {
+                width: index < currentIndex ? '100%' : index === currentIndex ? '50%' : '0%',
+                backgroundColor: vibe.primary
+              }]} />
             </TouchableOpacity>
           ))}
         </View>
 
         <View style={styles.headerInfo}>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.userInfo}
             onPress={() => navigation.navigate('UserProfile', { userId: currentStory.user_id })}
           >
             <View style={styles.avatarContainer}>
-               <LinearGradient 
-                colors={['#FF3399', '#00CCFF']} 
+              <LinearGradient
+                colors={[vibe.primary, vibe.secondary]}
                 style={styles.avatarAura}
-                start={{x: 0, y: 0}}
-                end={{x: 1, y: 1}}
-               />
-               <SafeAvatar uri={currentStory.profiles?.avatar_url} style={styles.avatar} />
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+              />
+              <SafeAvatar uri={currentStory.profiles?.avatar_url} style={styles.avatar} />
             </View>
             <View>
               <Text style={styles.username}>@{currentStory.profiles?.username || 'user'}</Text>
               <View style={styles.statusRow}>
-                <View style={styles.liveDot} />
-                <Text style={styles.timeText}>NEURAL PULSE ACTIVE</Text>
+                <View style={[styles.liveDot, { backgroundColor: vibe.accent || '#00FFCC' }]} />
+                <Text style={[styles.timeText, { color: vibe.primary }]}>NEURAL PULSE ACTIVE</Text>
+                {currentStory.is_story_ai && (
+                  <View style={styles.aiBadge}>
+                    <Ionicons name="flash" size={10} color="#fff" />
+                    <Text style={styles.aiBadgeText}>STORY AI</Text>
+                  </View>
+                )}
               </View>
             </View>
           </TouchableOpacity>
-          
+
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.closeBtn}>
-             <Ionicons name="close" size={28} color="#fff" />
+            <Ionicons name="close" size={28} color="#fff" />
           </TouchableOpacity>
         </View>
       </View>
@@ -275,20 +285,29 @@ const StoryViewerScreen = ({ navigation, route }) => {
           style={styles.videoPlayer}
           contentFit="cover"
         />
-        
+
         <View style={styles.tapZones}>
           <TouchableOpacity style={styles.tapZone} onPress={handlePrev} />
           <TouchableOpacity style={styles.tapZone} onPress={handleNext} />
         </View>
 
-        <BlurView intensity={30} tint="dark" style={styles.metaOverlay}>
+        {currentStory.is_story_ai && (
+          <View style={styles.aiGlowOverlay}>
+            <LinearGradient
+              colors={['rgba(255, 51, 153, 0.2)', 'transparent', 'rgba(255, 51, 153, 0.2)']}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+        )}
+
+        <NeuralBlur intensity={30} tint="dark" style={styles.metaOverlay}>
           <Text style={styles.captionText}>{currentStory.caption || 'Exploring the Twin World...'}</Text>
           <View style={styles.resonanceBadge}>
-             <Ionicons name="pulse" size={14} color="#00CCFF" />
-             <Text style={styles.resonanceText}>{syncMatch}% RESONANCE</Text>
+            <Ionicons name="pulse" size={14} color={vibe.primary} />
+            <Text style={[styles.resonanceText, { color: vibe.primary }]}>{syncMatch}% RESONANCE</Text>
           </View>
-        </BlurView>
-        
+        </NeuralBlur>
+
         {activeBloom && (
           <View style={styles.bloomOverlay}>
             <Text style={styles.bloomEmoji}>{activeBloom}</Text>
@@ -297,45 +316,45 @@ const StoryViewerScreen = ({ navigation, route }) => {
       </Animated.View>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 15 }]}>
-        <Animated.View style={[styles.earningsTicker, earningsStyle]}>
-          <BlurView intensity={50} tint="dark" style={styles.earningsBlur}>
-             <MaterialCommunityIcons name="cash-multiple" size={16} color="#00FFCC" />
-             <Text style={styles.earningsLabel}>SESSION REVENUE:</Text>
-             <Text style={styles.earningsValue}>${sessionEarnings.toFixed(4)}</Text>
-          </BlurView>
+        <Animated.View style={[styles.earningsTicker, earningsStyle, { borderColor: vibe.primary + '44' }]}>
+          <NeuralBlur intensity={50} tint="dark" style={styles.earningsBlur}>
+            <MaterialCommunityIcons name="cash-multiple" size={16} color={vibe.primary} />
+            <Text style={styles.earningsLabel}>SESSION REVENUE:</Text>
+            <Text style={[styles.earningsValue, { color: vibe.primary }]}>${sessionEarnings.toFixed(4)}</Text>
+          </NeuralBlur>
         </Animated.View>
 
         <View style={styles.interactionRow}>
-          <TouchableOpacity 
-            style={styles.inputBox}
+          <TouchableOpacity
+            style={[styles.inputBox, { borderColor: vibe.primary + '22' }]}
             onPress={() => setIsReplying(true)}
           >
-            <BlurView intensity={40} tint="dark" style={styles.inputInner}>
-               <Text style={styles.inputText}>Transmit vibe...</Text>
-            </BlurView>
+            <NeuralBlur intensity={40} tint="dark" style={styles.inputInner}>
+              <Text style={styles.inputText}>Transmit vibe...</Text>
+            </NeuralBlur>
           </TouchableOpacity>
 
           <View style={styles.actionButtons}>
             <TouchableOpacity style={styles.actionBtn} onPress={handleLike}>
-              <BlurView intensity={40} tint="dark" style={styles.actionInner}>
-                <Ionicons name="heart" size={26} color="#FF3366" />
-              </BlurView>
+              <NeuralBlur intensity={40} tint="dark" style={[styles.actionInner, { borderColor: vibe.primary + '33', borderWidth: 1 }]}>
+                <Ionicons name="heart" size={26} color={vibe.primary} />
+              </NeuralBlur>
             </TouchableOpacity>
 
             <View style={styles.vibeReactions}>
-               {['🔥', '🌌', '💎'].map(emoji => (
-                 <TouchableOpacity key={emoji} onPress={() => handleReaction(emoji)} style={styles.miniReaction}>
-                   <Text style={{ fontSize: 20 }}>{emoji}</Text>
-                 </TouchableOpacity>
-               ))}
+              {['🔥', '🌌', '💎'].map(emoji => (
+                <TouchableOpacity key={emoji} onPress={() => handleReaction(emoji)} style={styles.miniReaction}>
+                  <Text style={{ fontSize: 20 }}>{emoji}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
 
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.actionBtn}
               onPress={() => setShowGifting(true)}
             >
-              <LinearGradient colors={['#7B2FFF', '#FF3399']} style={styles.giftGradient}>
-                 <MaterialCommunityIcons name="diamond-stone" size={26} color="#fff" />
+              <LinearGradient colors={[vibe.primary, vibe.secondary]} style={styles.giftGradient}>
+                <MaterialCommunityIcons name="diamond-stone" size={26} color="#fff" />
               </LinearGradient>
             </TouchableOpacity>
           </View>
@@ -343,8 +362,8 @@ const StoryViewerScreen = ({ navigation, route }) => {
       </View>
 
       {reactions.map(r => (
-        <Animated.View 
-          key={r.id} 
+        <Animated.View
+          key={r.id}
           style={[styles.particle, { left: r.x, bottom: 100 }]}
           entering={withTiming(height, { duration: 1500 })}
         >
@@ -352,16 +371,16 @@ const StoryViewerScreen = ({ navigation, route }) => {
         </Animated.View>
       ))}
 
-      <Animated.View style={[styles.monetizationAura, auraStyle]} pointerEvents="none">
-        <LinearGradient 
-          colors={['transparent', 'rgba(0, 255, 204, 0.2)', 'transparent']}
+      <Animated.View style={[styles.monetizationAura, auraStyle, { borderColor: vibe.primary + '33' }]} pointerEvents="none">
+        <LinearGradient
+          colors={['transparent', vibe.primary + '22', 'transparent']}
           style={StyleSheet.absoluteFill}
         />
       </Animated.View>
 
       {showViewers && (
         <View style={styles.viewersOverlay}>
-          <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
+          <NeuralBlur intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
             <SafeAreaView style={{ flex: 1 }}>
               <View style={styles.viewersHeader}>
                 <Text style={styles.viewersTitle}>REACH ANALYTICS</Text>
@@ -381,12 +400,12 @@ const StoryViewerScreen = ({ navigation, route }) => {
                 ))}
               </ScrollView>
             </SafeAreaView>
-          </BlurView>
+          </NeuralBlur>
         </View>
       )}
 
       {showGifting && (
-        <GiftingSheet 
+        <GiftingSheet
           targetUserId={currentStory.user_id}
           targetUsername={currentStory.profiles?.username}
           onClose={() => setShowGifting(false)}
@@ -469,7 +488,28 @@ const styles = StyleSheet.create({
     textShadowRadius: 20,
   },
   particle: { position: 'absolute', zIndex: 1000 },
-  monetizationAura: { ...StyleSheet.absoluteFillObject, zIndex: 5, borderWidth: 10, borderColor: 'rgba(0, 255, 204, 0.3)', borderRadius: 0 },
+  monetizationAura: { ...StyleSheet.absoluteFillObject, zIndex: 5, borderWidth: 10, borderRadius: 0 },
+  aiBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FF3399',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    marginLeft: 8
+  },
+  aiBadgeText: {
+    color: '#fff',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1
+  },
+  aiGlowOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    pointerEvents: 'none',
+    zIndex: 1
+  }
 });
 
 export default StoryViewerScreen;

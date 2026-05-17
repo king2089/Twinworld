@@ -12,12 +12,12 @@ export const useTheme = () => {
   const isArtistMode = profile?.artist_mode_active || false;
   const colors = isDark ? DarkColors : LightColors;
 
-  // Next-Gen Vibe Palette
+  // Next-Gen Vibe Palette (Curated Blueish-Pinkish)
   const vibe = {
     primary: vibeColor || (isArtistMode ? '#FF3399' : (isDark ? '#00CCFF' : '#007AFF')),
-    secondary: isArtistMode ? '#00CCFF' : (isDark ? '#7B2FFF' : '#5856D6'),
-    glow: isArtistMode ? '#FF3399' : colors.textPrimary,
-    accent: isArtistMode ? '#00FF99' : '#34C759',
+    secondary: isArtistMode ? '#00CCFF' : (isDark ? '#FF3399' : '#FF2D55'), // More Pinkish
+    glow: isArtistMode ? '#FF3399' : '#00CCFF',
+    accent: isArtistMode ? '#00FF99' : '#00CCFF',
   };
   
   return {

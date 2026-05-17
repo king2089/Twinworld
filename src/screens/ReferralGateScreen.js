@@ -4,10 +4,17 @@ import {
   Text, 
   StyleSheet, 
   TouchableOpacity, 
-  Animated, 
-  Dimensions,
+  Dimensions, 
   Image
 } from 'react-native';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming, 
+  withSpring, 
+  withRepeat, 
+  withSequence 
+} from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -20,22 +27,31 @@ const ReferralGateScreen = ({ route, navigation }) => {
   const { token } = route.params || {};
   const { vibe } = useTheme();
   
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(50)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(50);
+  const scale = useSharedValue(1);
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 1000, useNativeDriver: true }),
-      Animated.spring(slideAnim, { toValue: 0, friction: 8, tension: 40, useNativeDriver: true }),
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1.1, duration: 2000, useNativeDriver: true }),
-          Animated.timing(pulseAnim, { toValue: 1, duration: 2000, useNativeDriver: true }),
-        ])
-      ).start()
-    ]).start();
+    opacity.value = withTiming(1, { duration: 1000 });
+    translateY.value = withSpring(0, { damping: 15 });
+    scale.value = withRepeat(
+      withSequence(
+        withTiming(1.1, { duration: 2000 }),
+        withTiming(1, { duration: 2000 })
+      ),
+      -1,
+      true
+    );
   }, []);
+
+  const animatedContentStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }]
+  }));
+
+  const animatedGlowStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }]
+  }));
 
   const handleJoin = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -46,9 +62,9 @@ const ReferralGateScreen = ({ route, navigation }) => {
     <View style={styles.container}>
       <LinearGradient colors={['#050816', '#000']} style={StyleSheet.absoluteFill} />
       
-      <Animated.View style={[styles.content, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
+      <Animated.View style={[styles.content, animatedContentStyle]}>
         <View style={styles.logoContainer}>
-          <Animated.View style={[styles.glow, { backgroundColor: vibe.primary, transform: [{ scale: pulseAnim }] }]} />
+          <Animated.View style={[styles.glow, { backgroundColor: vibe.primary }, animatedGlowStyle]} />
           <MaterialCommunityIcons name="molecule" size={80} color="#fff" />
         </View>
 

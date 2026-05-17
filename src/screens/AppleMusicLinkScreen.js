@@ -12,7 +12,8 @@ import { useAuthStore } from '../store/useAuthStore';
 
 const AppleMusicLinkScreen = ({ navigation }) => {
   const insets = useSafeAreaInsets();
-  const { profile, updateProfile } = useAuthStore();
+  const profile = useAuthStore(state => state?.profile);
+  const updateProfile = useAuthStore(state => state?.updateProfile);
   const [isLinking, setIsLinking] = useState(false);
   
   const pulseAnim = React.useRef(new Animated.Value(1)).current;

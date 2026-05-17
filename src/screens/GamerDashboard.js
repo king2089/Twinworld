@@ -6,12 +6,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
+import { useChatStore } from '../store/useChatStore';
 import * as Haptics from 'expo-haptics';
 
 export const SOFTWARE_VERSION = {
-  version: '2.8.5',
-  build: '2026.05.12',
-  codename: 'TWIN_EVOLUTION',
+  version: '2.9.5',
+  build: '2026.05.16',
+  codename: 'SPECTRAL_EDITION',
   menu_version: 2.85, 
   haptic_version: "1.2.0",
 };
@@ -19,6 +20,7 @@ export const SOFTWARE_VERSION = {
 const GamerDashboard = ({ navigation }) => {
   const { vibe, isDark } = useTheme();
   const { profile } = useAuthStore();
+  const { subscribeToPresence, presence } = useChatStore();
   
   const [stats, setStats] = useState({
     views: 0,
@@ -38,7 +40,11 @@ const GamerDashboard = ({ navigation }) => {
 
   useEffect(() => {
     fetchRealGamerData();
-  }, []);
+    if (profile?.id) {
+      const presenceSub = subscribeToPresence(profile.id);
+      return () => presenceSub.unsubscribe();
+    }
+  }, [profile?.id]);
 
   const fetchRealGamerData = async () => {
     if (!profile?.id) return;
@@ -136,7 +142,7 @@ const GamerDashboard = ({ navigation }) => {
           <BlurView intensity={40} tint="dark" style={styles.syncBlur}>
             <View style={styles.syncInfo}>
               <Text style={styles.syncLabel}>GAME SYNC ENGINE</Text>
-              <Text style={styles.syncStatus}>{isSyncing ? `SYNCHRONIZED: ${activeGame}` : 'NEURAL LINK OFFLINE'}</Text>
+              <Text style={styles.syncStatus}>{isSyncing ? `SYNCHRONIZED: ${activeGame}` : (presence[profile?.id] ? 'NEURAL LINK ACTIVE' : 'NEURAL LINK OFFLINE')}</Text>
             </View>
             <TouchableOpacity 
               style={[styles.syncBtn, { backgroundColor: isSyncing ? '#00FF99' : vibe.primary }]}

@@ -6,92 +6,225 @@ import {
   TouchableOpacity, 
   Dimensions, 
   Image, 
-  Animated, 
   StatusBar, 
   Alert,
   Platform,
   ActivityIndicator,
-  FlatList
+  FlatList,
+  ScrollView
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useAudioPlayer } from 'expo-audio';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
+import * as ImagePicker from 'expo-image-picker';
+import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
+import { NeuralBlur } from '../components/NeuralBlur';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../store/useAuthStore';
 import { useVideoStore } from '../store/useVideoStore';
+import { useNeuralStore } from '../store/useNeuralStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHapticStore } from '../services/hapticService';
+import { useTheme } from '../hooks/useTheme';
+import { BlurView } from 'expo-blur';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming, 
+  withSpring, 
+  withRepeat,
+  withSequence,
+  interpolate,
+  Easing,
+  runOnJS
+} from 'react-native-reanimated';
+import { GestureDetector, Gesture } from 'react-native-gesture-handler';
+import { useObserveLiveViewers } from '../hooks/useLivePresence';
+import { useGoLive } from '../hooks/useGoLive';
+import { useLiveComments } from '../hooks/useLiveComments';
+import { agoraService, RtcSurfaceView } from '../services/agoraService';
+import { LiveHUD } from '../components/LiveHUD';
+import * as ExpoAudio from 'expo-audio';
+const { useAudioPlayer } = ExpoAudio;
+import { supabase } from '../utils/supabase';
 
 const { width, height } = Dimensions.get('window');
 
 /**
- * Camera 2.0: Next Generation Neural Manifestation Node
- * Fully rebuilt for architectural stability and visual parity.
+ * Camera Hub 2.0: Next-Gen Neural Capture [v2.9.5]
+ * Redesigned with a blueish-pinkish aesthetic and TikTok-inspired UX.
+ * Features: AI Cast, Dimensional Gating, and Multi-Mode Switching.
  */
+// ─── BROADCASTER NODE ───
+// Encapsulates heavy live hooks to prevent capture-thread freezing
+const BroadcasterNode = ({ liveStreamId, user, profile, recordingDuration, isLive }) => {
+  const { viewerCount, connected: presenceConnected } = useObserveLiveViewers(liveStreamId);
+  const { comments, reactions, sendReaction } = useLiveComments(liveStreamId, {
+    id: user?.id,
+    username: profile?.username ?? 'user',
+  });
+
+  if (!isLive) return null;
+
+  return (
+    <LiveHUD
+      viewerCount={viewerCount}
+      connected={presenceConnected}
+      elapsedSeconds={recordingDuration}
+      comments={comments}
+      reactions={reactions}
+      onReaction={sendReaction}
+    />
+  );
+};
+
 const CameraScreen = ({ navigation, route }) => {
-  const { user, profile } = useAuthStore();
-  const { postVideo } = useVideoStore();
+  const user = useAuthStore(state => state?.user);
+  const profile = useAuthStore(state => state?.profile);
+  const postVideo = useVideoStore(state => state?.postVideo);
+  const config = useNeuralStore(state => state?.config);
   const insets = useSafeAreaInsets();
+  const { vibe } = useTheme();
+  const triggerHaptic = useHapticStore.getState().trigger;
   
   const selectedMusic = route.params?.selectedMusic || null;
   
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraType, setCameraType] = useState('back');
   const [flash, setFlash] = useState('off');
+  const [timer, setTimer] = useState(0); // 0, 3, 10
+  const [countdown, setCountdown] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [isPreparing, setIsPreparing] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-  const [activeFilter, setActiveFilter] = useState('NORMAL');
   const [zoom, setZoom] = useState(0);
+  const initialMode = route.params?.initialMode || 'CREATE';
+  const [cameraMode, setCameraMode] = useState(initialMode); // 'STORY 2.0', 'CREATE', 'LIVE'
+  const [videoDuration, setVideoDuration] = useState('60s'); // '10m', '60s', '15s'
+  const [activeFilter, setActiveFilter] = useState('NONE');
+  const [showFilters, setShowFilters] = useState(false);
+  const [showFlashOverlay, setShowFlashOverlay] = useState(false);
+  const [isEnhanced, setIsEnhanced] = useState(false);
   
-  const FILTERS = [
-    { id: 'NORMAL', label: 'NORMAL', icon: 'circle-outline', color: '#fff' },
-    { id: 'NEURAL', label: 'NEURAL', icon: 'brain', color: '#00CCFF' },
-    { id: 'VIBE', label: 'VIBE', icon: 'heart', color: '#FF3399' },
-    { id: 'CYBER', label: 'CYBER', icon: 'flash', color: '#00FF99' },
-    { id: 'PRISM', label: 'PRISM', icon: 'camera', color: '#FFD700' },
-  ];
+  const [isTwinAICastEnabled, setIsTwinAICastEnabled] = useState(true);
+  const [isRailExpanded, setIsRailExpanded] = useState(false);
+  const [isCameraReady, setIsCameraReady] = useState(false);
+  
+  const { isLive, isPreparing: livePreparing, liveStreamId, startLive, stopLive } = useGoLive({ userId: user?.id });
 
   const cameraRef = useRef(null);
   const recordingTimer = useRef(null);
-  const progressAnim = useRef(new Animated.Value(0)).current;
-
-  // Sound manifestation for recording handshake
-  const startSound = useAudioPlayer(require('../../assets/soundreality-telephone-ring-129620.mp3'));
+  const countdownTimer = useRef(null);
+  const isComponentMounted = useRef(true);
 
   useEffect(() => {
-    // Feature 5: Startup Silence Guard
-    try {
-      if (startSound) {
-        startSound.pause();
-      }
-    } catch (err) {
-      console.warn('[Camera] Audio Guard bypassed: Native object not ready.');
+    return () => { isComponentMounted.current = false; };
+  }, []);
+
+  const toggleFlash = () => {
+    const modes = ['off', 'on', 'auto'];
+    const nextIndex = (modes.indexOf(flash) + 1) % modes.length;
+    setFlash(modes[nextIndex]);
+    triggerHaptic('impactLight');
+  };
+
+  const toggleTimer = () => {
+    const modes = [0, 3, 10];
+    const nextIndex = (modes.indexOf(timer) + 1) % modes.length;
+    setTimer(modes[nextIndex]);
+    triggerHaptic('impactLight');
+  };
+
+  const startRecordingFlow = () => {
+    if (isRecording || isPreparing) return;
+    
+    if (timer > 0) {
+      setCountdown(timer);
+      setIsPreparing(true);
+      triggerHaptic('warning');
+      
+      countdownTimer.current = setInterval(() => {
+        setCountdown(prev => {
+          if (prev <= 1) {
+            clearInterval(countdownTimer.current);
+            setIsPreparing(false);
+            setCountdown(0);
+            startRecording();
+            return 0;
+          }
+          triggerHaptic('impactLight');
+          return prev - 1;
+        });
+      }, 1000);
+    } else {
+      startRecording();
     }
-  }, [startSound]);
+  };
+
+  // Reanimated Shared Values
+  const orbScale = useSharedValue(1);
+  const interfaceOpacity = useSharedValue(0);
+  const neuralPulse = useSharedValue(1);
+
+  useEffect(() => {
+    if (isRecording) {
+      neuralPulse.value = withRepeat(
+        withSequence(
+          withTiming(1.15, { duration: 400 }),
+          withTiming(1, { duration: 400 })
+        ),
+        -1,
+        true
+      );
+    } else {
+      neuralPulse.value = withTiming(1, { duration: 300 });
+    }
+  }, [isRecording]);
 
   useEffect(() => {
     if (!permission) requestPermission();
+    interfaceOpacity.value = withTiming(1, { duration: 1000 });
   }, []);
+
+  const orbStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: orbScale.value * (isRecording ? neuralPulse.value : 1) }],
+  }));
+
+  const uiStyle = useAnimatedStyle(() => ({
+    opacity: interfaceOpacity.value,
+  }));
+
+  const initialModeIdx = ['STORY 2.0', 'CREATE', 'LIVE'].indexOf(initialMode);
+  const modeIndicator = useSharedValue(initialModeIdx !== -1 ? initialModeIdx : 1); // Default to initialMode
+  
+  useEffect(() => {
+    setIsCameraReady(false);
+  }, [cameraMode, isLive]);
+
+  useEffect(() => {
+    const modes = ['STORY 2.0', 'CREATE', 'LIVE'];
+    const idx = modes.indexOf(cameraMode);
+    if (idx !== -1) {
+      modeIndicator.value = withSpring(idx, { damping: 15, stiffness: 100 });
+    }
+  }, [cameraMode]);
+
+  const modeIndicatorStyle = useAnimatedStyle(() => {
+    const modes = ['STORY 2.0', 'CREATE', 'LIVE'];
+    const tabWidth = width / modes.length;
+    return {
+      transform: [{ translateX: tabWidth * modeIndicator.value }],
+    };
+  });
 
   useEffect(() => {
     if (isRecording) {
       recordingTimer.current = setInterval(() => {
         setRecordingDuration(prev => prev + 1);
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        triggerHaptic('light');
       }, 1000);
-      
-      Animated.timing(progressAnim, {
-        toValue: 1,
-        duration: 30000, // 30s max
-        useNativeDriver: false
-      }).start();
     } else {
       clearInterval(recordingTimer.current);
-      progressAnim.setValue(0);
       setRecordingDuration(0);
     }
     return () => clearInterval(recordingTimer.current);
@@ -102,281 +235,696 @@ const CameraScreen = ({ navigation, route }) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
-  const startRecording = async () => {
-    if (!cameraRef.current || isRecording || isPreparing) return;
-    
-    setIsPreparing(true);
-    try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      
-      try {
-        startSound.play();
-      } catch (e) {
-        console.warn('[Camera] Audio play bypassed.');
-      }
-      
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
-      if (!isPreparing) return;
+  // Next-Gen Audio Player Manifest (Guard protected for recording synchronization)
+  const audioPlayer = useAudioPlayer(selectedMusic?.url || null);
 
-      setIsRecording(true);
-      const video = await cameraRef.current.recordAsync({
-        quality: '720p',
-        maxDuration: 30,
-        mute: false,
-      });
-      
-      if (video?.uri) {
-        handleVideoCaptured(video.uri);
+  useEffect(() => {
+    if (audioPlayer) {
+      audioPlayer.loop = true;
+    }
+    return () => {
+      try {
+        if (audioPlayer && typeof audioPlayer.pause === 'function') {
+          audioPlayer.pause();
+        }
+      } catch (e) {
+        console.log('[Camera] Safe cleanup: Audio player already released.');
       }
+    };
+  }, [audioPlayer]);
+
+  const startRecording = async () => {
+    if (cameraMode === 'LIVE') {
+      startLiveBroadcasting();
+      return;
+    }
+    if (!cameraRef.current || !isCameraReady || isRecording || isPreparing) return;
+    
+    if (flash !== 'off') {
+      setShowFlashOverlay(true);
+      setTimeout(() => setShowFlashOverlay(false), 80);
+    }
+
+    setIsPreparing(true);
+    triggerHaptic('success');
+    
+    // Safety Delay: Ensure hardware is locked and ready for capture
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    try {
+      // Feature 7: Synchronized Audio Manifestation
+      if (audioPlayer && selectedMusic) {
+        try {
+          audioPlayer.seekTo(0);
+          audioPlayer.play();
+        } catch (e) {
+          console.warn('[Camera] Audio sync failed:', e.message);
+        }
+      }
+
+      const recordOptions = {
+        quality: '1080p',
+        maxDuration: videoDuration === '15s' ? 15 : (videoDuration === '60s' ? 60 : 600),
+        mute: false,
+      };
+      
+      setIsRecording(true);
+      setIsPreparing(false);
+      const video = await cameraRef.current.recordAsync(recordOptions);
+      if (video?.uri) handleVideoCaptured(video.uri);
     } catch (err) {
       console.error('[Camera] Recording Failed:', err.message);
       setIsRecording(false);
-    } finally {
       setIsPreparing(false);
+      try { audioPlayer?.pause(); } catch (e) {}
     }
   };
 
   const stopRecording = async () => {
-    setIsPreparing(false);
+    if (cameraMode === 'LIVE') {
+      stopLiveBroadcasting();
+      return;
+    }
     if (!cameraRef.current || !isRecording) return;
-    
     try {
-      cameraRef.current.stopRecording();
+      // Feature 7: Audio Cleanup
+      try {
+        if (audioPlayer) audioPlayer.pause();
+      } catch (e) {}
+
+      await cameraRef.current.stopRecording();
       setIsRecording(false);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      triggerHaptic('medium');
     } catch (err) {
-      console.warn('[Camera] Stop recording bypassed:', err.message);
+      console.error('[Camera] Stop Failed:', err.message);
+      setIsRecording(false);
     }
   };
 
-  const handleVideoCaptured = async (uri) => {
-    setIsUploading(true);
+  const startLiveBroadcasting = async () => {
+    if (isLive) return;
+    triggerHaptic('success');
     try {
-      const locationTag = 'NEURAL_NODE_01';
-      const caption = selectedMusic 
-        ? `Vibe synced with ${selectedMusic.title} by ${selectedMusic.artist} @ ${locationTag} 🍀` 
-        : `New Vibe manifested @ ${locationTag} 🍀`;
-
-      await postVideo(uri, caption, user.id, profile?.username, selectedMusic);
-      navigation.goBack();
+      await startLive();
+      setIsRecording(true);
     } catch (err) {
-      Alert.alert('Upload Error', 'Neural uplink failed.');
-    } finally {
-      setIsUploading(false);
+      Alert.alert('Neural Link Failure', 'Could not establish live frequency.');
     }
+  };
+
+  const stopLiveBroadcasting = async () => {
+    if (!isLive) return;
+    try {
+      await stopLive();
+      setIsRecording(false);
+      triggerHaptic('medium');
+    } catch (err) {}
+  };
+
+  const pickVideo = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Denied', 'Twin World needs access to your gallery to manifest your local vibes.');
+        return;
+      }
+
+      triggerHaptic('impactLight');
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'], // Fixed Deprecation: use plural 'videos' in array
+        allowsEditing: true,
+        quality: 1,
+        videoMaxDuration: 600, // Up to 10m for Hub 2.0
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        triggerHaptic('success');
+        handleVideoCaptured(result.assets[0].uri);
+      }
+    } catch (err) {
+      console.error('[Gallery] Manifestation failed:', err.message);
+      Alert.alert('Gallery Error', 'Could not access local media.');
+    }
+  };
+
+  const handleVideoCaptured = (uri) => {
+    navigation.navigate('PostEdit', { 
+      videoUri: uri, 
+      selectedMusic: selectedMusic,
+      isStory: cameraMode === 'STORY 2.0',
+      activeFilter: activeFilter
+    });
   };
 
   if (!permission || !permission.granted) return <View style={styles.container} />;
+
+  const LENS_ASSET = 'file:///Users/kendallgipson/.gemini/antigravity/brain/be281ed5-741f-4e88-840f-4354f18490a4/premium_lens_previews_1778803984878.png';
+
+  const FILTERS = [
+    { id: 'NONE', icon: 'circle-outline', color: '#666' },
+    { id: 'NEO KYOTO', icon: 'torii', color: '#FF3399', isAI: true },
+    { id: 'CYBER EYE', icon: 'eye-plus-outline', color: '#00CCFF', isAI: true },
+    { id: 'AURA NEXUS', icon: 'hubspot', color: '#00FFCC', isAI: true },
+    { id: 'VIBE PULSE', icon: 'heart-pulse', color: vibe.primary, isAI: true },
+    { id: 'SPECTRAL', icon: 'ghost', color: '#7B2FFF', isAI: true },
+    { id: 'BIO OPTIC', icon: 'leaf', color: '#10B981' },
+    { id: 'NOIR', icon: 'brightness-4', color: '#FFF' },
+  ];
 
   return (
     <View style={styles.container}>
       <StatusBar hidden />
       
-      <CameraView 
-        ref={cameraRef}
-        style={StyleSheet.absoluteFill} 
-        facing={cameraType}
-        enableTorch={flash === 'on'}
-        mode="video"
-        zoom={zoom}
+      {!isLive ? (
+        <CameraView 
+          ref={cameraRef}
+          style={StyleSheet.absoluteFill} 
+          onCameraReady={() => setIsCameraReady(true)}
+          facing={cameraType}
+          flash={flash}
+          enableTorch={flash === 'on' && isRecording}
+          mode={videoDuration === 'PHOTO' ? 'picture' : 'video'}
+          zoom={zoom}
+        />
+      ) : (
+        <RtcSurfaceView style={StyleSheet.absoluteFill} canvas={{ uid: 0 }} />
+      )}
+
+      {/* Sentient Enhancement Overlay */}
+      {isEnhanced && (
+        <LinearGradient 
+          colors={['rgba(255,255,255,0.1)', 'transparent']} 
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+      )}
+
+      {/* Dimensional Vibe Overlays */}
+      {activeFilter === 'CYBER EYE' && (
+        <LinearGradient colors={['rgba(0, 204, 255, 0.1)', 'rgba(255, 51, 153, 0.1)']} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      )}
+      {activeFilter === 'NEO KYOTO' && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(255,255,255,0.05)' }]} pointerEvents="none">
+          <LinearGradient colors={['rgba(255, 255, 255, 0.2)', 'transparent']} style={StyleSheet.absoluteFill} />
+        </View>
+      )}
+      {activeFilter === 'AURA NEXUS' && (
+        <LinearGradient colors={['rgba(0, 255, 204, 0.15)', 'rgba(255, 51, 153, 0.15)']} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      )}
+      {activeFilter === 'VIBE PULSE' && (
+        <LinearGradient colors={[vibe.primary + '22', 'transparent', vibe.secondary + '22']} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      )}
+      {activeFilter === 'SPECTRAL' && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(255,255,255,0.08)' }]} pointerEvents="none">
+          <LinearGradient colors={['rgba(123, 47, 255, 0.2)', 'transparent']} style={StyleSheet.absoluteFill} />
+        </View>
+      )}
+      {activeFilter === 'BIO OPTIC' && (
+        <LinearGradient colors={['rgba(255, 230, 0, 0.1)', 'transparent']} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      )}
+      {activeFilter === 'NOIR' && (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.2)' }]} pointerEvents="none" />
+      )}
+
+      {/* Blue-Pink Atmospheric Glow */}
+      <LinearGradient 
+        colors={['rgba(0, 204, 255, 0.15)', 'transparent', 'rgba(255, 51, 153, 0.15)']} 
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
       />
 
-      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <Animated.View style={[StyleSheet.absoluteFill, uiStyle]} pointerEvents="box-none">
         
-        {/* Top Floating Command Bar */}
-        <View style={[styles.topIslandContainer, { top: insets.top + 20 }]}>
-          <BlurView intensity={60} tint="dark" style={styles.topIsland}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.islandBtn}>
-              <Ionicons name="close" size={24} color="#fff" />
-            </TouchableOpacity>
-            
-            <View style={styles.islandDivider} />
-            
-            <View style={styles.telemetryContainer}>
-              <Text style={styles.telemetryLabel}>NEURAL_LINK</Text>
-              <View style={styles.telemetryRow}>
-                <View style={styles.activeDot} />
-                <Text style={styles.telemetryValue}>60 FPS</Text>
+        {/* TOP HUD: Add Sound & Close */}
+        <View style={[styles.topActions, { paddingTop: insets.top + 10 }]}>
+          {isRecording ? (
+            <View style={styles.recordingHUD}>
+              <View style={styles.recordingProgressBarContainer}>
+                <Animated.View 
+                  style={[
+                    styles.recordingProgressBar, 
+                    { 
+                      width: `${Math.min(100, (recordingDuration / (videoDuration === '15s' ? 15 : (videoDuration === '60s' ? 60 : 600))) * 100)}%`,
+                      backgroundColor: vibe.primary 
+                    }
+                  ]} 
+                />
+              </View>
+              <View style={styles.recordingTimeContainer}>
+                <View style={styles.recordingDot} />
+                <Text style={styles.recordingTimeText}>
+                  {Math.floor(recordingDuration / 60).toString().padStart(2, '0')}:{(recordingDuration % 60).toString().padStart(2, '0')}
+                </Text>
+                <Text style={styles.recordingTotalTime}>
+                  / {videoDuration === '10m' ? '10:00' : (videoDuration === '60s' ? '01:00' : '00:15')}
+                </Text>
               </View>
             </View>
-
-            <View style={styles.islandDivider} />
-
-            <View style={styles.topIslandRight}>
-              <TouchableOpacity onPress={toggleCameraType} style={styles.islandBtn}>
-                <Ionicons name="camera-reverse-outline" size={22} color="#fff" />
+          ) : (
+            <>
+              <TouchableOpacity onPress={() => navigation.goBack()} style={styles.closeBtn}>
+                <Ionicons name="close" size={28} color="#fff" />
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => setFlash(f => f === 'on' ? 'off' : 'on')} style={styles.islandBtn}>
-                <Ionicons name={flash === 'on' ? "flash" : "flash-off"} size={20} color={flash === 'on' ? "#00CCFF" : "#fff"} />
+
+              <TouchableOpacity onPress={() => navigation.navigate('MusicPicker')} style={styles.musicPill}>
+                <NeuralBlur intensity={30} tint="dark" style={styles.musicPillBlur}>
+                  <Ionicons name="musical-notes" size={16} color="#fff" />
+                  <Text style={styles.musicText}>{selectedMusic?.title || 'Add sound'}</Text>
+                </NeuralBlur>
               </TouchableOpacity>
-            </View>
-          </BlurView>
+
+              <View style={styles.topRight}>
+                <View style={{ width: 26 }} />
+              </View>
+            </>
+          )}
         </View>
 
-        {/* Neural Focus Frame */}
-        <View style={styles.focusFrameContainer} pointerEvents="none">
-          <View style={[styles.focusCorner, styles.topLeft]} />
-          <View style={[styles.focusCorner, styles.topRight]} />
-          <View style={[styles.focusCorner, styles.bottomLeft]} />
-          <View style={[styles.focusCorner, styles.bottomRight]} />
-          {isRecording && <View style={styles.recordingPulse} />}
-        </View>
-
-        {/* Bottom Tool Manifest */}
-        <View style={[styles.bottomIslandContainer, { bottom: insets.bottom + 40 }]}>
-          
-          <TouchableOpacity 
-            style={styles.manifestToolBtn}
-            onPress={() => navigation.navigate('MusicPicker')}
+        {/* ZOOM TELEMETRY HUD */}
+        {!isRecording && (
+          <View 
+            style={styles.zoomHUD}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderMove={(evt) => {
+              const { locationY } = evt.nativeEvent;
+              // Normalize vertical movement (rail is approx 120px)
+              const newZoom = Math.max(0, Math.min(1, (120 - locationY) / 120));
+              setZoom(newZoom);
+              if (Math.abs(newZoom - zoom) > 0.05) triggerHaptic('light');
+            }}
           >
-            <BlurView intensity={80} tint="dark" style={styles.manifestToolBlur}>
-              {selectedMusic ? (
-                <Image source={{ uri: selectedMusic.cover }} style={styles.manifestMusicCover} />
-              ) : (
-                <Ionicons name="musical-notes" size={22} color="#fff" />
-              )}
-              {selectedMusic && <View style={styles.musicActiveGlow} />}
-            </BlurView>
-            <Text style={styles.toolLabel}>VIBE</Text>
-          </TouchableOpacity>
-
-          <View style={styles.recordOrbContainer}>
-            <TouchableOpacity 
-              style={[styles.recordOrbOuter, isRecording && styles.recordOrbActive]}
-              onPressIn={startRecording}
-              onPressOut={stopRecording}
-              activeOpacity={1}
-            >
-              <View style={[styles.recordOrbInner, isRecording && styles.recordOrbInnerActive]}>
-                {isRecording && <View style={styles.recordingSquare} />}
+            <View style={styles.zoomTrack}>
+              {[1, 2, 3, 4, 5].map(v => (
+                <View key={v} style={styles.zoomTick} />
+              ))}
+              <View 
+                style={[
+                  styles.zoomThumb, 
+                  { bottom: zoom * 100 }
+                ]} 
+              >
+                <LinearGradient 
+                  colors={['#00CCFF', '#FF3399']} 
+                  style={StyleSheet.absoluteFill} 
+                  borderRadius={10}
+                />
               </View>
-            </TouchableOpacity>
+            </View>
+            <Text style={styles.zoomText}>{(1 + zoom * 4).toFixed(1)}x</Text>
           </View>
+        )}
 
-          <TouchableOpacity style={styles.manifestToolBtn} onPress={() => setShowFilters(!showFilters)}>
-            <BlurView intensity={80} tint="dark" style={styles.manifestToolBlur}>
-              <Ionicons name="sparkles" size={22} color={showFilters ? "#00CCFF" : "#fff"} />
-            </BlurView>
-            <Text style={styles.toolLabel}>GATES</Text>
+        {/* TWIN AI CAST BADGE */}
+        <View style={styles.aiCastContainer}>
+          {/* STAGE ENTRY GATED FOR DEVELOPMENT 
+          <TouchableOpacity 
+            onPress={() => {
+              triggerHaptic('resonance');
+              navigation.navigate('Stage');
+            }}
+            activeOpacity={0.8}
+          >
+            <NeuralBlur intensity={40} tint="dark" style={[styles.aiCastBadge, !isTwinAICastEnabled && styles.aiCastBadgeDisabled]}>
+              <View style={styles.aiTagPulse}>
+                <LinearGradient 
+                  colors={['#00CCFF', '#FF3399']} 
+                  start={{ x: 0, y: 0 }} 
+                  end={{ x: 1, y: 1 }} 
+                  style={styles.aiTagGradient}
+                >
+                  <Text style={styles.aiTagText}>AI CAST 2.0</Text>
+                </LinearGradient>
+              </View>
+              <View style={styles.aiCastText}>
+                <Text style={styles.aiCastTitle}>Twin AI Cast</Text>
+                <Text style={styles.aiCastSubtitle}>Enter Stage</Text>
+              </View>
+              <Ionicons 
+                name="chevron-forward" 
+                size={18} 
+                color="#FF3399" 
+              />
+            </NeuralBlur>
           </TouchableOpacity>
-
+          */}
         </View>
 
-        {/* Zoom & Filters Overlay */}
-        <View style={[styles.hudContainer, { bottom: insets.bottom + 150 }]}>
-          {showFilters && (
-            <FlatList
-              horizontal
-              data={FILTERS}
-              keyExtractor={item => item.id}
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterList}
-              renderItem={({ item }) => (
-                <TouchableOpacity 
-                  style={[styles.filterItem, activeFilter === item.id && { borderColor: item.color }]}
-                  onPress={() => setActiveFilter(item.id)}
-                >
-                  <BlurView intensity={40} tint="dark" style={styles.filterBlur}>
-                    <MaterialCommunityIcons name={item.icon} size={20} color={activeFilter === item.id ? item.color : "#fff"} />
-                    <Text style={[styles.filterLabel, activeFilter === item.id && { color: item.color }]}>{item.label}</Text>
-                  </BlurView>
-                </TouchableOpacity>
-              )}
-            />
+        {/* RIGHT RAIL */}
+        <View style={styles.rightRail}>
+          {!isRecording && (
+            <TouchableOpacity onPress={toggleCameraType} style={styles.sideAction}>
+               <MaterialCommunityIcons name="camera-flip" size={26} color="#00CCFF" style={styles.sideIconShadow} />
+               <Text style={styles.sideLabel}>Flip</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity onPress={toggleFlash} style={styles.sideAction}>
+             <MaterialCommunityIcons 
+               name={flash === 'on' ? "flash" : flash === 'auto' ? "flash-auto" : "flash-outline"} 
+               size={26} 
+               color={flash !== 'off' ? "#FFE600" : "#fff"} 
+               style={flash !== 'off' && styles.sideIconShadow}
+             />
+             <Text style={styles.sideLabel}>Flash</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={toggleTimer} style={styles.sideAction}>
+             <MaterialCommunityIcons 
+               name={timer > 0 ? "timer-sand" : "timer-outline"} 
+               size={24} 
+               color={timer > 0 ? "#FF3399" : "#fff"} 
+             />
+             <Text style={styles.sideLabel}>{timer > 0 ? `${timer}s` : 'Timer'}</Text>
+          </TouchableOpacity>
+
+          {isRailExpanded && (
+            <>
+              <TouchableOpacity onPress={() => setShowFilters(!showFilters)} style={styles.sideAction}>
+                 <MaterialCommunityIcons 
+                   name="view-grid-outline" 
+                   size={24} 
+                   color={showFilters ? "#00CCFF" : "#fff"} 
+                   style={showFilters && styles.sideIconShadow}
+                 />
+                 <Text style={styles.sideLabel}>Lenses</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => { setIsEnhanced(!isEnhanced); triggerHaptic('impactLight'); }} style={styles.sideAction}>
+                 <MaterialCommunityIcons 
+                   name="auto-fix" 
+                   size={24} 
+                   color={isEnhanced ? "#FF3399" : "#fff"} 
+                   style={isEnhanced && styles.sideIconShadow}
+                 />
+                 <Text style={styles.sideLabel}>Enhance</Text>
+              </TouchableOpacity>
+            </>
           )}
 
-          <View style={styles.zoomHud}>
-            <TouchableOpacity onPress={() => setZoom(prev => Math.max(0, prev - 0.1))} style={styles.zoomControl}>
-              <Ionicons name="remove" size={18} color="#fff" />
-            </TouchableOpacity>
-            <Text style={styles.zoomValue}>{(zoom * 5 + 1).toFixed(1)}X</Text>
-            <TouchableOpacity onPress={() => setZoom(prev => Math.min(1, prev + 0.1))} style={styles.zoomControl}>
-              <Ionicons name="add" size={18} color="#fff" />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity onPress={() => { setIsRailExpanded(!isRailExpanded); triggerHaptic('impactLight'); }} style={styles.sideAction}>
+             <Ionicons name={isRailExpanded ? "chevron-up" : "chevron-down"} size={24} color="#fff" />
+          </TouchableOpacity>
         </View>
 
-        {isRecording && (
-          <View style={[styles.durationHud, { top: insets.top + 100 }]}>
-            <Text style={styles.durationHudText}>
-              {Math.floor(recordingDuration / 60)}:{(recordingDuration % 60).toString().padStart(2, '0')}
-            </Text>
-            <Text style={styles.durationHudLabel}>/ 00:30</Text>
+        {/* Countdown Manifestation */}
+        {countdown > 0 && (
+          <View style={styles.countdownContainer}>
+            <Text style={styles.countdownText}>{countdown}</Text>
           </View>
         )}
 
-        {isUploading && (
-          <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill}>
-            <View style={styles.uploadingContainer}>
-              <ActivityIndicator size="large" color="#00CCFF" />
-              <Text style={styles.uploadingText}>MANIFESTING NEURAL BUNDLE...</Text>
-            </View>
-          </BlurView>
+        {/* ─── EFFECTS HUB 2.0: NEURAL LENSES ─── */}
+        {showFilters && !isRecording && (
+          <View style={styles.effectsHub}>
+            <NeuralBlur intensity={60} tint="dark" style={styles.hubContainer}>
+              <View style={styles.hubHeader}>
+                <View style={[styles.hubIndicator, { backgroundColor: vibe.primary }]} />
+                <Text style={styles.hubTitle}>NEURAL LENSES 2.0</Text>
+                <TouchableOpacity onPress={() => setShowFilters(false)} style={styles.hubClose}>
+                   <Ionicons name="chevron-down" size={20} color="rgba(255,255,255,0.4)" />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView 
+                horizontal 
+                showsHorizontalScrollIndicator={false} 
+                contentContainerStyle={styles.effectsRail}
+              >
+                {FILTERS.map(f => (
+                  <TouchableOpacity 
+                    key={f.id} 
+                    onPress={() => {
+                      setActiveFilter(f.id);
+                      triggerHaptic('resonance');
+                    }} 
+                    style={styles.effectNode}
+                  >
+                    <View style={[
+                      styles.effectPreview, 
+                      { backgroundColor: f.color + '15' },
+                      activeFilter === f.id && { borderColor: f.color, borderWidth: 2 }
+                    ]}>
+                      <MaterialCommunityIcons 
+                        name={f.icon} 
+                        size={28} 
+                        color={activeFilter === f.id ? f.color : 'rgba(255,255,255,0.3)'} 
+                      />
+                      {activeFilter === f.id && (
+                        <LinearGradient
+                          colors={[f.color + '33', 'transparent']}
+                          style={StyleSheet.absoluteFill}
+                        />
+                      )}
+                      {f.isAI && (
+                        <View style={[styles.aiBadge, { backgroundColor: f.color }]}>
+                          <Text style={styles.aiBadgeText}>AI</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={[
+                      styles.effectLabel, 
+                      activeFilter === f.id && { color: vibe.primary, fontWeight: '900' }
+                    ]}>{f.id}</Text>
+                    {activeFilter === f.id && <View style={[styles.activeDot, { backgroundColor: vibe.primary }]} />}
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </NeuralBlur>
+          </View>
         )}
-      </View>
+
+        {/* BOTTOM HUD: Modes & Shutter */}
+        <View style={[styles.bottomHUD, { paddingBottom: insets.bottom + 10 }]}>
+          
+          {/* Duration Selector */}
+          {!isRecording && cameraMode === 'CREATE' && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.durationSelector}>
+              {['10m', '60s', '15s'].map(d => (
+                <TouchableOpacity key={d} onPress={() => setVideoDuration(d)}>
+                  <Text style={[styles.durationText, videoDuration === d && styles.durationActive]}>{d}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+
+          <View style={styles.shutterRow}>
+            {/* Clips Icon Node */}
+            <TouchableOpacity onPress={pickVideo} style={styles.uploadContainer}>
+              <View style={styles.galleryPreview}>
+                <Image 
+                  source={{ uri: 'file:///Users/kendallgipson/.gemini/antigravity/brain/be281ed5-741f-4e88-840f-4354f18490a4/premium_gallery_thumb_1778804015623.png' }} 
+                  style={styles.galleryThumb} 
+                />
+              </View>
+              <Text style={styles.uploadText}>Clips</Text>
+            </TouchableOpacity>
+
+            {/* MAIN SENTIENT SHUTTER */}
+            <TouchableOpacity 
+              onPressIn={() => { orbScale.value = withSpring(1.2); }}
+              onPressOut={() => { orbScale.value = withSpring(1); }}
+              onPress={isRecording ? stopRecording : startRecordingFlow}
+              style={[styles.shutterContainer, { borderColor: cameraMode === 'LIVE' ? '#FF3399' : 'rgba(0, 204, 255, 0.4)' }]}
+            >
+              <Animated.View style={[styles.shutterOuter, orbStyle]}>
+                 <LinearGradient 
+                   colors={cameraMode === 'STORY 2.0' ? ['#FF3399', '#7B2FFF'] : ['#00CCFF', '#FF3399']} 
+                   start={{ x: 0, y: 0 }} 
+                   end={{ x: 1, y: 1 }} 
+                   style={[styles.shutterInner, isRecording && styles.shutterInnerActive]} 
+                 />
+              </Animated.View>
+            </TouchableOpacity>
+
+            {/* Effects Portal Node */}
+            <TouchableOpacity onPress={() => setShowFilters(true)} style={styles.effectsContainer}>
+              <View style={styles.effectsPreview}>
+                <LinearGradient 
+                  colors={['#FF3399', '#7B2FFF', '#00CCFF']} 
+                  style={StyleSheet.absoluteFill}
+                />
+                <Ionicons name="sparkles" size={18} color="#fff" style={styles.effectsIcon} />
+              </View>
+              <Text style={styles.effectsText}>Effects</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Main Mode Switcher */}
+          <View style={styles.mainModes}>
+            <Animated.View style={[styles.modeIndicator, modeIndicatorStyle, { width: width / 3 - 40, left: (width / 3 - (width / 3 - 40)) / 2 }]} />
+            {['STORY 2.0', 'CREATE', 'LIVE'].map((m, i) => (
+              <TouchableOpacity 
+                key={m} 
+                style={[styles.modeTab, { width: width / 3 }]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setCameraMode(m);
+                }}
+              >
+                <Text style={[styles.modeLabel, cameraMode === m && styles.modeLabelActive]}>{m}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+        </View>
+
+        {cameraMode === 'STORY 2.0' && !isRecording && (
+          <View style={{ position: 'absolute', top: height * 0.15, width: '100%', alignItems: 'center', pointerEvents: 'none' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255, 51, 153, 0.2)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#FF3399' }}>
+              <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FF3399" />
+              <Text style={{ color: '#FF3399', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginLeft: 6 }}>ENERGY DECAY ACTIVE</Text>
+            </View>
+          </View>
+        )}
+
+        {cameraMode === 'LIVE' && (
+          <BroadcasterNode 
+            liveStreamId={liveStreamId} 
+            user={user} 
+            profile={profile} 
+            recordingDuration={recordingDuration} 
+            isLive={isLive}
+          />
+        )}
+
+        {showFlashOverlay && (
+          <View style={styles.flashOverlay} pointerEvents="none" />
+        )}
+      </Animated.View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
-  topIslandContainer: { position: 'absolute', left: 20, right: 20, alignItems: 'center', zIndex: 100 },
-  topIsland: { 
+  topActions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20 },
+  recordingHUD: { flex: 1, alignItems: 'center', gap: 8 },
+  recordingProgressBarContainer: { width: '100%', height: 4, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' },
+  recordingProgressBar: { height: '100%', borderRadius: 2 },
+  recordingTimeContainer: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(0,0,0,0.4)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  recordingDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#FF3399' },
+  recordingTimeText: { color: '#fff', fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  recordingTotalTime: { color: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: '700' },
+  closeBtn: { padding: 4 },
+  musicPill: { overflow: 'hidden', borderRadius: 20 },
+  musicPillBlur: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
+  musicText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  topRight: { flexDirection: 'row', gap: 15 },
+  
+  aiCastContainer: { position: 'absolute', top: 110, width: '100%', alignItems: 'center' },
+  aiCastBadge: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, gap: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  aiCastBadgeDisabled: { opacity: 0.7 },
+  aiTagPulse: { borderRadius: 8, overflow: 'hidden' },
+  aiTagGradient: { paddingHorizontal: 6, paddingVertical: 2 },
+  aiTagText: { color: '#fff', fontSize: 7, fontWeight: '900' },
+  aiCastText: { alignItems: 'center' },
+  aiCastTitle: { color: '#fff', fontSize: 13, fontWeight: '900' },
+  aiCastSubtitle: { color: 'rgba(255,255,255,0.5)', fontSize: 9, fontWeight: '700', textTransform: 'uppercase' },
+  
+  zoomHUD: { position: 'absolute', left: 20, top: height * 0.35, width: 40, alignItems: 'center', gap: 10, zIndex: 10 },
+  zoomTrack: { width: 4, height: 120, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
+  zoomTick: { width: 8, height: 1, backgroundColor: 'rgba(255,255,255,0.2)', marginVertical: 8 },
+  zoomThumb: { position: 'absolute', width: 20, height: 20, borderRadius: 10, left: -8, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.5, shadowRadius: 4, zIndex: 2 },
+  zoomText: { color: '#fff', fontSize: 11, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4 },
+
+  rightRail: { position: 'absolute', right: 20, top: height * 0.25, gap: 18, alignItems: 'center' },
+  sideAction: { alignItems: 'center', gap: 2 },
+  sideIconShadow: { textShadowColor: '#FF3399', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 8 },
+  sideLabel: { color: '#fff', fontSize: 10, fontWeight: '900', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.8, shadowRadius: 2 },
+
+  bottomHUD: { position: 'absolute', bottom: 0, width: '100%', alignItems: 'center', gap: 20 },
+  durationSelector: { gap: 25, paddingHorizontal: 40, height: 30 },
+  durationText: { color: 'rgba(255,255,255,0.5)', fontSize: 14, fontWeight: '900' },
+  durationActive: { color: '#fff' },
+
+  shutterRow: { flexDirection: 'row', alignItems: 'center', width: '100%', justifyContent: 'space-around', paddingHorizontal: 20, marginVertical: 10 },
+  uploadContainer: { alignItems: 'center', gap: 5, width: 60 },
+  galleryPreview: { width: 34, height: 34, borderRadius: 8, overflow: 'hidden', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.8)' },
+  galleryThumb: { width: '100%', height: '100%' },
+  uploadText: { color: '#fff', fontSize: 10, fontWeight: '900', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.8, shadowRadius: 2 },
+  
+  effectsContainer: { alignItems: 'center', gap: 5, width: 60 },
+  effectsPreview: { width: 34, height: 34, borderRadius: 8, overflow: 'hidden', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.8)', justifyContent: 'center', alignItems: 'center' },
+  effectsIcon: { shadowColor: '#000', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.5, shadowRadius: 4 },
+  effectsText: { color: '#fff', fontSize: 10, fontWeight: '900', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.8, shadowRadius: 2 },
+  
+  shutterContainer: { width: 88, height: 88, borderRadius: 44, borderWidth: 4, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.2)' },
+  shutterOuter: { width: 72, height: 72, borderRadius: 36, backgroundColor: 'rgba(255,255,255,0.15)', padding: 4, justifyContent: 'center', alignItems: 'center' },
+  shutterInner: { width: '100%', height: '100%', borderRadius: 32 },
+  shutterInnerActive: { transform: [{ scale: 0.6 }], borderRadius: 12 },
+  
+  filterBubbles: { flexDirection: 'row', gap: 10, width: 60, justifyContent: 'center' },
+  filterBubble: { width: 34, height: 34, borderRadius: 17, overflow: 'hidden', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.3)' },
+  filterImg: { width: '100%', height: '100%' },
+
+  mainModes: { flexDirection: 'row', paddingVertical: 15, alignItems: 'center', justifyContent: 'center', width: '100%', position: 'relative' },
+  modeTab: { width: width / 3, alignItems: 'center', justifyContent: 'center' },
+  modeIndicator: { 
+    position: 'absolute', 
+    width: 60, 
+    height: 30, 
+    borderRadius: 15, 
+    backgroundColor: 'rgba(0, 204, 255, 0.2)', 
+    borderWidth: 1, 
+    borderColor: 'rgba(0, 204, 255, 0.4)',
+    left: (width / 3 - 60) / 2
+  },
+  modeLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 13, fontWeight: '900', letterSpacing: 1 },
+  modeLabelActive: { color: '#00CCFF', textShadowColor: '#FF3399', textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } },
+  
+  countdownContainer: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', zIndex: 999 },
+  countdownText: { color: '#fff', fontSize: 160, fontWeight: '900', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.6, shadowRadius: 15 },
+  flashOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: '#fff', zIndex: 9999 },
+
+  effectsHub: { 
+    position: 'absolute', 
+    bottom: 110, 
+    width: '100%', 
+    height: 180, 
+    zIndex: 1000 
+  },
+  hubContainer: { 
+    flex: 1, 
+    borderTopLeftRadius: 30, 
+    borderTopRightRadius: 30, 
+    borderTopWidth: 1, 
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden'
+  },
+  hubHeader: { 
     flexDirection: 'row', 
     alignItems: 'center', 
-    paddingHorizontal: 15, 
-    paddingVertical: 10, 
-    borderRadius: 30, 
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    borderWidth: 1, 
-    borderColor: 'rgba(255,255,255,0.15)',
-    gap: 15
+    padding: 15, 
+    gap: 10 
   },
-  islandBtn: { padding: 5 },
-  islandDivider: { width: 1, height: 20, backgroundColor: 'rgba(255,255,255,0.2)' },
-  telemetryContainer: { minWidth: 80 },
-  telemetryLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 8, fontWeight: '900', letterSpacing: 1 },
-  telemetryRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-  activeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#00FF99' },
-  telemetryValue: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  topIslandRight: { flexDirection: 'row', alignItems: 'center', gap: 15 },
-
-  focusFrameContainer: { position: 'absolute', top: height / 2 - 120, left: width / 2 - 120, width: 240, height: 240 },
-  focusCorner: { position: 'absolute', width: 20, height: 20, borderColor: 'rgba(255,255,255,0.3)' },
-  topLeft: { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2 },
-  topRight: { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2 },
-  bottomLeft: { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2 },
-  bottomRight: { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2 },
-  recordingPulse: { width: '100%', height: '100%', borderWidth: 1, borderColor: 'rgba(255, 51, 153, 0.4)', borderRadius: 10 },
-
-  bottomIslandContainer: { position: 'absolute', left: 40, right: 40, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  manifestToolBtn: { alignItems: 'center', gap: 8 },
-  manifestToolBlur: { width: 56, height: 56, borderRadius: 28, overflow: 'hidden', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
-  manifestMusicCover: { width: '100%', height: '100%' },
-  musicActiveGlow: { position: 'absolute', top: -2, right: -2, width: 10, height: 10, borderRadius: 5, backgroundColor: '#00CCFF' },
-  toolLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  recordOrbContainer: { width: 100, height: 100, justifyContent: 'center', alignItems: 'center' },
-  recordOrbOuter: { width: 88, height: 88, borderRadius: 44, borderWidth: 4, borderColor: '#fff', justifyContent: 'center', alignItems: 'center' },
-  recordOrbActive: { borderColor: '#FF3399', transform: [{ scale: 1.1 }] },
-  recordOrbInner: { width: 72, height: 72, borderRadius: 36, backgroundColor: '#fff', justifyContent: 'center', alignItems: 'center' },
-  recordOrbInnerActive: { backgroundColor: '#FF3399', transform: [{ scale: 0.5 }], borderRadius: 10 },
-  recordingSquare: { width: 24, height: 24, backgroundColor: '#fff', borderRadius: 4 },
-
-  hudContainer: { position: 'absolute', left: 0, right: 0, gap: 20 },
-  filterList: { paddingHorizontal: 20, gap: 12 },
-  filterItem: { width: 70, height: 70, borderRadius: 15, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  filterBlur: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 4 },
-  filterLabel: { color: '#fff', fontSize: 8, fontWeight: '900' },
-  zoomHud: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.7)', borderRadius: 25, paddingHorizontal: 12, paddingVertical: 6, gap: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
-  zoomControl: { width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
-  zoomValue: { color: '#00CCFF', fontSize: 14, fontWeight: '900', minWidth: 40, textAlign: 'center' },
-
-  durationHud: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'baseline', gap: 4, paddingHorizontal: 15, paddingVertical: 8, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.6)' },
-  durationHudText: { color: '#fff', fontSize: 26, fontWeight: '200' },
-  durationHudLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: '700' },
-  uploadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 20 },
-  uploadingText: { color: '#fff', fontSize: 12, fontWeight: '900', letterSpacing: 2 }
+  hubIndicator: { width: 4, height: 16, borderRadius: 2 },
+  hubTitle: { color: '#fff', fontSize: 11, fontWeight: '900', letterSpacing: 2 },
+  hubClose: { marginLeft: 'auto' },
+  effectsRail: { paddingHorizontal: 20, paddingBottom: 20, gap: 15, alignItems: 'center' },
+  effectNode: { alignItems: 'center', gap: 8, width: 70 },
+  effectPreview: { 
+    width: 60, 
+    height: 60, 
+    borderRadius: 30, 
+    overflow: 'hidden', 
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.2)'
+  },
+  effectImg: { width: '100%', height: '100%' },
+  aiBadge: { 
+    position: 'absolute', 
+    top: 0, 
+    right: 0, 
+    paddingHorizontal: 4, 
+    paddingVertical: 1, 
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#000'
+  },
+  aiBadgeText: { color: '#000', fontSize: 7, fontWeight: '900' },
+  effectLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 9, fontWeight: '800', textAlign: 'center', textTransform: 'uppercase' },
+  activeDot: { width: 4, height: 4, borderRadius: 2, marginTop: -2 }
 });
 
 export default CameraScreen;

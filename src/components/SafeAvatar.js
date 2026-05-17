@@ -10,25 +10,30 @@ import { DEFAULT_AVATAR } from '../constants/media';
 export default function SafeAvatar({ uri, style }) {
   const [failed, setFailed] = useState(false);
 
-  const finalUri = useMemo(() => {
-    // Neural Fallback Sentinel: Immediate transition to default if load failed
-    if (failed) return DEFAULT_AVATAR;
-    
-    // Integrity Guard: Validate URI existence and type
-    if (!uri || typeof uri !== 'string') return DEFAULT_AVATAR;
-    
-    // Security Guard: Ensure we only attempt loading over HTTP(S)
-    if (!uri.startsWith('http')) return DEFAULT_AVATAR;
-    
-    return uri;
+  const source = useMemo(() => {
+    // 1. Failure Fallback
+    if (failed) return { uri: DEFAULT_AVATAR };
+
+    // 2. Local Asset Manifestation (require)
+    if (typeof uri === 'number' || (typeof uri === 'object' && uri?.testUri)) {
+      return uri;
+    }
+
+    // 3. String URI Validation
+    if (typeof uri === 'string' && uri.startsWith('http')) {
+      return { uri, cache: 'force-cache' };
+    }
+
+    // 4. Final Fallback
+    return { uri: DEFAULT_AVATAR };
   }, [uri, failed]);
 
   return (
     <Image
-      source={{ uri: finalUri, cache: 'force-cache' }}
+      source={source}
       style={style}
       onError={() => {
-        console.log(`[SafeAvatar] Load failed for: ${uri}. Manifesting fallback.`);
+        console.log(`[SafeAvatar] Load failed. Manifesting fallback.`);
         setFailed(true);
       }}
     />

@@ -53,6 +53,10 @@ export default async function handler(req, res) {
         schemeUrl = `twinworld://video/${video.id}${refId ? `?ref=${refId}` : ''}`;
         metaData = { type: 'video', id: video.id, refId };
       }
+    } else if (path === '/privacy') {
+      title = "Privacy Protocol | Twin World";
+      description = "Neural data protection and manifestation safety standards.";
+      metaData = { type: 'legal', id: 'privacy' };
     }
   } catch (err) {
     console.error("Neural Fetch Drift:", err);
@@ -163,6 +167,25 @@ export default async function handler(req, res) {
             transition: all 0.3s ease;
             text-transform: uppercase;
         }
+        .btn-secondary {
+            display: inline-block;
+            padding: 14px 30px;
+            border-radius: 30px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #00CCFF;
+            text-decoration: none;
+            font-weight: 700;
+            letter-spacing: 1px;
+            font-size: 10px;
+            margin-top: 20px;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            cursor: pointer;
+        }
+        .btn-secondary:hover {
+            background: rgba(0, 204, 255, 0.1);
+        }
         .qr-section {
             margin-top: 50px;
             padding: 20px;
@@ -213,6 +236,7 @@ export default async function handler(req, res) {
         <div class="status-audit" id="status-text">${referrerName ? `Referral by @${referrerName} Verified` : 'Initializing Secure Link...'}</div>
         
         <a href="${schemeUrl}" id="open-btn" class="btn-main">Enter Dimension</a>
+        <button id="share-btn" class="btn-secondary">Share Neural Link</button>
         <div id="fallback-msg" style="display:none; margin-top: 20px; font-size: 12px; color: rgba(255,255,255,0.5);">
             App not opening? <a href="${schemeUrl}" style="color: #00CCFF; text-decoration: underline;">Click here</a> or ensure Twin World is installed.
         </div>
@@ -265,6 +289,15 @@ export default async function handler(req, res) {
                 }
             }
         };
+        
+        document.getElementById('share-btn').onclick = () => {
+            navigator.clipboard.writeText(window.location.href);
+            const originalText = document.getElementById('share-btn').innerText;
+            document.getElementById('share-btn').innerText = "LINK COPIED TO VOID";
+            setTimeout(() => {
+                document.getElementById('share-btn').innerText = originalText;
+            }, 2000);
+        };
 
         // Telemetry Heartbeat
         const logTelemetry = async () => {
@@ -281,6 +314,7 @@ export default async function handler(req, res) {
                         event: 'page_view',
                         type: meta.type,
                         target_id: meta.id,
+                        referrer_id: meta.refId || null,
                         user_agent: navigator.userAgent,
                         is_mobile: isMobile
                     })
@@ -288,8 +322,34 @@ export default async function handler(req, res) {
             } catch (e) {}
         };
 
+        if (meta.type === 'legal') {
+            const container = document.querySelector('.container');
+            container.innerHTML = \`
+                <div class="logo-container">
+                    <img src="https://twinmobile.tech/logo.png" alt="Twin World" class="logo">
+                </div>
+                <h1 style="margin-bottom: 40px;">PRIVACY PROTOCOL</h1>
+                <div style="text-align: left; color: rgba(255,255,255,0.7); font-size: 14px; line-height: 1.8; max-height: 60vh; overflow-y: auto; padding-right: 15px;">
+                    <h3>1. NEURAL DATA COLLECTION</h3>
+                    <p>We collect manifestation metadata, including video vibrations, neural likes, and financial resonance states, to optimize your experience within the Twin World dimension.</p>
+                    
+                    <h3>2. SPATIAL SECURITY</h3>
+                    <p>Your identity is protected by the Neural Shield. We do not sell your neural fragments to third-party entities. All data is stored in encrypted spatial vaults.</p>
+                    
+                    <h3>3. BIOMETRIC INTEGRITY</h3>
+                    <p>Biometric data used for neural handshakes remains on-device and is never transmitted to our central registry.</p>
+                    
+                    <h3>4. CONSENT & DELETION</h3>
+                    <p>You may purge your neural presence at any time via the Settings > Neural Security interface. Purging is permanent and removes all vibrations from the feed.</p>
+                    <br>
+                    <p>Last Sync: May 15, 2026</p>
+                </div>
+                <a href="/" class="btn-secondary" style="margin-top: 40px;">Return to Hub</a>
+            \`;
+        }
+
         setTimeout(() => {
-            runAudit();
+            if (meta.type !== 'legal') runAudit();
             logTelemetry();
         }, 800);
     </script>

@@ -1,361 +1,2303 @@
+/**
+ * AIGameForgeScreen.js
+ * Twin World — Conversational AI Game Engine & 2D Physics Simulator
+ * Version 2.9.5 'Spectral Edition'
+ */
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  TouchableOpacity, 
-  TextInput, 
-  Animated, 
-  Dimensions,
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  TextInput,
+  Animated,
   ActivityIndicator,
   PanResponder,
   useWindowDimensions,
   KeyboardAvoidingView,
   Platform,
   Keyboard,
-  TouchableWithoutFeedback
+  FlatList,
+  Dimensions,
+  ScrollView,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../hooks/useTheme';
 import * as Haptics from 'expo-haptics';
+import { Accelerometer } from 'expo-sensors';
+import { supabase } from '../utils/supabase';
+import { File, cacheDirectory } from 'expo-file-system';
+import { createAudioPlayer } from 'expo-audio';
 
-const TwinWorldGameEngine = ({ navigation }) => {
-  const { vibe } = useTheme();
-  const { width, height } = useWindowDimensions();
-  const isLandscape = width > height;
-  const [prompt, setPrompt] = useState('');
-  const [isForging, setIsForging] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
-  // Game Logic State
-  const [gameState, setGameState] = useState(null);
-  const [score, setScore] = useState(0);
-  const [nodes, setNodes] = useState([]);
-  const gameLoop = useRef(null);
+const base64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const base64Encode = (str) => {
+  let result = '';
+  let i = 0;
+  while (i < str.length) {
+    const c1 = str.charCodeAt(i++) & 0xff;
+    if (i === str.length) {
+      result += base64Chars.charAt(c1 >> 2);
+      result += base64Chars.charAt((c1 & 0x3) << 4);
+      result += '==';
+      break;
+    }
+    const c2 = str.charCodeAt(i++) & 0xff;
+    if (i === str.length) {
+      result += base64Chars.charAt(c1 >> 2);
+      result += base64Chars.charAt(((c1 & 0x3) << 4) | (c2 >> 4));
+      result += base64Chars.charAt((c2 & 0xf) << 2);
+      result += '=';
+      break;
+    }
+    const c3 = str.charCodeAt(i++) & 0xff;
+    result += base64Chars.charAt(c1 >> 2);
+    result += base64Chars.charAt(((c1 & 0x3) << 4) | (c2 >> 4));
+    result += base64Chars.charAt(((c2 & 0xf) << 2) | (c3 >> 6));
+    result += base64Chars.charAt(c3 & 0x3f);
+  }
+  return result;
+};
+
+const generateWavBase64 = (numSamples, sampleFn) => {
+  const sampleRate = 8000;
+  const header = new Uint8Array(44);
+  const totalLength = 44 + numSamples;
+
+  header[0] = 0x52; // 'R'
+  header[1] = 0x49; // 'I'
+  header[2] = 0x46; // 'F'
+  header[3] = 0x46; // 'F'
   
-  // Player Position initialized with fallbacks for safe initial render
-  const initialX = (width || 375) / 2 - 25;
-  const initialY = (height || 812) - 300;
-  const playerPos = useRef(new Animated.ValueXY({ x: initialX, y: initialY })).current;
+  const chunkSize = 36 + numSamples;
+  header[4] = chunkSize & 0xff;
+  header[5] = (chunkSize >> 8) & 0xff;
+  header[6] = (chunkSize >> 16) & 0xff;
+  header[7] = (chunkSize >> 24) & 0xff;
 
-  const forgeGame = () => {
-    if (!prompt.trim()) return;
-    setIsForging(true);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    
-    setTimeout(() => {
-      setIsForging(false);
-      setIsPlaying(true);
-      setScore(0);
-      setNodes([]);
-      
-      const logic = {
-        color: prompt.toLowerCase().includes('neon') ? '#00FF99' : vibe.primary,
-        speed: prompt.toLowerCase().includes('fast') ? 8 : 4,
-        type: prompt.toLowerCase().includes('dodge') ? 'DODGE' : 'COLLECT'
-      };
-      setGameState(logic);
-      startGameLoop(logic);
-    }, 3000);
-  };
+  header[8] = 0x57; // 'W'
+  header[9] = 0x41; // 'A'
+  header[10] = 0x56; // 'V'
+  header[11] = 0x45; // 'E'
 
-  const startGameLoop = (logic) => {
-    let frame = 0;
-    gameLoop.current = setInterval(() => {
-      frame++;
-      if (frame % 30 === 0) {
-        spawnNode();
-      }
-      updateNodes(logic);
-    }, 16);
-  };
+  header[12] = 0x66; // 'f'
+  header[13] = 0x6d; // 'm'
+  header[14] = 0x74; // 't'
+  header[15] = 0x20; // ' '
 
-  const spawnNode = () => {
-    const currentWidth = width || 375;
-    const newNode = {
-      id: Date.now(),
-      x: Math.random() * (currentWidth - 40),
-      y: -50,
-      size: 30 + Math.random() * 20
+  header[16] = 16;
+  header[17] = 0;
+  header[18] = 0;
+  header[19] = 0;
+
+  header[20] = 1;
+  header[21] = 0;
+  header[22] = 1;
+  header[23] = 0;
+
+  header[24] = sampleRate & 0xff;
+  header[25] = (sampleRate >> 8) & 0xff;
+  header[26] = (sampleRate >> 16) & 0xff;
+  header[27] = (sampleRate >> 24) & 0xff;
+
+  header[28] = sampleRate & 0xff;
+  header[29] = (sampleRate >> 8) & 0xff;
+  header[30] = (sampleRate >> 16) & 0xff;
+  header[31] = (sampleRate >> 24) & 0xff;
+
+  header[32] = 1;
+  header[33] = 0;
+  header[34] = 8;
+  header[35] = 0;
+
+  header[36] = 0x64; // 'd'
+  header[37] = 0x61; // 'a'
+  header[38] = 0x74; // 't'
+  header[39] = 0x61; // 'a'
+
+  header[40] = numSamples & 0xff;
+  header[41] = (numSamples >> 8) & 0xff;
+  header[42] = (numSamples >> 16) & 0xff;
+  header[43] = (numSamples >> 24) & 0xff;
+
+  const data = new Uint8Array(totalLength);
+  data.set(header, 0);
+
+  for (let i = 0; i < numSamples; i++) {
+    const s = sampleFn(i, sampleRate);
+    const val = Math.floor((s + 1) * 127.5);
+    data[44 + i] = Math.max(0, Math.min(255, val));
+  }
+
+  let binary = '';
+  const len = data.byteLength;
+  for (let i = 0; i < len; i++) {
+    binary += String.fromCharCode(data[i]);
+  }
+  return base64Encode(binary);
+};
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+const SUGGESTED_IDEAS = [
+  { label: '🏎️ Cyber Racer', promptText: 'Make a fast cyber car racing game with drift steering' },
+  { label: '🌌 Space Shooter', promptText: 'Make a retro space shooter game with alien UFO invaders' },
+  { label: '🗺️ Sandbox Explorer', promptText: 'Make an open world sandbox explorer RPG relics map' },
+  { label: '🛡️ Strategic SRPG', promptText: 'Make a strategic combat tactical SRPG game with skulls' },
+  { label: '🟡 Pac-Neon', promptText: 'Make a neon pac-man collect game with gold coins' },
+];
+
+const AIGameForgeScreen = ({ navigation }) => {
+  const { vibe, isDark } = useTheme();
+  const { width, height } = useWindowDimensions();
+
+  // Screen States: 'setup', 'forging', 'playing'
+  const [engineState, setEngineState] = useState('setup'); 
+  const [prompt, setPrompt] = useState('');
+  const [chatHistory, setChatHistory] = useState([
+    {
+      id: '1',
+      sender: 'ai',
+      text: 'Greetings, Creator. I am the Twin World Game Forge AI. Describe the dimension you wish to manifest. For example: "Cyberpunk space shooter" or "Retro coin collector with fast speed".',
+      timestamp: new Date(),
+    }
+  ]);
+
+  // Active Game State Variables
+  const [gameState, setGameState] = useState({
+    title: 'Neon Reality',
+    theme: 'space', // space, cyber, retro
+    playerIcon: 'rocket',
+    enemyIcon: 'alien',
+    playerColor: '#00CCFF',
+    enemyColor: '#FF3399',
+    type: 'COLLECT', // COLLECT or DODGE
+    speed: 5,
+    health: 100,
+    score: 0,
+    bulletsLimit: 6,
+    activeBullets: 6,
+  });
+
+  const [score, setScore] = useState(0);
+  const [health, setHealth] = useState(100);
+  const [nodes, setNodes] = useState([]);
+  const [bullets, setBullets] = useState([]);
+  const [particles, setParticles] = useState([]);
+  const [activeBullets, setActiveBullets] = useState(6);
+  const [isReloading, setIsReloading] = useState(false);
+  const [isGameOver, setIsGameOver] = useState(false);
+  const [highScore, setHighScore] = useState(0);
+
+  const [is3dMode, setIs3dMode] = useState(false);
+  const [controllerType, setControllerType] = useState('dpad'); // 'dpad' | 'tilt' | 'drag' | 'wheel'
+  const [isInfoModalVisible, setIsInfoModalVisible] = useState(false);
+  const [activeModalTab, setActiveModalTab] = useState('engine'); // 'engine' or 'genres'
+  const [activeDimensionId, setActiveDimensionId] = useState(null);
+  const [forgeProgress, setForgeProgress] = useState(0);
+  const logoScale = useRef(new Animated.Value(1)).current;
+  const sensorSubscription = useRef(null);
+
+  useEffect(() => {
+    let animationLoop = null;
+    if (engineState === 'forging') {
+      logoScale.setValue(1);
+      animationLoop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(logoScale, {
+            toValue: 1.3,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+          Animated.timing(logoScale, {
+            toValue: 1.0,
+            duration: 800,
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      animationLoop.start();
+    } else {
+      if (animationLoop) animationLoop.stop();
+    }
+    return () => {
+      if (animationLoop) animationLoop.stop();
     };
-    setNodes(prev => [...prev, newNode]);
+  }, [engineState]);
+
+  const playProceduralSound = async (soundType) => {
+    try {
+      let sampleFn;
+      let numSamples;
+      const sampleRate = 8000;
+
+      if (soundType === 'laser') {
+        numSamples = Math.floor(sampleRate * 0.15);
+        sampleFn = (i) => {
+          const t = i / sampleRate;
+          const duration = 0.15;
+          const phase = 2 * Math.PI * (800 * t - 650 * t * t / (2 * duration));
+          return Math.sin(phase) * (1.0 - t / duration);
+        };
+      } else if (soundType === 'coin') {
+        numSamples = Math.floor(sampleRate * 0.15);
+        sampleFn = (i) => {
+          const t = i / sampleRate;
+          const duration = 0.15;
+          const freq = t < 0.05 ? 900 : 1300;
+          const phase = 2 * Math.PI * freq * t;
+          return Math.sin(phase) * (1.0 - t / duration);
+        };
+      } else if (soundType === 'explosion') {
+        numSamples = Math.floor(sampleRate * 0.25);
+        sampleFn = (i) => {
+          const t = i / sampleRate;
+          const duration = 0.25;
+          return (Math.random() * 2 - 1) * (1.0 - t / duration);
+        };
+      } else if (soundType === 'reload') {
+        numSamples = Math.floor(sampleRate * 0.3);
+        sampleFn = (i) => {
+          const t = i / sampleRate;
+          const clickTime1 = t;
+          const clickTime2 = t - 0.15;
+          
+          let click1 = 0;
+          if (clickTime1 >= 0 && clickTime1 < 0.03) {
+            click1 = Math.sin(2 * Math.PI * 400 * clickTime1) * (1 - clickTime1 / 0.03);
+          }
+          
+          let click2 = 0;
+          if (clickTime2 >= 0 && clickTime2 < 0.03) {
+            click2 = Math.sin(2 * Math.PI * 500 * clickTime2) * (1 - clickTime2 / 0.03);
+          }
+          
+          return click1 + click2;
+        };
+      } else {
+        return;
+      }
+
+      const base64Audio = generateWavBase64(numSamples, sampleFn);
+      const filePath = `${cacheDirectory}forge_sound_${soundType}_${Date.now()}.wav`;
+      const file = new File(filePath);
+      await file.write(base64Audio);
+      
+      const player = createAudioPlayer(filePath);
+      player.play();
+      
+      const sub = player.addListener('playbackStatusUpdate', (status) => {
+        if (status.didJustFinish) {
+          sub.remove();
+          file.delete().catch(() => {});
+        }
+      });
+    } catch (err) {
+      console.warn('[Procedural Audio Error]', err);
+    }
   };
 
-  const updateNodes = (logic) => {
-    const currentHeight = height || 812;
-    setNodes(prev => {
-      return prev.map(node => ({
-        ...node,
-        y: node.y + logic.speed
-      })).filter(node => node.y < currentHeight);
-    });
+  const syncScoreToBackend = async (newScore) => {
+    if (!activeDimensionId) return;
+    try {
+      await supabase.rpc('sync_game_high_score', {
+        p_dimension_id: activeDimensionId,
+        p_score: newScore,
+      });
+    } catch (err) {
+      console.log('Error syncing score:', err);
+    }
   };
 
   useEffect(() => {
-    return () => clearInterval(gameLoop.current);
+    if (controllerType === 'tilt' && engineState === 'playing') {
+      Accelerometer.setUpdateInterval(16);
+      sensorSubscription.current = Accelerometer.addListener((accelerometerData) => {
+        const { x } = accelerometerData;
+        const px = playerCoords.current.x;
+        let nextX = px - x * 15;
+        if (nextX < 0) nextX = 0;
+        if (nextX > canvasWidth - playerSize) nextX = canvasWidth - playerSize;
+        playerPos.setValue({ x: nextX, y: playerCoords.current.y });
+      });
+    } else {
+      if (sensorSubscription.current) {
+        sensorSubscription.current.remove();
+        sensorSubscription.current = null;
+      }
+    }
+    return () => {
+      if (sensorSubscription.current) {
+        sensorSubscription.current.remove();
+        sensorSubscription.current = null;
+      }
+    };
+  }, [controllerType, engineState]);
+
+  // Engine references
+  const gameLoopRef = useRef(null);
+  const activePromptInput = useRef(null);
+
+  // Player position system
+  const playerSize = 54;
+  const canvasWidth = width - 24;
+  const canvasHeight = height * 0.52;
+  const initialX = canvasWidth / 2 - playerSize / 2;
+  const initialY = canvasHeight - playerSize - 16;
+  const playerPos = useRef(new Animated.ValueXY({ x: initialX, y: initialY })).current;
+
+  // Track raw positions for collision checks (useNativeDriver bypass)
+  const playerCoords = useRef({ x: initialX, y: initialY });
+  useEffect(() => {
+    const listenerId = playerPos.addListener((value) => {
+      playerCoords.current = { x: value.x, y: value.y };
+    });
+    return () => playerPos.removeListener(listenerId);
   }, []);
 
+  // Pan responder to handle touch drag movement with canvas boundary constraint
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onPanResponderMove: Animated.event([null, { dx: playerPos.x, dy: playerPos.y }], { useNativeDriver: false }),
+      onPanResponderMove: (evt, gestureState) => {
+        // Constrain player coordinate within canvas
+        let nextX = gestureState.moveX - 12 - playerSize / 2;
+        let nextY = gestureState.moveY - height * 0.15 - playerSize / 2;
+
+        if (nextX < 0) nextX = 0;
+        if (nextX > canvasWidth - playerSize) nextX = canvasWidth - playerSize;
+        if (nextY < 0) nextY = 0;
+        if (nextY > canvasHeight - playerSize) nextY = canvasHeight - playerSize;
+
+        playerPos.setValue({ x: nextX, y: nextY });
+      },
     })
   ).current;
 
+  // Conversational Game Generator (Refining prompts on-the-fly)
+  const submitPrompt = (customPromptText = '') => {
+    const query = customPromptText || prompt;
+    if (!query.trim()) return;
+
+    // Add prompt to chat history
+    const userMsg = {
+      id: Date.now().toString(),
+      sender: 'user',
+      text: query,
+      timestamp: new Date(),
+    };
+
+    setChatHistory((prev) => [...prev, userMsg]);
+    setPrompt('');
+    Keyboard.dismiss();
+
+    // Trigger Synthesis State
+    setEngineState('forging');
+    setForgeProgress(0);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+    const progressInterval = setInterval(() => {
+      setForgeProgress((prev) => {
+        if (prev >= 1.0) {
+          clearInterval(progressInterval);
+          return 1.0;
+        }
+        return prev + 0.05;
+      });
+    }, 120);
+
+    setTimeout(() => {
+      clearInterval(progressInterval);
+      // Game Compiler (Translates raw text variables into executable mechanics)
+      const q = query.toLowerCase();
+      let theme = 'space';
+      let playerIcon = 'rocket';
+      let enemyIcon = 'alien';
+      let playerColor = '#00CCFF';
+      let enemyColor = '#FF3399';
+      let type = 'DODGE';
+      let speed = 4;
+      let bulletsLimit = 6;
+      let title = 'Synthetic Cosmos';
+
+      if (q.includes('collect') || q.includes('coin') || q.includes('gold')) {
+        type = 'COLLECT';
+        theme = 'retro';
+        playerIcon = 'pac-man';
+        enemyIcon = 'circle-double';
+        playerColor = '#FFCC00';
+        enemyColor = '#FF9900';
+        title = 'Neon Gold Rush';
+      }
+
+      if (q.includes('race') || q.includes('car') || q.includes('steer') || q.includes('drive') || q.includes('drift') || q.includes('speed')) {
+        type = 'RACING';
+        theme = 'cyber';
+        playerIcon = 'car-sports';
+        enemyIcon = 'cone';
+        playerColor = '#00FF99';
+        enemyColor = '#FF3399';
+        speed = 9;
+        title = 'Neon Grid Outrun';
+      }
+
+      if (q.includes('open world') || q.includes('sandbox') || q.includes('explore') || q.includes('rpg') || q.includes('world')) {
+        type = 'EXPLORE';
+        theme = 'retro';
+        playerIcon = 'compass-outline';
+        enemyIcon = 'crown-outline';
+        playerColor = '#00CCFF';
+        enemyColor = '#FFCC00';
+        speed = 4;
+        title = 'Relic Sandbox Explorer';
+      }
+
+      if (q.includes('srpg') || q.includes('tactical') || q.includes('turn') || q.includes('combat') || q.includes('strategy')) {
+        type = 'SRPG';
+        theme = 'space';
+        playerIcon = 'shield-crown';
+        enemyIcon = 'skull-outline';
+        playerColor = '#A855F7';
+        enemyColor = '#EF4444';
+        speed = 3;
+        title = 'Neural Strategic Combat';
+      }
+
+      if (q.includes('shooter') || q.includes('bullet') || q.includes('invader')) {
+        type = 'DODGE';
+        theme = 'space';
+        playerIcon = 'alien-outline';
+        enemyIcon = 'ufo-outline';
+        playerColor = '#7B2FFF';
+        enemyColor = '#FF00CC';
+        bulletsLimit = 12;
+        speed = 5;
+        title = 'Cosmic Invaders';
+      }
+
+      // Add custom speed descriptors
+      if (q.includes('fast') || q.includes('crazy')) speed += 4;
+      if (q.includes('slow') || q.includes('chill')) speed = Math.max(2, speed - 2);
+
+      // Camera rigging configurations compiled from prompts
+      let cameraHorizonY = 0.25;
+      let cameraOrbitX = 0;
+      let cameraRotation = 0;
+
+      if (q.includes('third person') || q.includes('orbit') || q.includes('depth') || q.includes('3d') || q.includes('perspective')) {
+        cameraHorizonY = 0.12; // Deeper perspective shift
+        setIs3dMode(true);
+      }
+      
+      if (q.includes('left angle') || q.includes('camera left') || q.includes('skew left')) {
+        cameraOrbitX = -60;
+      }
+      
+      if (q.includes('right angle') || q.includes('camera right') || q.includes('skew right')) {
+        cameraOrbitX = 60;
+      }
+      
+      if (q.includes('tilt') || q.includes('skewed') || q.includes('rotation')) {
+        cameraRotation = 15; // 15 degrees tilt
+      }
+
+      const compiledGame = {
+        title,
+        theme,
+        playerIcon,
+        enemyIcon,
+        playerColor,
+        enemyColor,
+        type,
+        speed,
+        bulletsLimit,
+        activeBullets: bulletsLimit,
+        cameraHorizonY,
+        cameraOrbitX,
+        cameraRotation,
+      };
+
+      setGameState(compiledGame);
+      setScore(0);
+      setHealth(100);
+      setNodes([]);
+      setBullets([]);
+      setParticles([]);
+      setActiveBullets(bulletsLimit);
+      setIsReloading(false);
+      setIsGameOver(false);
+
+      // Centered initial position
+      playerPos.setValue({ x: initialX, y: initialY });
+
+      // Persist the synthesized game state and prompt context to the Supabase database
+      supabase.auth.getUser().then(({ data: { user } }) => {
+        if (user) {
+          supabase
+            .from('game_dimensions')
+            .insert({
+              creator_id: user.id,
+              title: compiledGame.title,
+              prompt: query,
+              config: compiledGame,
+              high_score: 0,
+            })
+            .select('id')
+            .single()
+            .then(({ data, error }) => {
+              if (data) {
+                setActiveDimensionId(data.id);
+                setHighScore(0); // Reset high score context for the newly generated dimension
+              }
+              if (error) {
+                console.log('Error synchronizing dimension to database:', error);
+              }
+            });
+        }
+      });
+
+      // AI Response confirmation
+      const aiReply = {
+        id: (Date.now() + 1).toString(),
+        sender: 'ai',
+        text: `Manifestation complete. Dimension calibrated to "${title}" (${type} mode). Physics mapped with speed scale of ${speed}. Drag the player or use the D-pad to test it now!`,
+        timestamp: new Date(),
+      };
+
+      setChatHistory((prev) => [...prev, aiReply]);
+      setEngineState('playing');
+      startGameLoop(compiledGame);
+    }, 2500);
+  };
+
+  const handleCycleController = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setControllerType((prev) => {
+      if (prev === 'dpad') return 'tilt';
+      if (prev === 'tilt') return 'drag';
+      if (prev === 'drag') return 'wheel';
+      return 'dpad';
+    });
+  };
+
+  // Particle explosion trigger
+  const spawnExplosion = (x, y, color) => {
+    const explosionParticles = Array.from({ length: 12 }).map((_, idx) => ({
+      id: Date.now() + idx + Math.random(),
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 8,
+      vy: (Math.random() - 0.5) * 8,
+      size: 4 + Math.random() * 6,
+      opacity: 1,
+    }));
+    setParticles((prev) => [...prev, ...explosionParticles]);
+  };
+
+  // Main Active Game Frame loop (16ms / 60 FPS target)
+  const startGameLoop = (config) => {
+    if (gameLoopRef.current) clearInterval(gameLoopRef.current);
+    let frame = 0;
+
+    gameLoopRef.current = setInterval(() => {
+      frame++;
+
+      // Spawning enemy/obstacle nodes
+      if (frame % Math.max(15, 45 - config.speed) === 0) {
+        const finalTargetX = Math.random() * (canvasWidth - 48);
+        setNodes((prev) => [
+          ...prev,
+          {
+            id: Date.now() + Math.random(),
+            x: canvasWidth / 2,
+            y: canvasHeight * 0.25,
+            size: 8,
+            progress: 0.05,
+            targetX: finalTargetX,
+          },
+        ]);
+      }
+
+      // Spawning ambient star dust particles
+      if (frame % 8 === 0) {
+        setParticles((prev) => [
+          ...prev,
+          {
+            id: Date.now() + Math.random(),
+            x: Math.random() * canvasWidth,
+            y: canvasHeight * 0.2,
+            vx: (Math.random() - 0.5) * 0.5,
+            vy: 1 + Math.random() * 2,
+            size: 2 + Math.random() * 3,
+            opacity: 0.8,
+            color: config.playerColor,
+            isStar: true,
+          }
+        ]);
+      }
+
+      // Physics coordinate update (Obstacles downward)
+      setNodes((prevNodes) => {
+        return prevNodes
+          .map((n) => {
+            if (n.targetX !== undefined) {
+              const nextProgress = n.progress + (config.speed / 240);
+              const cx = canvasWidth / 2 + (config.cameraOrbitX || 0);
+              const cy = canvasHeight * (config.cameraHorizonY || 0.25);
+              const currentX = cx + (n.targetX - cx) * nextProgress;
+              const currentY = cy + (canvasHeight - cy) * nextProgress;
+              const currentSize = 8 + nextProgress * 42;
+              return {
+                ...n,
+                x: currentX,
+                y: currentY,
+                size: currentSize,
+                progress: nextProgress,
+              };
+            } else {
+              return { ...n, y: n.y + config.speed };
+            }
+          })
+          .filter((n) => n.targetX !== undefined ? n.progress < 1.05 : n.y < canvasHeight + 50);
+      });
+
+      // Projectiles physics update (Bullets upward)
+      setBullets((prevBullets) => {
+        return prevBullets
+          .map((b) => ({ ...b, y: b.y - 12 }))
+          .filter((b) => b.y > -20);
+      });
+
+      // Update active particles (ambient stars & collision explosions) fading out
+      setParticles((prevParticles) => {
+        return prevParticles
+          .map((p) => {
+            if (p.isStar) {
+              return {
+                ...p,
+                y: p.y + p.vy,
+                x: p.x + p.vx,
+                opacity: p.y > canvasHeight - 60 ? p.opacity - 0.08 : p.opacity,
+              };
+            }
+            return {
+              ...p,
+              x: p.x + p.vx,
+              y: p.y + p.vy,
+              opacity: p.opacity - 0.05,
+            };
+          })
+          .filter((p) => p.opacity > 0 && p.y < canvasHeight);
+      });
+
+      // Collision Loops (Real-time Intersection checks)
+      const px = playerCoords.current.x;
+      const py = playerCoords.current.y;
+
+      setNodes((prevNodes) => {
+        let hitList = [];
+        const survivingNodes = prevNodes.filter((node) => {
+          // Calculate Euclidean distances
+          const distance = Math.hypot(
+            node.x + node.size / 2 - (px + playerSize / 2),
+            node.y + node.size / 2 - (py + playerSize / 2)
+          );
+
+          // Overlap threshold
+          if (distance < (node.size + playerSize) * 0.42) {
+            hitList.push(node);
+            return false;
+          }
+          return true;
+        });
+
+        // Trigger Collision feedback
+        if (hitList.length > 0) {
+          hitList.forEach((n) => {
+            spawnExplosion(n.x + n.size / 2, n.y + n.size / 2, config.enemyColor);
+
+            if (config.type === 'COLLECT') {
+              playProceduralSound('coin');
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              setScore((s) => s + 10);
+            } else {
+              playProceduralSound('explosion');
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+              setHealth((h) => {
+                const nextHealth = Math.max(0, h - 25);
+                if (nextHealth === 0) triggerGameOver();
+                return nextHealth;
+              });
+            }
+          });
+        }
+
+        return survivingNodes;
+      });
+
+      // Projectile bullet impact enemy loop
+      setBullets((prevBullets) => {
+        let spentBullets = new Set();
+
+        setNodes((prevNodes) => {
+          return prevNodes.filter((node) => {
+            let hit = false;
+            prevBullets.forEach((bullet) => {
+              if (spentBullets.has(bullet.id)) return;
+
+              const hitDist = Math.hypot(
+                node.x + node.size / 2 - bullet.x,
+                node.y + node.size / 2 - bullet.y
+              );
+
+              if (hitDist < node.size * 0.8) {
+                hit = true;
+                spentBullets.add(bullet.id);
+                spawnExplosion(node.x + node.size / 2, node.y + node.size / 2, '#FFFF00');
+                playProceduralSound('explosion');
+                setScore((s) => s + 20);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }
+            });
+            return !hit;
+          });
+        });
+
+        return prevBullets.filter((b) => !spentBullets.has(b.id));
+      });
+
+    }, 16);
+  };
+
+  // Weapon projectile trigger
+  const triggerShoot = () => {
+    if (activeBullets <= 0 || isReloading || isGameOver) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      return;
+    }
+
+    const bx = playerCoords.current.x + playerSize / 2;
+    const by = playerCoords.current.y;
+
+    setBullets((prev) => [
+      ...prev,
+      {
+        id: Date.now() + Math.random(),
+        x: bx,
+        y: by,
+      },
+    ]);
+
+    setActiveBullets((b) => b - 1);
+    playProceduralSound('laser');
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+
+  // Premium interactive reload haptic timeline
+  const triggerReload = () => {
+    if (isReloading || isGameOver) return;
+    setIsReloading(true);
+    playProceduralSound('reload');
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+
+    setTimeout(() => {
+      setActiveBullets(gameState.bulletsLimit);
+      setIsReloading(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }, 1200);
+  };
+
+  // Game over state handler
+  const triggerGameOver = () => {
+    clearInterval(gameLoopRef.current);
+    setIsGameOver(true);
+    const finalScore = score + 10;
+    setHighScore((prev) => {
+      const nextMax = Math.max(prev, finalScore);
+      syncScoreToBackend(nextMax);
+      return nextMax;
+    });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+  };
+
+  // Quick navigation D-pad triggers
+  const handleDpadMove = (direction) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    let step = 35;
+    let nextX = playerCoords.current.x;
+    let nextY = playerCoords.current.y;
+
+    if (direction === 'up') nextY -= step;
+    if (direction === 'down') nextY += step;
+    if (direction === 'left') nextX -= step;
+    if (direction === 'right') nextX += step;
+
+    // Boundaries check
+    if (nextX < 0) nextX = 0;
+    if (nextX > canvasWidth - playerSize) nextX = canvasWidth - playerSize;
+    if (nextY < 0) nextY = 0;
+    if (nextY > canvasHeight - playerSize) nextY = canvasHeight - playerSize;
+
+    Animated.spring(playerPos, {
+      toValue: { x: nextX, y: nextY },
+      useNativeDriver: false,
+    }).start();
+  };
+
+  const handleRestart = () => {
+    setIsGameOver(false);
+    setScore(0);
+    setHealth(100);
+    setNodes([]);
+    setBullets([]);
+    setParticles([]);
+    setActiveBullets(gameState.bulletsLimit);
+    playerPos.setValue({ x: initialX, y: initialY });
+    startGameLoop(gameState);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (gameLoopRef.current) clearInterval(gameLoopRef.current);
+    };
+  }, []);
+
   return (
     <View style={styles.container}>
-      <LinearGradient colors={['#000', '#0a0a1a']} style={StyleSheet.absoluteFill} />
-      
-      {!isPlaying ? (
-        <KeyboardAvoidingView 
+      <LinearGradient colors={['#050515', '#020208']} style={StyleSheet.absoluteFill} />
+
+      {/* Main Header */}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerIcon}>
+          <Ionicons name="chevron-back" size={28} color="#fff" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>AI GAME FORGE</Text>
+        <TouchableOpacity onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          setIsInfoModalVisible(true);
+        }} style={styles.headerIcon}>
+          <Ionicons name="help-circle-outline" size={28} color="#00CCFF" />
+        </TouchableOpacity>
+      </View>
+
+      {engineState === 'setup' && (
+        <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.forgeContainer}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 96 : 0}
+          style={styles.setupContainer}
         >
-          <View style={styles.header}>
-            <TouchableOpacity onPress={() => navigation.goBack()}>
-              <Ionicons name="chevron-back" size={28} color="#fff" />
-            </TouchableOpacity>
-            <Text style={styles.headerTitle}>TWIN WORLD GAME ENGINE</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('UpdateCommandCenter')}>
-              <MaterialCommunityIcons name="update" size={24} color="#00CCFF" />
-            </TouchableOpacity>
-          </View>
+          {/* Conversational Chat Feed */}
+          <FlatList
+            data={chatHistory}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.chatFeed}
+            ListHeaderComponent={() => (
+              <BlurView intensity={25} tint="dark" style={styles.capabilitiesBox}>
+                <LinearGradient
+                  colors={['rgba(0, 204, 255, 0.08)', 'rgba(255, 51, 153, 0.04)']}
+                  style={StyleSheet.absoluteFill}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                />
+                <View style={styles.capabilitiesHeader}>
+                  <MaterialCommunityIcons name="lightning-bolt" size={18} color="#FF3399" />
+                  <Text style={styles.capabilitiesTitle}>FORGE ENGINE CAPABILITIES</Text>
+                </View>
+                
+                <View style={styles.capabilityItem}>
+                  <View style={[styles.capabilityBullet, { backgroundColor: '#00CCFF' }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.capabilityName}>ADAPTIVE CONTROLLERS</Text>
+                    <Text style={styles.capabilityDesc}>Redesigns layouts dynamically for ultimate phone ergonomics (iPhone & Android).</Text>
+                  </View>
+                </View>
 
-          <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-            <View style={styles.forgeContent}>
-              <MaterialCommunityIcons name="cube-scan" size={100} color="#FF3399" style={styles.forgeIcon} />
-              <Text style={styles.forgeTitle}>GENERATE REALITY</Text>
-              <Text style={styles.forgeDesc}>Describe any game: Third-person, Racing, Top-down. AI will synthesize models, textures, and logic.</Text>
-              
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Cyberpunk racing with neon textures..."
-                placeholderTextColor="rgba(255,255,255,0.2)"
-                multiline
-                value={prompt}
-                onChangeText={setPrompt}
-                returnKeyType="done"
-                onSubmitEditing={Keyboard.dismiss}
-              />
+                <View style={styles.capabilityItem}>
+                  <View style={[styles.capabilityBullet, { backgroundColor: '#00FF99' }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.capabilityName}>2D GAME SYNTHESIS</Text>
+                    <Text style={styles.capabilityDesc}>Instruct the AI to generate high-fidelity, physics-enabled 2D game loops on the fly.</Text>
+                  </View>
+                </View>
 
-              <TouchableOpacity 
-                style={[styles.forgeBtn, { backgroundColor: '#FF3399' }]}
-                onPress={forgeGame}
-                disabled={isForging}
+                <View style={styles.capabilityItem}>
+                  <View style={[styles.capabilityBullet, { backgroundColor: '#FF3399' }]} />
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={styles.capabilityName}>3D ENGINE PIPELINE</Text>
+                      <View style={styles.soonBadge}>
+                        <Text style={styles.soonText}>COMING SOON</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.capabilityDesc}>3D spatial physics rendering and advanced spatial UI meshes are coming soon.</Text>
+                  </View>
+                </View>
+              </BlurView>
+            )}
+            renderItem={({ item }) => (
+              <View
+                style={[
+                  styles.chatBubble,
+                  item.sender === 'user' ? styles.userBubble : styles.aiBubble,
+                ]}
               >
-                {isForging ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <>
-                    <MaterialCommunityIcons name="rocket-launch" size={20} color="#fff" />
-                    <Text style={styles.forgeBtnText}>SYNTHESIZE DIMENSION</Text>
-                  </>
+                {item.sender === 'ai' && (
+                  <View style={styles.aiLogoBox}>
+                    <MaterialCommunityIcons name="robot" size={14} color="#00CCFF" />
+                  </View>
                 )}
-              </TouchableOpacity>
-            </View>
-          </TouchableWithoutFeedback>
+                <View style={styles.bubbleContent}>
+                  <Text style={styles.bubbleText}>{item.text}</Text>
+                  <Text style={styles.bubbleTime}>
+                    {item.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </Text>
+                </View>
+              </View>
+            )}
+          />
+
+          {/* AI Idea Suggestion Bubbles */}
+          <View style={{ width: '100%', paddingHorizontal: 12, marginBottom: 8 }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.suggestionsContainer}
+            >
+              {SUGGESTED_IDEAS.map((idea, index) => (
+                <TouchableOpacity
+                  key={index}
+                  style={styles.suggestionBubble}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setPrompt(idea.promptText);
+                    if (activePromptInput.current) {
+                      activePromptInput.current.focus();
+                    }
+                  }}
+                >
+                  <Text style={styles.suggestionText}>{idea.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+
+          {/* Chat text input footer */}
+          <BlurView intensity={30} tint="dark" style={styles.chatFooter}>
+            <TextInput
+              ref={activePromptInput}
+              style={styles.promptInput}
+              placeholder="e.g. Neon dodging game with diamonds..."
+              placeholderTextColor="rgba(255,255,255,0.25)"
+              value={prompt}
+              onChangeText={setPrompt}
+              onSubmitEditing={() => submitPrompt()}
+            />
+            <TouchableOpacity style={styles.sendBtn} onPress={() => submitPrompt()}>
+              <Ionicons name="send" size={20} color="#00CCFF" />
+            </TouchableOpacity>
+          </BlurView>
         </KeyboardAvoidingView>
-      ) : (
+      )}
+
+      {engineState === 'playing' && (
         <View style={styles.gameContainer}>
-          <View style={styles.gameHeader}>
-            <Text style={styles.scoreText}>SCORE: {score}</Text>
-            <TouchableOpacity onPress={() => {
-              clearInterval(gameLoop.current);
-              setIsPlaying(false);
-            }}>
-              <Ionicons name="close-circle" size={32} color="#fff" />
+          {/* Active Canvas Telemetry bar */}
+          <View style={styles.scoreRow}>
+            <View>
+              <Text style={styles.scoreText}>SCORE: {score}</Text>
+              <Text style={styles.highScoreText}>HIGH: {highScore}</Text>
+            </View>
+            
+            {/* Health Bar */}
+            <View style={styles.healthBox}>
+              <View style={styles.healthTrack}>
+                <View
+                  style={[
+                    styles.healthFill,
+                    {
+                      width: `${health}%`,
+                      backgroundColor: health > 50 ? '#00FF99' : health > 25 ? '#FFCC00' : '#FF3399',
+                    },
+                  ]}
+                />
+              </View>
+              <Text style={styles.healthText}>{health} HP</Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                if (gameLoopRef.current) clearInterval(gameLoopRef.current);
+                setEngineState('setup');
+              }}
+              style={styles.closeGameBtn}
+            >
+              <Ionicons name="chatbubbles-outline" size={22} color="#fff" />
+              <Text style={styles.closeGameText}>CHAT</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Neural Game Engine */}
-          <View style={styles.canvas}>
-             {nodes.map(node => (
-               <View 
-                 key={node.id} 
-                 style={[
-                   styles.node, 
-                   { 
-                     left: node.x, 
-                     top: node.y, 
-                     width: node.size, 
-                     height: node.size,
-                     backgroundColor: gameState.type === 'DODGE' ? '#FF3399' : '#00FF99'
-                   }
-                 ]} 
-               />
-             ))}
-             <Animated.View 
-               {...panResponder.panHandlers}
-               style={[
-                 styles.player, 
-                 { 
-                   backgroundColor: gameState?.color,
-                   transform: playerPos.getTranslateTransform()
-                 }
-               ]} 
-             />
+          {/* Engine Customization Toggles */}
+          <View style={styles.engineToggleRow}>
+            <TouchableOpacity 
+              style={[styles.engineToggleBtn, is3dMode && styles.engineToggleBtnActive]}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                setIs3dMode(!is3dMode);
+              }}
+            >
+              <MaterialCommunityIcons name={is3dMode ? "cube" : "cube-outline"} size={16} color={is3dMode ? "#000" : "#fff"} />
+              <Text style={[styles.engineToggleText, is3dMode && { color: '#000' }]}>3D STARFIELD</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={[styles.engineToggleBtn, controllerType !== 'dpad' && styles.engineToggleBtnActive]}
+              onPress={handleCycleController}
+            >
+              <MaterialCommunityIcons 
+                name={
+                  controllerType === 'dpad'
+                    ? "controller-classic"
+                    : controllerType === 'tilt'
+                    ? "screen-rotation"
+                    : controllerType === 'drag'
+                    ? "gesture-swipe-horizontal"
+                    : "steering"
+                } 
+                size={16} 
+                color={controllerType !== 'dpad' ? "#000" : "#fff"} 
+              />
+              <Text style={[styles.engineToggleText, controllerType !== 'dpad' && { color: '#000' }]}>
+                {controllerType.toUpperCase()} MODE
+              </Text>
+            </TouchableOpacity>
           </View>
 
-          {/* Virtual Controller Floor */}
-          <View style={[styles.controllerFloor, { width: width, bottom: isLandscape ? 10 : 40 }]}>
-            <BlurView intensity={40} tint="dark" style={styles.controllerBlur}>
-              <View style={styles.controllerLayout}>
-                {/* Movement D-Pad */}
-                <View style={styles.dpadGroup}>
-                  <View style={styles.dpadRow}>
+           {/* Interactive Game Canvas */}
+          <View style={[styles.canvas, { height: canvasHeight }]}>
+            <LinearGradient
+              colors={
+                gameState?.theme === 'cyber'
+                  ? ['rgba(0, 255, 153, 0.08)', 'rgba(255, 51, 153, 0.09)']
+                  : gameState?.theme === 'retro'
+                  ? ['rgba(255, 204, 0, 0.08)', 'rgba(255, 153, 0, 0.09)']
+                  : gameState?.theme === 'space'
+                  ? ['rgba(123, 47, 255, 0.08)', 'rgba(0, 204, 255, 0.09)']
+                  : ['rgba(255,51,153,0.03)', 'rgba(0,204,255,0.03)']
+              }
+              style={StyleSheet.absoluteFill}
+            />
+
+            {/* Ambient Horizon Sun Dome */}
+            <View
+              style={{
+                position: 'absolute',
+                top: canvasHeight * 0.25 - 40,
+                left: canvasWidth / 2 - 40,
+                width: 80,
+                height: 80,
+                borderRadius: 40,
+                backgroundColor: gameState?.playerColor || '#00CCFF',
+                opacity: 0.12,
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.05)',
+              }}
+              pointerEvents="none"
+            />
+
+            {/* Glowing 3D vanishing perspective lines */}
+            {is3dMode && gameState?.type !== 'RACING' && gameState?.type !== 'EXPLORE' && gameState?.type !== 'SRPG' && (
+              <View 
+                style={[
+                  StyleSheet.absoluteFill, 
+                  { 
+                    transform: [{ rotate: `${gameState.cameraRotation || 0}deg` }] 
+                  }
+                ]} 
+                pointerEvents="none"
+              >
+                <View style={[styles.horizonLine, { top: `${(gameState.cameraHorizonY || 0.25) * 100}%`, left: `${50 + ((gameState.cameraOrbitX || 0)/canvasWidth) * 100 - 35}%`, transform: [{ rotate: '30deg' }] }]} />
+                <View style={[styles.horizonLine, { top: `${(gameState.cameraHorizonY || 0.25) * 100}%`, left: `${50 + ((gameState.cameraOrbitX || 0)/canvasWidth) * 100 - 12}%`, transform: [{ rotate: '10deg' }] }]} />
+                <View style={[styles.horizonLine, { top: `${(gameState.cameraHorizonY || 0.25) * 100}%`, left: `${50 + ((gameState.cameraOrbitX || 0)/canvasWidth) * 100 + 12}%`, transform: [{ rotate: '-10deg' }] }]} />
+                <View style={[styles.horizonLine, { top: `${(gameState.cameraHorizonY || 0.25) * 100}%`, left: `${50 + ((gameState.cameraOrbitX || 0)/canvasWidth) * 100 + 35}%`, transform: [{ rotate: '-30deg' }] }]} />
+                <View style={[styles.horizonDivider, { top: `${(gameState.cameraHorizonY || 0.25) * 100}%` }]} />
+              </View>
+            )}
+
+            {/* Glowing Racing Speedway tracks perspective overlay */}
+            {gameState?.type === 'RACING' && (
+              <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                {/* Speedway neon boundaries */}
+                <View style={[styles.horizonLine, { left: '16%', backgroundColor: '#00FF99', width: 2.5, transform: [{ rotate: '32deg' }] }]} />
+                <View style={[styles.horizonLine, { left: '84%', backgroundColor: '#00FF99', width: 2.5, transform: [{ rotate: '-32deg' }] }]} />
+                {/* Center dividing lanes */}
+                <View style={[styles.horizonLine, { left: '50%', backgroundColor: 'rgba(255, 255, 255, 0.2)', width: 1, borderStyle: 'dashed' }]} />
+                <View style={styles.horizonDivider} />
+              </View>
+            )}
+
+            {/* Relic Explorer Grid scan crosshair overlay */}
+            {gameState?.type === 'EXPLORE' && (
+              <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                <View style={{ position: 'absolute', top: '50%', left: 0, right: 0, height: 1, backgroundColor: 'rgba(0, 204, 255, 0.15)' }} />
+                <View style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 1, backgroundColor: 'rgba(0, 204, 255, 0.15)' }} />
+                <View style={{ position: 'absolute', alignSelf: 'center', top: '35%', width: 120, height: 120, borderRadius: 60, borderWidth: 1, borderColor: 'rgba(0, 204, 255, 0.08)' }} />
+              </View>
+            )}
+
+            {/* Strategic Tactical combat grid tiles overlay */}
+            {gameState?.type === 'SRPG' && (
+              <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '60%', flexDirection: 'row', justifyContent: 'space-around' }}>
+                  <View style={{ width: 1, height: '100%', backgroundColor: 'rgba(168, 85, 247, 0.1)' }} />
+                  <View style={{ width: 1, height: '100%', backgroundColor: 'rgba(168, 85, 247, 0.1)' }} />
+                  <View style={{ width: 1, height: '100%', backgroundColor: 'rgba(168, 85, 247, 0.1)' }} />
+                </View>
+                <View style={{ position: 'absolute', bottom: '20%', left: 0, right: 0, height: 1, backgroundColor: 'rgba(168, 85, 247, 0.1)' }} />
+                <View style={{ position: 'absolute', bottom: '40%', left: 0, right: 0, height: 1, backgroundColor: 'rgba(168, 85, 247, 0.1)' }} />
+              </View>
+            )}
+
+            {/* Falling Nodes */}
+            {nodes.map((node) => (
+              <View
+                key={node.id}
+                style={[
+                  styles.node,
+                  {
+                    left: node.x,
+                    top: node.y,
+                    width: node.size,
+                    height: node.size,
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={gameState.type === 'COLLECT' ? 'database-plus' : gameState.enemyIcon}
+                  size={node.size}
+                  color={gameState.type === 'COLLECT' ? '#FFCC00' : gameState.enemyColor}
+                />
+              </View>
+            ))}
+
+            {/* Active Bullets */}
+            {bullets.map((bullet) => (
+              <View
+                key={bullet.id}
+                style={[styles.bullet, { left: bullet.x - 3, top: bullet.y }]}
+              />
+            ))}
+
+            {/* Exploding sparks */}
+            {particles.map((particle) => (
+              <View
+                key={particle.id}
+                style={[
+                  styles.particle,
+                  {
+                    left: particle.x,
+                    top: particle.y,
+                    width: particle.size,
+                    height: particle.size,
+                    backgroundColor: particle.color || gameState.enemyColor,
+                    opacity: particle.opacity,
+                  },
+                ]}
+              />
+            ))}
+
+            {/* Drag-Responsive Player Avatar */}
+            <Animated.View
+              {...panResponder.panHandlers}
+              style={[
+                styles.player,
+                {
+                  width: playerSize,
+                  height: playerSize,
+                  transform: playerPos.getTranslateTransform(),
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                name={gameState.playerIcon}
+                size={playerSize - 10}
+                color={gameState.playerColor}
+              />
+            </Animated.View>
+
+            {/* GAME OVER Screen Modal overlay */}
+            {isGameOver && (
+              <BlurView intensity={95} tint="dark" style={[styles.gameOverOverlay, { padding: 10 }]}>
+                <ScrollView 
+                  style={{ width: '100%' }}
+                  contentContainerStyle={{ alignItems: 'center', justifyContent: 'center', flexGrow: 1, paddingVertical: 12 }}
+                  showsVerticalScrollIndicator={false}
+                >
+                  <MaterialCommunityIcons name="alert-decagram" size={48} color="#FF3399" />
+                  <Text style={styles.gameOverTitle}>DIMENSION COLLAPSED</Text>
+                  <Text style={styles.gameOverSubtitle}>Final Score: {score} points</Text>
+
+                  <TouchableOpacity style={styles.restartBtn} onPress={handleRestart}>
+                    <Text style={styles.restartBtnText}>RE-FORGE REALITY</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.backToChatBtn}
+                    onPress={() => {
+                      setIsGameOver(false);
+                      setEngineState('setup');
+                    }}
+                  >
+                    <Text style={styles.backToChatText}>TALK TO ENGINE AI</Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              </BlurView>
+            )}
+          </View>
+
+          {/* Virtual D-Pad / Controller Floor Section */}
+          <View style={styles.controllerFloor}>
+            <BlurView intensity={30} tint="dark" style={styles.controllerBlur}>
+              <View style={styles.controllerContent}>
+                
+                {/* Movement D-PAD */}
+                {controllerType === 'dpad' && (
+                  <View style={styles.dpadGroup}>
+                    <View style={styles.dpadRow}>
+                      <TouchableOpacity
+                        style={styles.dpadBtn}
+                        onPress={() => handleDpadMove('up')}
+                      >
+                        <Ionicons name="chevron-up" size={24} color="#fff" />
+                      </TouchableOpacity>
+                    </View>
+                    <View style={styles.dpadRow}>
+                      <TouchableOpacity
+                        style={styles.dpadBtn}
+                        onPress={() => handleDpadMove('left')}
+                      >
+                        <Ionicons name="chevron-back" size={24} color="#fff" />
+                      </TouchableOpacity>
+                      <View style={styles.dpadCenter} />
+                      <TouchableOpacity
+                        style={styles.dpadBtn}
+                        onPress={() => handleDpadMove('right')}
+                      >
+                        <Ionicons name="chevron-forward" size={24} color="#fff" />
+                      </TouchableOpacity>
+                    </View>
+                    <View style={styles.dpadRow}>
+                      <TouchableOpacity
+                        style={styles.dpadBtn}
+                        onPress={() => handleDpadMove('down')}
+                      >
+                        <Ionicons name="chevron-down" size={24} color="#fff" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+
+                {controllerType === 'tilt' && (
+                  <View style={styles.dpadGroup}>
+                    <View style={styles.tiltIconBadge}>
+                      <MaterialCommunityIcons name="screen-rotation" size={32} color="#00CCFF" />
+                      <Text style={styles.tiltIconText}>TILT DEVICE LEFT / RIGHT</Text>
+                      <Text style={styles.tiltSubtext}>Gyroscope Calibrated ✅</Text>
+                    </View>
+                  </View>
+                )}
+
+                {controllerType === 'drag' && (
+                  <View style={styles.dpadGroup}>
+                    <View style={styles.tiltIconBadge}>
+                      <MaterialCommunityIcons name="gesture-swipe-horizontal" size={32} color="#00FF99" />
+                      <Text style={styles.tiltIconText}>DRAG PLAYER TO STEER</Text>
+                      <Text style={styles.tiltSubtext}>Full Sandbox Grid ✅</Text>
+                    </View>
+                  </View>
+                )}
+
+                {controllerType === 'wheel' && (
+                  <View style={styles.dpadGroup}>
                     <TouchableOpacity 
-                      style={styles.controlBtn}
-                      onPressIn={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        Animated.timing(playerPos.y, { toValue: Animated.add(playerPos.y, -30), duration: 100, useNativeDriver: false }).start();
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        handleDpadMove(Math.random() > 0.5 ? 'left' : 'right');
                       }}
+                      style={styles.steerWheelContainer}
                     >
-                      <Ionicons name="chevron-up" size={24} color="#fff" />
+                      <MaterialCommunityIcons name="steering" size={54} color="#FF3399" />
+                      <Text style={styles.steerWheelText}>TAP STEER WHEEL</Text>
                     </TouchableOpacity>
                   </View>
-                  <View style={styles.dpadRow}>
-                    <TouchableOpacity 
-                      style={styles.controlBtn}
-                      onPressIn={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        Animated.timing(playerPos.x, { toValue: Animated.add(playerPos.x, -30), duration: 100, useNativeDriver: false }).start();
-                      }}
-                    >
-                      <Ionicons name="chevron-back" size={24} color="#fff" />
-                    </TouchableOpacity>
-                    <View style={styles.centerNode} />
-                    <TouchableOpacity 
-                      style={styles.controlBtn}
-                      onPressIn={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        Animated.timing(playerPos.x, { toValue: Animated.add(playerPos.x, 30), duration: 100, useNativeDriver: false }).start();
-                      }}
-                    >
-                      <Ionicons name="chevron-forward" size={24} color="#fff" />
-                    </TouchableOpacity>
+                )}
+
+                {/* Weapons / Shoot controls */}
+                <View style={styles.weaponGroup}>
+                  
+                  {/* Cooldown Counter */}
+                  <View style={styles.ammoRow}>
+                    <Text style={styles.ammoText}>
+                      AMMO: {isReloading ? 'RELOADING...' : `${activeBullets}/${gameState.bulletsLimit}`}
+                    </Text>
+                    <View style={styles.bulletsRail}>
+                      {Array.from({ length: gameState.bulletsLimit }).map((_, i) => (
+                        <View
+                          key={i}
+                          style={[
+                            styles.bulletIndicator,
+                            {
+                              backgroundColor: i < activeBullets ? '#00CCFF' : 'rgba(255,255,255,0.1)',
+                            },
+                          ]}
+                        />
+                      ))}
+                    </View>
                   </View>
-                  <View style={styles.dpadRow}>
-                    <TouchableOpacity 
-                      style={styles.controlBtn}
-                      onPressIn={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        Animated.timing(playerPos.y, { toValue: Animated.add(playerPos.y, 30), duration: 100, useNativeDriver: false }).start();
-                      }}
+
+                  <View style={styles.actionButtonRow}>
+                    <TouchableOpacity
+                      style={[
+                        styles.weaponBtn,
+                        { borderColor: '#00CCFF', backgroundColor: 'rgba(0,204,255,0.15)' },
+                      ]}
+                      onPress={triggerShoot}
+                      disabled={activeBullets === 0 || isReloading}
                     >
-                      <Ionicons name="chevron-down" size={24} color="#fff" />
+                      <MaterialCommunityIcons name="target" size={28} color="#fff" />
+                      <Text style={styles.weaponBtnLabel}>FIRE</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.weaponBtn,
+                        { borderColor: '#FF3399', backgroundColor: 'rgba(255,51,153,0.1)' },
+                      ]}
+                      onPress={triggerReload}
+                      disabled={isReloading}
+                    >
+                      <MaterialCommunityIcons name="reload" size={26} color="#fff" />
+                      <Text style={styles.weaponBtnLabel}>RELOAD</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
 
-                {/* Combat Actions */}
-                <View style={styles.actionGroup}>
-                   <TouchableOpacity 
-                     style={[styles.actionBtn, { backgroundColor: '#00CCFF' }]}
-                     onPress={() => {
-                       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                       // Shooting logic simulation
-                     }}
-                   >
-                     <MaterialCommunityIcons name="target" size={32} color="#fff" />
-                     <Text style={styles.actionText}>SHOOT</Text>
-                   </TouchableOpacity>
-                   <TouchableOpacity 
-                     style={[styles.actionBtn, { backgroundColor: '#FF3399' }]}
-                     onPress={() => {
-                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                       // Reload logic simulation
-                     }}
-                   >
-                     <MaterialCommunityIcons name="reload" size={32} color="#fff" />
-                     <Text style={styles.actionText}>RELOAD</Text>
-                   </TouchableOpacity>
-                </View>
               </View>
             </BlurView>
           </View>
-
-          <BlurView intensity={20} tint="light" style={styles.engineTag}>
-             <Text style={styles.engineText}>AI ENGINE: {gameState?.type} MODE</Text>
-          </BlurView>
         </View>
       )}
 
-      {isForging && (
+      {/* Synthesis screen overlay */}
+      {engineState === 'forging' && (
         <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
-          <View style={styles.loadingOverlay}>
-            <ActivityIndicator size="large" color={vibe.primary} />
-            <Text style={styles.loadingText}>SYNTHESIZING NEURAL PHYSICS...</Text>
-            <Text style={styles.loadingSub}>Mapping dimensions and calibrating gravity.</Text>
+          <View style={styles.forgingOverlay}>
+            <View style={styles.forgingCard}>
+              <Text style={styles.forgingText}>GENERATING NOW, STANDBY</Text>
+              
+              {/* High-tech custom progress track with the AI logo centered */}
+              <View style={styles.progressContainer}>
+                <View style={[styles.progressBarFill, { width: `${forgeProgress * 100}%` }]} />
+                
+                {/* Floating, pulsating AI Logo in the center of the track */}
+                <View style={styles.progressLogoContainer}>
+                  <Animated.View style={{ transform: [{ scale: logoScale }] }}>
+                    <MaterialCommunityIcons name="robot" size={24} color="#00CCFF" />
+                  </Animated.View>
+                </View>
+              </View>
+
+              <Text style={styles.progressPercent}>{Math.round(forgeProgress * 100)}% COMPILED</Text>
+              <Text style={styles.forgingSub}>Compiling geometry shader and calibrating coordinate arrays.</Text>
+            </View>
           </View>
         </BlurView>
+      )}
+
+      {/* Interactive Engine Information Modal */}
+      {isInfoModalVisible && (
+        <Animated.View style={StyleSheet.absoluteFillObject}>
+          <BlurView intensity={90} tint="dark" style={styles.modalBlur}>
+            <LinearGradient
+              colors={['rgba(0, 204, 255, 0.08)', 'rgba(255, 51, 153, 0.05)']}
+              style={StyleSheet.absoluteFill}
+            />
+            
+            <View style={styles.modalContent}>
+              {/* Header Brain icon */}
+              <View style={styles.modalHeaderIconContainer}>
+                <LinearGradient
+                  colors={['#FF3399', '#00CCFF']}
+                  style={styles.modalGradientCircle}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                >
+                  <MaterialCommunityIcons name="brain" size={32} color="#fff" />
+                </LinearGradient>
+              </View>
+
+              <Text style={styles.modalTitle}>TWIN WORLD FORGE AI v2.0</Text>
+              <Text style={styles.modalSubtitle}>A Next-Gen Conversational Game Engine</Text>
+
+              {/* Core Description */}
+              <Text style={styles.modalDescription}>
+                The Game Forge AI is a powerful, real-time code and asset compiler that interprets conversational prompts to construct fully functional, interactive 2D physics worlds inside Twin World.
+              </Text>
+
+              {/* Key Capabilities */}
+              {/* Tab Selector */}
+              <View style={styles.modalTabRow}>
+                <TouchableOpacity
+                  style={[styles.modalTabBtn, activeModalTab === 'engine' && styles.modalTabBtnActive]}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setActiveModalTab('engine');
+                  }}
+                >
+                  <Text style={[styles.modalTabText, activeModalTab === 'engine' && styles.modalTabTextActive]}>ENGINE SPECS</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modalTabBtn, activeModalTab === 'genres' && styles.modalTabBtnActive]}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setActiveModalTab('genres');
+                  }}
+                >
+                  <Text style={[styles.modalTabText, activeModalTab === 'genres' && styles.modalTabTextActive]}>GENRES</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Scrollable Specs or Genres */}
+              <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+                {activeModalTab === 'engine' ? (
+                  <View style={styles.capabilitiesContainer}>
+                    <View style={styles.capabilityRow}>
+                      <MaterialCommunityIcons name="cellphone-cog" size={22} color="#00CCFF" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>Adaptive Device Controllers</Text>
+                        <Text style={styles.capabilitySublabel}>Redesigns layouts, buttons, and pan gestures dynamically for perfect phone ergonomics on both iPhones and Androids.</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.capabilityRow}>
+                      <MaterialCommunityIcons name="vector-curve" size={22} color="#00FF99" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>2D Real-Time Physics Loop</Text>
+                        <Text style={styles.capabilitySublabel}>Compiles coordinate-distance collision layers (16ms loop), weapon trajectories, and custom scoring criteria instantly.</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.capabilityRow}>
+                      <Ionicons name="sparkles" size={22} color="#FF3399" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>Generative Particles & Themes</Text>
+                        <Text style={styles.capabilitySublabel}>Maps prompt keywords to vector sprites (aliens, ships, sports cars) and triggers physical vector spark explosions on impact.</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.capabilityRow}>
+                      <MaterialCommunityIcons name="cube-scan" size={22} color="#FFCC00" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>3D Warp Perspective Engine</Text>
+                        <Text style={styles.capabilitySublabel}>Toggles from classic 2D to high-speed 3D vanishing perspectives, featuring auto-scaling size coordinates.</Text>
+                      </View>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.capabilitiesContainer}>
+                    <View style={styles.capabilityRow}>
+                      <MaterialCommunityIcons name="earth" size={22} color="#00CCFF" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>🌌 Open-World Sandbox</Text>
+                        <Text style={styles.capabilitySublabel}>Builds infinite procedural coordinate grids, floating map relics, endless panning, and custom dialogue triggers.</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.capabilityRow}>
+                      <MaterialCommunityIcons name="format-list-bulleted-triangle" size={22} color="#00FF99" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>🛡️ Strategic SRPG & Turn Combat</Text>
+                        <Text style={styles.capabilitySublabel}>Generates chess-like positioning grids, action point thresholds, character classes, and step-based tactical battle metrics.</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.capabilityRow}>
+                      <MaterialCommunityIcons name="compass-outline" size={22} color="#FF3399" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>🏎️ Top-Down Cyber Racers</Text>
+                        <Text style={styles.capabilitySublabel}>Triggers horizontal parallax roads, steering drift mechanics, obstacle cones, and dynamic time-attack speed runs.</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.capabilityRow}>
+                      <MaterialCommunityIcons name="controller-classic" size={22} color="#FFCC00" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>🕹️ Retro Arcade Classics</Text>
+                        <Text style={styles.capabilitySublabel}>Compiles score nodes, custom ammo counts, bullet-intersect vectors, reload buffers, and falling invader algorithms.</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.capabilityRow}>
+                      <MaterialCommunityIcons name="eye-outline" size={22} color="#A855F7" />
+                      <View style={styles.capabilityTextCol}>
+                        <Text style={styles.capabilityLabel}>🌀 Third-Person Space Perspects</Text>
+                        <Text style={styles.capabilitySublabel}>Renders high-speed perspective vanishing vectors, scaling size parameters relative to coordinates, and Gyroscope tilt steering.</Text>
+                      </View>
+                    </View>
+                  </View>
+                )}
+              </ScrollView>
+
+              {/* Close Button */}
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  setIsInfoModalVisible(false);
+                }}
+              >
+                <Text style={styles.modalCloseBtnText}>ACKNOWLEDGE SYSTEM</Text>
+              </TouchableOpacity>
+            </View>
+          </BlurView>
+        </Animated.View>
       )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#000' },
-  forgeContainer: { flex: 1, padding: 30 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 50 },
-  headerTitle: { color: '#fff', fontSize: 18, fontWeight: '900', letterSpacing: 2 },
-  forgeContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  forgeIcon: { marginBottom: 30 },
-  forgeTitle: { color: '#fff', fontSize: 24, fontWeight: '900', letterSpacing: 3 },
-  forgeDesc: { color: 'rgba(255,255,255,0.4)', fontSize: 12, textAlign: 'center', marginTop: 15, lineHeight: 20, marginBottom: 40 },
-  input: { 
-    width: '100%', 
-    height: 150, 
-    backgroundColor: 'rgba(255,255,255,0.05)', 
-    borderRadius: 25, 
-    padding: 25, 
-    color: '#fff', 
-    fontSize: 16,
-    textAlignVertical: 'top',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)'
+  container: {
+    flex: 1,
+    backgroundColor: '#03030F',
   },
-  forgeBtn: { 
-    width: '100%', 
-    height: 60, 
-    borderRadius: 20, 
-    flexDirection: 'row',
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    marginTop: 30 
-  },
-  forgeBtnText: { color: '#000', fontSize: 14, fontWeight: '900', marginLeft: 10, letterSpacing: 1 },
-  loadingOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 },
-  loadingText: { color: '#FF3399', fontSize: 16, fontWeight: '900', marginTop: 30, letterSpacing: 2 },
-  loadingSub: { color: '#00CCFF', fontSize: 10, marginTop: 10, textAlign: 'center', fontWeight: '800' },
-  controllerLayout: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    width: '90%'
+    paddingHorizontal: 20,
+    paddingTop: Platform.OS === 'ios' ? 54 : 32,
+    height: 96,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.06)',
   },
-  dpadGroup: {
-    alignItems: 'center'
+  headerIcon: {
+    width: 44,
+    height: 44,
+    justifyContent: 'center',
   },
-  actionGroup: {
+  headerTitle: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  headerPlaceholder: {
+    width: 44,
+  },
+  setupContainer: {
+    flex: 1,
+  },
+  chatFeed: {
+    padding: 20,
+    paddingBottom: 20,
+  },
+  chatBubble: {
     flexDirection: 'row',
-    gap: 20
+    marginBottom: 16,
+    maxWidth: '85%',
   },
-  actionBtn: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+  userBubble: {
+    alignSelf: 'flex-end',
+    backgroundColor: '#00CCFF22',
+    borderWidth: 1,
+    borderColor: '#00CCFF55',
+    borderTopLeftRadius: 18,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    padding: 14,
+  },
+  aiBubble: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderTopRightRadius: 18,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    padding: 14,
+  },
+  aiLogoBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    backgroundColor: '#00CCFF11',
+    borderWidth: 1,
+    borderColor: '#00CCFF44',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.2)'
+    marginRight: 8,
+    marginTop: 2,
   },
-  actionText: {
+  bubbleContent: {
+    flex: 1,
+  },
+  bubbleText: {
+    color: '#fff',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
+  },
+  bubbleTime: {
+    color: 'rgba(255,255,255,0.3)',
+    fontSize: 9,
+    marginTop: 6,
+    alignSelf: 'flex-end',
+    fontWeight: '700',
+  },
+  chatFooter: {
+    marginHorizontal: 20,
+    marginBottom: 20,
+    height: 60,
+    borderRadius: 30,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    overflow: 'hidden',
+  },
+  promptInput: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+    height: '100%',
+  },
+  sendBtn: {
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,204,255,0.08)',
+  },
+  gameContainer: {
+    flex: 1,
+    padding: 12,
+  },
+  scoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 60,
+    paddingHorizontal: 8,
+  },
+  scoreText: {
+    color: '#00CCFF',
+    fontSize: 15,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  highScoreText: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginTop: 2,
+  },
+  healthBox: {
+    alignItems: 'center',
+    width: 110,
+  },
+  healthTrack: {
+    width: '100%',
+    height: 6,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  healthFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  healthText: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '900',
+    marginTop: 4,
+    letterSpacing: 1,
+  },
+  closeGameBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+  },
+  closeGameText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  canvas: {
+    width: '100%',
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    overflow: 'hidden',
+    position: 'relative',
+    marginVertical: 10,
+  },
+  player: {
+    position: 'absolute',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1.5,
+    borderColor: '#00CCFF',
+    shadowColor: '#00CCFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 10,
+  },
+  node: {
+    position: 'absolute',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  bullet: {
+    position: 'absolute',
+    width: 6,
+    height: 16,
+    borderRadius: 3,
+    backgroundColor: '#FFFF00',
+    shadowColor: '#FFFF00',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 6,
+  },
+  particle: {
+    position: 'absolute',
+    borderRadius: 10,
+  },
+  controllerFloor: {
+    marginTop: 10,
+    height: 170,
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+  },
+  controllerBlur: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  controllerContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    paddingHorizontal: 20,
+  },
+  dpadGroup: {
+    alignItems: 'center',
+  },
+  dpadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  dpadBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    margin: 2,
+  },
+  dpadCenter: {
+    width: 42,
+    height: 42,
+    margin: 2,
+  },
+  weaponGroup: {
+    flex: 1,
+    marginLeft: 24,
+  },
+  ammoRow: {
+    marginBottom: 10,
+  },
+  ammoText: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  bulletsRail: {
+    flexDirection: 'row',
+    gap: 3,
+    marginTop: 4,
+  },
+  bulletIndicator: {
+    flex: 1,
+    height: 6,
+    borderRadius: 3,
+  },
+  actionButtonRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  weaponBtn: {
+    flex: 1,
+    height: 60,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 4,
+  },
+  weaponBtnLabel: {
     color: '#fff',
     fontSize: 8,
     fontWeight: '900',
-    marginTop: 4
-  }
+    letterSpacing: 1,
+  },
+  forgingOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 30,
+  },
+  forgingText: {
+    color: '#00CCFF',
+    fontSize: 14,
+    fontWeight: '900',
+    marginTop: 20,
+    letterSpacing: 2,
+  },
+  forgingSub: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+    marginTop: 6,
+    textAlign: 'center',
+    lineHeight: 16,
+    fontWeight: '700',
+  },
+  gameOverOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 30,
+  },
+  gameOverTitle: {
+    color: '#FF3399',
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginTop: 16,
+  },
+  gameOverSubtitle: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 6,
+  },
+  restartBtn: {
+    width: 200,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: '#00CCFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 24,
+  },
+  restartBtnText: {
+    color: '#000',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  backToChatBtn: {
+    width: 200,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  backToChatText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  capabilitiesBox: {
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    padding: 16,
+    marginBottom: 24,
+    overflow: 'hidden',
+  },
+  capabilitiesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.05)',
+    paddingBottom: 10,
+  },
+  capabilitiesTitle: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  capabilityItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 14,
+  },
+  capabilityBullet: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginTop: 5,
+  },
+  capabilityName: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  capabilityDesc: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 8.5,
+    fontWeight: '600',
+    lineHeight: 12,
+    marginTop: 2,
+  },
+  soonBadge: {
+    backgroundColor: 'rgba(255,51,153,0.15)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 0.5,
+    borderColor: '#FF3399',
+  },
+  soonText: {
+    color: '#FF3399',
+    fontSize: 6,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  engineToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginVertical: 8,
+    paddingHorizontal: 12,
+  },
+  engineToggleBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  engineToggleBtnActive: {
+    backgroundColor: '#00CCFF',
+    borderColor: '#00CCFF',
+  },
+  engineToggleText: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  horizonLine: {
+    position: 'absolute',
+    top: '25%',
+    bottom: 0,
+    width: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  horizonDivider: {
+    position: 'absolute',
+    top: '25%',
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(0, 204, 255, 0.2)',
+  },
+  modalBlur: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalContent: {
+    width: '100%',
+    backgroundColor: 'rgba(5, 5, 20, 0.95)',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    padding: 24,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  modalHeaderIconContainer: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  modalGradientCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalTitle: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '900',
+    letterSpacing: 2,
+    textAlign: 'center',
+  },
+  modalSubtitle: {
+    color: '#00CCFF',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+    marginTop: 4,
+    textAlign: 'center',
+  },
+  modalDescription: {
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 10.5,
+    lineHeight: 16,
+    textAlign: 'center',
+    marginVertical: 18,
+    fontWeight: '500',
+  },
+  capabilitiesContainer: {
+    width: '100%',
+    gap: 16,
+    marginBottom: 24,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.05)',
+    paddingTop: 16,
+  },
+  capabilityRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  capabilityTextCol: {
+    flex: 1,
+  },
+  capabilityLabel: {
+    color: '#fff',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  capabilitySublabel: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 9,
+    lineHeight: 13,
+    marginTop: 3,
+    fontWeight: '600',
+  },
+  modalCloseBtn: {
+    width: '100%',
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: '#00CCFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#00CCFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+  },
+  modalCloseBtnText: {
+    color: '#000',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  forgingCard: {
+    width: '85%',
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    padding: 24,
+    alignItems: 'center',
+  },
+  progressContainer: {
+    width: '100%',
+    height: 48,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    marginVertical: 20,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: 'rgba(0, 204, 255, 0.15)',
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    borderRightWidth: 2,
+    borderRightColor: '#00CCFF',
+  },
+  progressLogoContainer: {
+    position: 'absolute',
+    alignSelf: 'center',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(5, 5, 20, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.3)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  progressPercent: {
+    color: '#00CCFF',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+    marginBottom: 6,
+  },
+  modalTabRow: {
+    flexDirection: 'row',
+    width: '100%',
+    height: 40,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 10,
+    overflow: 'hidden',
+    marginBottom: 16,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  modalTabBtn: {
+    flex: 1,
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  modalTabBtnActive: {
+    backgroundColor: 'rgba(0, 204, 255, 0.08)',
+    borderBottomColor: '#00CCFF',
+  },
+  modalTabText: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  modalTabTextActive: {
+    color: '#00CCFF',
+  },
+  modalScroll: {
+    width: '100%',
+    maxHeight: 220,
+    marginBottom: 16,
+  },
+  suggestionsContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingRight: 16,
+  },
+  suggestionBubble: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  suggestionText: {
+    color: '#00CCFF',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  tiltIconBadge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 110,
+    width: '100%',
+  },
+  tiltIconText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.2,
+    marginTop: 8,
+  },
+  tiltSubtext: {
+    color: 'rgba(255, 255, 255, 0.35)',
+    fontSize: 8.5,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  steerWheelContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 51, 153, 0.3)',
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+  },
+  steerWheelText: {
+    color: '#FF3399',
+    fontSize: 7.5,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    marginTop: 6,
+  },
 });
 
-export default TwinWorldGameEngine;
+export default AIGameForgeScreen;

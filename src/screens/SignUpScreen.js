@@ -11,11 +11,18 @@ import {
   ActivityIndicator,
   ScrollView,
   Image,
-  Animated,
   Easing,
   StatusBar,
   Dimensions
 } from 'react-native';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming, 
+  withRepeat, 
+  withSequence,
+  withSpring
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,34 +30,51 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { useAuthStore } from '../store/useAuthStore';
 
-const SignUpScreen = ({ navigation }) => {
+const SignUpScreen = ({ navigation, route }) => {
+  const { referralToken } = route.params || {};
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const signUp = useAuthStore(state => state.signUp);
   
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const signUp = useAuthStore(state => state.signUp);
+  const setReferralInfo = useAuthStore(state => state.setReferralInfo);
+  
+  const logoScale = useSharedValue(1);
+  const formTranslateY = useSharedValue(20);
+  const formOpacity = useSharedValue(0);
 
   useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.1,
-          duration: 2000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 2000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-  }, []);
+    // Logo Pulse Animation
+    logoScale.value = withRepeat(
+      withSequence(
+        withTiming(1.05, { duration: 2000 }),
+        withTiming(1, { duration: 2000 })
+      ),
+      -1,
+      true
+    );
+
+    // Form Entrance
+    formOpacity.value = withTiming(1, { duration: 800 });
+    formTranslateY.value = withSpring(0, { damping: 15 });
+
+    // Handle Referral Token manifestation
+    if (referralToken) {
+      console.log(`[Neural Link] Referral Token Detected: ${referralToken}`);
+      setReferralInfo({ referrerId: referralToken, source: 'dimensional_invite' });
+    }
+  }, [referralToken]);
+
+  const animatedLogoStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: logoScale.value }]
+  }));
+
+  const animatedFormStyle = useAnimatedStyle(() => ({
+    opacity: formOpacity.value,
+    transform: [{ translateY: formTranslateY.value }]
+  }));
 
   const handleSignUp = async () => {
     if (!username || !email || !password) {
@@ -119,18 +143,24 @@ const SignUpScreen = ({ navigation }) => {
 
             <View style={styles.headerV2}>
               <View style={styles.logoWrapperV2}>
-                <View style={styles.logoAuraV2} />
-                <Image 
+                <Animated.View style={[styles.logoAuraV2, animatedLogoStyle]} />
+                <Animated.Image 
                   source={require('../assets/twinworld_logo_new.png')} 
-                  style={styles.logoV2} 
+                  style={[styles.logoV2, animatedLogoStyle]} 
                   resizeMode="contain"
                 />
               </View>
               <Text style={styles.titleV2}>Twin World Identity</Text>
               <Text style={styles.subtitleV2}>Initiate your presence in the spatial social network</Text>
+              {referralToken && (
+                <View style={styles.referralBadge}>
+                  <Ionicons name="sparkles" size={12} color="#00CCFF" />
+                  <Text style={styles.referralText}>INVITED BY {referralToken.toUpperCase()}</Text>
+                </View>
+              )}
             </View>
 
-            <View style={styles.formV2}>
+            <Animated.View style={[styles.formV2, animatedFormStyle]}>
               {/* Username Input */}
               <View style={styles.inputGroupV2}>
                 <Text style={styles.inputLabelV2}>IDENTITY TAG</Text>
@@ -223,7 +253,7 @@ const SignUpScreen = ({ navigation }) => {
                   <Text style={styles.loginTextV2}>Login Hub</Text>
                 </TouchableOpacity>
               </View>
-            </View>
+            </Animated.View>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -302,6 +332,24 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 8,
     paddingHorizontal: 20,
+  },
+  referralBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 204, 255, 0.1)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    marginTop: 15,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.2)',
+  },
+  referralText: {
+    color: '#00CCFF',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
   },
   formV2: {
     width: '100%',

@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 // Neural Navigation Sync: v2.6.8-STORY_AI
 import { View, StyleSheet, TouchableOpacity, Text, ActivityIndicator, Animated, useWindowDimensions, Image } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
 import { Ionicons } from '@expo/vector-icons';
 import HomeScreen from '../legacy/HomeScreen';
-import DiscoverScreen from '../legacy/DiscoverScreen';
+import DiscoveryFeed from '../legacy/DiscoverScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import CameraScreen from '../screens/CameraScreen';
 import StoryViewerScreen from '../screens/StoryViewerScreen';
@@ -18,6 +18,7 @@ import MusicPickerScreen from '../screens/MusicPickerScreen';
 import ChatThreadScreen from '../screens/ChatThreadScreen';
 import HelpCenterScreen from '../screens/HelpCenterScreen';
 import HelpArticleScreen from '../screens/HelpArticleScreen';
+import LegalManifestScreen from '../screens/LegalManifestScreen';
 import VideoCallScreen from '../screens/VideoCallScreen';
 import PrivacySettingsScreen from '../screens/PrivacySettingsScreen';
 import BlockedNodesScreen from '../screens/BlockedNodesScreen';
@@ -30,12 +31,12 @@ import BigPayoutScreen from '../screens/BigPayoutScreen';
 import CreatorAnalyticsScreen from '../screens/CreatorAnalyticsScreen';
 import CreatorAcademyScreen from '../screens/CreatorAcademyScreen';
 import CoursePlayerScreen from '../screens/CoursePlayerScreen';
-import CreatorMonetizationScreen from '../screens/CreatorMonetizationScreen';
 import NeuralLabScreen from '../screens/NeuralLabScreen';
 import BloggerDashboardScreen from '../screens/BloggerDashboardScreen';
 import NewScreen from '../v2/NewScreen';
 import FrequencyPulseScreen from '../screens/FrequencyPulseScreen';
 import ArtistRadioMainScreen from '../screens/ArtistRadioScreen';
+import { useRadioStore } from '../store/useRadioStore';
 import ArtistDetailScreen from '../screens/ArtistDetailScreen';
 import WalletScreen from '../screens/WalletScreen';
 import AppleMusicLinkScreen from '../screens/AppleMusicLinkScreen';
@@ -57,21 +58,34 @@ import VideoDetailScreen from '../screens/VideoDetailScreen';
 import NeuralSecurityScreen from '../screens/NeuralSecurityScreen';
 import NeuralExchangeScreen from '../screens/NeuralExchangeScreen';
 import ReferralGateScreen from '../screens/ReferralGateScreen';
+import CoinStoreScreen from '../screens/CoinStoreScreen';
+import WalletHistoryScreen from '../screens/WalletHistoryScreen';
+import PostEditScreen from '../screens/PostEditScreen';
+import StoryAIScreen from '../screens/StoryAIScreen';
+import StageScreen from '../screens/StageScreen';
+import AISelfCreatorScreen from '../screens/AISelfCreatorScreen';
+import WealthLeaderboardScreen from '../screens/WealthLeaderboardScreen';
+import LikedVideosScreen from '../screens/LikedVideosScreen';
+import NodeListScreen from '../screens/NodeListScreen';
+import TwinCreditScreen from '../screens/TwinCreditScreen';
+import RadioSubmitScreen from '../screens/RadioSubmitScreen';
 
 import { useAuthStore, compareVersions } from '../store/useAuthStore';
 import { useNotificationStore } from '../store/useNotificationStore';
 import { useCallStore } from '../store/useCallStore';
 import { useThemeStore } from '../store/useThemeStore';
 import { Colors, Spacing } from '../utils/theme';
+import { supabase } from '../utils/supabase';
 import IncomingCallModal from '../components/IncomingCallModal';
-import PerformanceMonitor from '../components/PerformanceMonitor';
+import RadioMiniPlayer from '../components/RadioMiniPlayer';
+
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAudioPlayer } from 'expo-audio';
-import * as Haptics from 'expo-haptics';
+import { NeuralBlur } from '../components/NeuralBlur';
+import { useHapticStore } from '../services/hapticService';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BlurView } from 'expo-blur';
 
 const Tab = createBottomTabNavigator();
 const Stack = createStackNavigator();
@@ -79,15 +93,19 @@ const Stack = createStackNavigator();
 const CustomTabBar = ({ state, descriptors, navigation }) => {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { user, profile } = useAuthStore();
-  const { navColor, vibeColor } = useThemeStore();
-  const { unreadCount, fetchNotifications, subscribeToNotifications } = useNotificationStore();
+  const user = useAuthStore(state => state?.user);
+  const profile = useAuthStore(state => state?.profile);
+  const navColor = useThemeStore(state => state?.navColor);
+  const vibeColor = useThemeStore(state => state?.vibeColor);
+  const unreadCount = useNotificationStore(state => state?.unreadCount ?? 0);
+  const fetchNotifications = useNotificationStore(state => state?.fetchNotifications);
+  const subscribeToNotifications = useNotificationStore(state => state?.subscribeToNotifications);
 
-  const avatarUri = React.useMemo(() => {
+  const avatarUri = useMemo(() => {
     const uri = profile?.avatar_url || profile?.avatar;
     if (!uri) return 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/twin_placeholder.png';
     const baseUrl = uri.includes('?') ? uri.split('?')[0] : uri;
-    const timestamp = profile.updated_at ? new Date(profile.updated_at).getTime() : Date.now();
+    const timestamp = profile?.updated_at ? new Date(profile.updated_at).getTime() : Date.now();
     return `${baseUrl}?t=${timestamp}`;
   }, [profile?.avatar_url, profile?.avatar, profile?.updated_at]);
 
@@ -96,6 +114,25 @@ const CustomTabBar = ({ state, descriptors, navigation }) => {
   const dockWidth = isWide ? 600 : windowWidth - DOCK_MARGIN * 2;
   const tabWidth = dockWidth / (state.routes.length + 1); // +1 for the central button
   const translateX = useRef(new Animated.Value(0)).current;
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const tabScaleAnims = useRef(state.routes.map(() => new Animated.Value(1))).current;
+
+  // Dimensional Shift SFX
+  const shiftPlayer = useAudioPlayer('https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/dimensional_shift.mp3');
+
+  useEffect(() => {
+    // Neural Pulse Badge Animation
+    if (unreadCount > 0) {
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulseAnim, { toValue: 1.2, duration: 800, useNativeDriver: true }),
+          Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
+        ])
+      ).start();
+    } else {
+      pulseAnim.setValue(1);
+    }
+  }, [unreadCount]);
 
   useEffect(() => {
     let targetIndex = state.index;
@@ -126,48 +163,86 @@ const CustomTabBar = ({ state, descriptors, navigation }) => {
   }, [user]);
 
   return (
-    <View style={[styles.tabBarWrapperV2, { bottom: insets.bottom + (isWide ? 25 : 10), left: DOCK_MARGIN, right: DOCK_MARGIN, width: dockWidth }]}>
-      <BlurView intensity={25} tint="dark" style={styles.tabBarBlurV2}>
+    <View style={[styles.tabBarWrapperV2, { bottom: insets.bottom + (isWide ? 25 : 10), left: DOCK_MARGIN, right: DOCK_MARGIN, width: dockWidth, borderColor: vibeColor + '22' }]}>
+      <NeuralBlur intensity={25} tint="dark" style={styles.tabBarBlurV2}>
         <Animated.View style={[styles.slidingIndicatorV2, { width: tabWidth, transform: [{ translateX }] }]}>
-          <LinearGradient colors={[`${navColor}33`, `${vibeColor}33`]} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={styles.pillGradient} />
+          <LinearGradient colors={[vibeColor + '33', vibeColor + '11']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={styles.pillGradient} />
         </Animated.View>
         
         {state.routes.slice(0, 2).map((route, index) => {
           const isFocused = state.index === index;
+          const scale = tabScaleAnims[index];
+
           return (
-            <TouchableOpacity key={route.key} onPress={() => navigation.navigate(route.name)} style={styles.tabItemV2}>
-              <Ionicons name={route.name === 'Home' ? (isFocused ? 'home' : 'home-outline') : (isFocused ? 'compass' : 'compass-outline')} size={22} color={isFocused ? navColor : 'rgba(255,255,255,0.4)'} />
-              {isFocused && <View style={[styles.navActiveDot, { backgroundColor: navColor }]} />}
+            <TouchableOpacity 
+              key={route.key} 
+              onPress={() => {
+                useHapticStore.getState().trigger('light');
+                shiftPlayer.play();
+                Animated.sequence([
+                  Animated.timing(scale, { toValue: 0.8, duration: 100, useNativeDriver: true }),
+                  Animated.spring(scale, { toValue: 1, friction: 4, useNativeDriver: true }),
+                ]).start();
+                navigation.navigate(route.name);
+              }} 
+              style={styles.tabItemV2}
+            >
+              <Animated.View style={{ transform: [{ scale }] }}>
+                <Ionicons name={route.name === 'Home' ? (isFocused ? 'home' : 'home-outline') : (isFocused ? 'compass' : 'compass-outline')} size={22} color={isFocused ? vibeColor : 'rgba(255,255,255,0.4)'} />
+              </Animated.View>
+              {isFocused && <Animated.View style={[styles.navActiveDot, { backgroundColor: vibeColor, transform: [{ scale }] }]} />}
             </TouchableOpacity>
           );
         })}
 
-        <TouchableOpacity onPress={() => navigation.navigate('Camera')} style={styles.tabItemV2}>
+        <TouchableOpacity 
+          onPress={() => {
+            useHapticStore.getState().trigger('resonance');
+            shiftPlayer.play();
+            navigation.navigate('Camera');
+          }} 
+          style={styles.tabItemV2}
+        >
           <View style={styles.cameraHubContainer}>
-            <LinearGradient colors={['#FF3399', '#7B2FFF', '#00CCFF']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={styles.cameraHubGradient}><Ionicons name="camera" size={28} color="#fff" /></LinearGradient>
-            <View style={styles.cameraHubGlow} />
+            <LinearGradient colors={[vibeColor, '#7B2FFF', vibeColor]} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={styles.cameraHubGradient}><Ionicons name="camera" size={28} color="#fff" /></LinearGradient>
+            <View style={[styles.cameraHubGlow, { backgroundColor: vibeColor, shadowColor: vibeColor }]} />
           </View>
         </TouchableOpacity>
 
         {state.routes.slice(2).map((route, index) => {
-          const isFocused = state.index === index + 2;
+          const actualIndex = index + 2;
+          const isFocused = state.index === actualIndex;
+          const scale = tabScaleAnims[actualIndex];
+
           return (
-            <TouchableOpacity key={route.key} onPress={() => navigation.navigate(route.name)} style={styles.tabItemV2}>
-              <View>
+            <TouchableOpacity 
+              key={route.key} 
+              onPress={() => {
+                useHapticStore.getState().trigger('light');
+                shiftPlayer.play();
+                Animated.sequence([
+                  Animated.timing(scale, { toValue: 0.8, duration: 100, useNativeDriver: true }),
+                  Animated.spring(scale, { toValue: 1, friction: 4, useNativeDriver: true }),
+                ]).start();
+                navigation.navigate(route.name);
+              }} 
+              style={styles.tabItemV2}
+            >
+              <Animated.View style={{ transform: [{ scale }] }}>
                 {route.name === 'Profile' ? (
-                  <Image source={{ uri: avatarUri, cache: 'force-cache' }} style={[styles.avatar, { borderColor: isFocused ? navColor : 'transparent', borderWidth: 1.5 }]} />
+                  <Image source={{ uri: avatarUri, cache: 'force-cache' }} style={[styles.avatar, { borderColor: isFocused ? vibeColor : 'transparent', borderWidth: 1.5 }]} />
                 ) : (
-                  <Ionicons name={route.name === 'Inbox' ? (isFocused ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline') : (isFocused ? 'person' : 'person-outline')} size={22} color={isFocused ? navColor : 'rgba(255,255,255,0.4)'} />
+                  <Ionicons name={route.name === 'Inbox' ? (isFocused ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline') : (isFocused ? 'person' : 'person-outline')} size={22} color={isFocused ? vibeColor : 'rgba(255,255,255,0.4)'} />
                 )}
                 {route.name === 'Inbox' && unreadCount > 0 && (
-                  <View style={[styles.tabBadgeV2, { backgroundColor: navColor }]}><Text style={styles.tabBadgeTextV2}>{unreadCount > 9 ? '9+' : unreadCount}</Text></View>
+                  <Animated.View style={[styles.tabBadgeV2, { backgroundColor: vibeColor, transform: [{ scale: pulseAnim }] }]}><Text style={styles.tabBadgeTextV2}>{unreadCount > 9 ? '9+' : unreadCount}</Text></Animated.View>
                 )}
-              </View>
-              {isFocused && <View style={[styles.navActiveDot, { backgroundColor: navColor }]} />}
+              </Animated.View>
+              {isFocused && <Animated.View style={[styles.navActiveDot, { backgroundColor: vibeColor, transform: [{ scale }] }]} />}
             </TouchableOpacity>
           );
         })}
-      </BlurView>
+      </NeuralBlur>
     </View>
   );
 };
@@ -175,7 +250,7 @@ const CustomTabBar = ({ state, descriptors, navigation }) => {
 export const AppTabs = () => (
   <Tab.Navigator tabBar={props => <CustomTabBar {...props} />} screenOptions={{ headerShown: false }}>
     <Tab.Screen name="Home" component={HomeScreen} />
-    <Tab.Screen name="Discover" component={DiscoverScreen} />
+    <Tab.Screen name="Discover" component={DiscoveryFeed} />
     <Tab.Screen name="Inbox" component={InboxScreen} />
     <Tab.Screen name="Profile" component={ProfileScreen} />
   </Tab.Navigator>
@@ -187,6 +262,7 @@ export const AuthStack = () => (
     <Stack.Screen name="SignUp" component={SignUpScreen} />
     <Stack.Screen name="Onboarding" component={OnboardingScreen} />
     <Stack.Screen name="TwinAI" component={TwinAIScreen} />
+    <Stack.Screen name="VideoDetail" component={VideoDetailScreen} />
   </Stack.Navigator>
 );
 
@@ -248,17 +324,19 @@ const MainStack = () => {
         <Stack.Screen name="MusicPicker" component={MusicPickerScreen} options={{ presentation: 'modal' }} />
         <Stack.Screen name="HelpCenter" component={HelpCenterScreen} />
         <Stack.Screen name="HelpArticle" component={HelpArticleScreen} />
+        <Stack.Screen name="LegalManifest" component={LegalManifestScreen} />
         <Stack.Screen name="VideoCall" component={VideoCallScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true, gestureEnabled: false }} />
         <Stack.Screen name="CreatorPortal" component={CreatorPortalScreen} />
         <Stack.Screen name="ArtistPortal" component={ArtistPortalScreen} />
         <Stack.Screen name="BigPayout" component={BigPayoutScreen} />
         <Stack.Screen name="CreatorAnalytics" component={CreatorAnalyticsScreen} />
         <Stack.Screen name="CreatorAcademy" component={CreatorAcademyScreen} />
-        <Stack.Screen name="CreatorMonetization" component={CreatorMonetizationScreen} />
+        <Stack.Screen name="CreatorMonetization" component={WalletScreen} />
         <Stack.Screen name="CoursePlayer" component={CoursePlayerScreen} />
         <Stack.Screen name="NeuralLab" component={NeuralLabScreen} />
         <Stack.Screen name="FrequencyPulse" component={FrequencyPulseScreen} />
         <Stack.Screen name="ArtistRadio" component={ArtistRadioMainScreen} />
+        <Stack.Screen name="RadioSubmit" component={RadioSubmitScreen} />
         <Stack.Screen name="ArtistDetail" component={ArtistDetailScreen} />
         <Stack.Screen name="VibeRewards" component={VibeRewardsScreen} />
         <Stack.Screen name="FanTipping" component={FanTippingScreen} />
@@ -287,15 +365,33 @@ const MainStack = () => {
         <Stack.Screen name="NeuralSecurity" component={NeuralSecurityScreen} />
         <Stack.Screen name="NeuralExchange" component={NeuralExchangeScreen} />
         <Stack.Screen name="ReferralGate" component={ReferralGateScreen} />
-        <Stack.Screen name="StoryAI" component={NewScreen} />
+        <Stack.Screen name="StoryAI" component={StoryAIScreen} />
+        <Stack.Screen name="CoinStore" component={CoinStoreScreen} />
+        <Stack.Screen name="WalletHistory" component={WalletHistoryScreen} />
+        <Stack.Screen name="PostEdit" component={PostEditScreen} />
+        <Stack.Screen name="Stage" component={StageScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
+        <Stack.Screen name="AISelfCreator" component={AISelfCreatorScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
+        <Stack.Screen name="WealthLeaderboard" component={WealthLeaderboardScreen} />
+        <Stack.Screen name="LikedVideos" component={LikedVideosScreen} />
+        <Stack.Screen name="NodeList" component={NodeListScreen} />
+        <Stack.Screen name="TwinCredit" component={TwinCreditScreen} />
       </Stack.Navigator>
     </View>
   );
 };
 
 const AppNavigator = () => {
-  const { session, loading, isOnboarded, isUpToDate, skipUpdate, profile, remoteConfig } = useAuthStore();
-  const { subscribeToCalls } = useCallStore();
+  const session = useAuthStore(state => state?.session);
+  const loading = useAuthStore(state => state?.loading ?? false);
+  const isOnboarded = useAuthStore(state => state?.isOnboarded);
+  const isUpToDate = useAuthStore(state => state?.isUpToDate);
+  const skipUpdate = useAuthStore(state => state?.skipUpdate);
+  const profile = useAuthStore(state => state?.profile);
+  const remoteConfig = useAuthStore(state => state?.remoteConfig);
+  const subscribeToCalls = useCallStore(state => state?.subscribeToCalls);
+
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const isOwner = session?.user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073' || profile?.username?.toLowerCase() === 'kendall';
 
   // Mandatory Gate: Only block if remoteConfig explicitly forces it AND we aren't skipping for this session
   // Also block if local isUpToDate is false, but allow v2.8.5 to bypass registry noise
@@ -315,8 +411,60 @@ const AppNavigator = () => {
     }
   }, [session?.user?.id]);
 
+  useEffect(() => {
+    const checkMaintenance = async () => {
+      try {
+        const { data } = await supabase.from('system_config').select('maintenance_mode, global_vibe').single();
+        if (data) {
+          setMaintenanceMode(data.maintenance_mode);
+          if (data.global_vibe) {
+            useThemeStore.setState({ vibeColor: data.global_vibe });
+          }
+        }
+      } catch (e) {
+        console.log('[Maintenance Check Failed]:', e);
+      }
+    };
+    
+    checkMaintenance();
+
+    const channel = supabase
+      .channel('system_config_changes')
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'system_config' }, payload => {
+        if (payload.new) {
+          if (payload.new.maintenance_mode !== undefined) {
+            setMaintenanceMode(payload.new.maintenance_mode);
+          }
+          if (payload.new.global_vibe) {
+            useThemeStore.setState({ vibeColor: payload.new.global_vibe });
+          }
+        }
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
   if (loading) {
     return <StartupLoadingScreen />;
+  }
+
+  if (maintenanceMode && !isOwner) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#050816', justifyContent: 'center', alignItems: 'center', padding: 30 }}>
+        <LinearGradient colors={['#FF3399', '#7B2FFF']} style={StyleSheet.absoluteFillObject} start={{x:0,y:0}} end={{x:1,y:1}} />
+        <NeuralBlur intensity={60} tint="dark" style={StyleSheet.absoluteFillObject} />
+        
+        <Ionicons name="pulse" size={80} color="#00FFCC" style={{ marginBottom: 20 }} />
+        <Text style={{ color: '#fff', fontSize: 24, fontWeight: '900', letterSpacing: 4, textAlign: 'center' }}>SYSTEM LOCKDOWN</Text>
+        <Text style={{ color: '#00FFCC', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginTop: 10, textAlign: 'center' }}>NEURAL MATRIX UNDERGOING CALIBRATION</Text>
+        <Text style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: '600', marginTop: 20, textAlign: 'center', lineHeight: 20 }}>
+          The Twin World dimensional portal is currently undergoing scheduled optimization. Standard access is restricted.
+        </Text>
+      </View>
+    );
   }
 
   if (isMandatoryUpdate) {
@@ -342,7 +490,7 @@ const AppNavigator = () => {
     <>
       <MainStack />
       <IncomingCallModal />
-      {__DEV__ && <PerformanceMonitor />}
+      <RadioMiniPlayer />
     </>
   );
 };

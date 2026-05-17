@@ -90,12 +90,10 @@ const MODULES = [
 const CreatorAcademyScreen = ({ navigation }) => {
   const { width } = useWindowDimensions();
   const { colors, isDark } = useTheme();
-  const { user } = useAuthStore();
-  const { 
-    academyProgress, 
-    fetchAcademyProgress,
-    completeModule 
-  } = useCreatorStore();
+  const user = useAuthStore(state => state?.user);
+  const academyProgress = useCreatorStore(state => state?.academyProgress ?? []);
+  const fetchAcademyProgress = useCreatorStore(state => state?.fetchAcademyProgress);
+  const completeModule = useCreatorStore(state => state?.completeModule);
   
   const [activeTab, setActiveTab] = useState('courses');
   const [academyVideos, setAcademyVideos] = useState([]);

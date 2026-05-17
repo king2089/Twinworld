@@ -46,7 +46,8 @@ const ProfileScreen = ({ navigation, route }) => {
     unfollowUser, 
     stories, 
     fetchUserStories,
-    fetchSavedVideos
+    fetchSavedVideos,
+    fetchLikedVideos
   } = useVideoStore();
   
   const [remoteProfile, setRemoteProfile] = useState(null);
@@ -56,6 +57,7 @@ const ProfileScreen = ({ navigation, route }) => {
   const [isFollowing, setIsFollowing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [savedVideos, setSavedVideos] = useState([]);
+  const [likedVideos, setLikedVideos] = useState([]);
   
   const isOwnProfile = !targetUserId || targetUserId === user?.id;
   const effectiveUserId = targetUserId || user?.id;
@@ -77,9 +79,8 @@ const ProfileScreen = ({ navigation, route }) => {
   console.log(`- Resolved Avatar URI: ${avatarUri}`);
 
   // High-Fidelity Animation Refs
-  const tabIndicatorAnim = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+
 
   useFocusEffect(
     useCallback(() => {
@@ -91,6 +92,7 @@ const ProfileScreen = ({ navigation, route }) => {
         fetchUserStories(effectiveUserId, user?.id);
         if (isOwnProfile) {
           fetchSavedVideos(effectiveUserId).then(setSavedVideos);
+          fetchLikedVideos(effectiveUserId).then(setLikedVideos);
         }
         if (!isOwnProfile && user?.id) checkFollowStatus();
       }
@@ -193,26 +195,15 @@ const ProfileScreen = ({ navigation, route }) => {
   const handleTabChange = (tab, index) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setActiveTab(tab);
-    Animated.spring(tabIndicatorAnim, {
-      toValue: index,
-      useNativeDriver: true,
-      friction: 8,
-      tension: 60
-    }).start();
   };
 
-  const tabWidth = width / 5;
-  const indicatorPadding = 8;
-  const translateX_v2 = tabIndicatorAnim.interpolate({
-    inputRange: [0, 1, 2, 3, 4],
-    outputRange: [indicatorPadding, tabWidth + indicatorPadding, tabWidth * 2 + indicatorPadding, tabWidth * 3 + indicatorPadding, tabWidth * 4 + indicatorPadding],
-  });
 
   const headerOpacity = scrollY.interpolate({
     inputRange: [0, 100],
     outputRange: [0, 1],
     extrapolate: 'clamp',
   });
+
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -225,6 +216,7 @@ const ProfileScreen = ({ navigation, route }) => {
     ];
     if (isOwnProfile) {
       promises.push(fetchSavedVideos(effectiveUserId).then(setSavedVideos));
+      promises.push(fetchLikedVideos(effectiveUserId).then(setLikedVideos));
     }
     await Promise.all(promises);
     setRefreshing(false);
@@ -245,7 +237,7 @@ const ProfileScreen = ({ navigation, route }) => {
           paddingTop: insets.top,
           backgroundColor: colors.background,
           opacity: headerOpacity,
-          zIndex: 10,
+          zIndex: 100,
           borderBottomWidth: 0.5,
           borderBottomColor: colors.border,
         }
@@ -266,48 +258,67 @@ const ProfileScreen = ({ navigation, route }) => {
               <Ionicons name="checkmark" size={8} color={profile?.artist_verified ? '#000' : '#fff'} />
             </View>
           )}
-          {profile?.incognito_mode && (
-            <View style={styles.stealthBadgeMiniProfile}>
-              <Ionicons name="eye-off" size={8} color="#FF3399" />
-              <Text style={styles.stealthBadgeTextProfile}>STEALTH</Text>
-            </View>
-          )}
         </View>
-        {isOwnProfile && !showSettings ? (
+        {isOwnProfile && (
           <TouchableOpacity onPress={() => setShowSettings(true)} style={styles.headerIconButton}>
-            <BlurView intensity={20} tint="dark" style={styles.headerIconBlur}>
-              <NeuralMenuIcon size={24} color={colors.textPrimary} />
-            </BlurView>
+            <NeuralMenuIcon size={24} color={colors.textPrimary} />
           </TouchableOpacity>
-        ) : (
-          <View style={styles.headerIconButton} />
         )}
-
-
       </Animated.View>
 
-      {/* Floating Header */}
-      <View style={[styles.floatingHeader, { paddingTop: insets.top }]}>
+      {/* Parallax Background */}
+      <Animated.View style={[
+        styles.parallaxBackgroundContainer,
+        {
+          height: height * 0.45,
+          transform: [{
+            translateY: scrollY.interpolate({
+              inputRange: [-height, 0, height],
+              outputRange: [height / 2, 0, -height / 3],
+            })
+          }, {
+            scale: scrollY.interpolate({
+              inputRange: [-height, 0],
+              outputRange: [2, 1],
+              extrapolate: 'clamp',
+            })
+          }]
+        }
+      ]}>
+        <Image 
+          source={{ uri: profileVideos[0]?.thumbnail_url || avatarUri }} 
+          style={StyleSheet.absoluteFill}
+          blurRadius={20}
+        />
+        <LinearGradient
+          colors={['transparent', 'rgba(0,0,0,0.4)', colors.background]}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+
+      {/* Floating Header Actions (Visible when scrolled down) */}
+      <View style={[styles.floatingHeader, { paddingTop: insets.top, zIndex: 110 }]}>
         {!isOwnProfile ? (
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.floatingIconButton}>
-            <BlurView intensity={20} tint="dark" style={styles.iconBlur}>
-              <Ionicons name="chevron-back" size={28} color="#fff" />
+            <BlurView intensity={30} tint="dark" style={styles.iconBlur}>
+              <Ionicons name="chevron-back" size={24} color="#fff" />
             </BlurView>
           </TouchableOpacity>
         ) : (
-          <View style={styles.floatingIconButton} />
+          <View />
         )}
         
-        {isOwnProfile && !showSettings && (
+        {isOwnProfile && (
           <TouchableOpacity onPress={() => setShowSettings(true)} style={styles.floatingIconButton}>
-            <BlurView intensity={20} tint="dark" style={styles.iconBlur}>
-              <NeuralMenuIcon size={24} color="#fff" />
+            <BlurView intensity={30} tint="dark" style={styles.iconBlur}>
+              <NeuralMenuIcon size={22} color="#fff" />
             </BlurView>
           </TouchableOpacity>
         )}
-
-
       </View>
+
+
+
 
       <Animated.ScrollView 
         showsVerticalScrollIndicator={false}
@@ -325,213 +336,144 @@ const ProfileScreen = ({ navigation, route }) => {
           />
         }
       >
-        {/* Profile Info */}
-        <View style={styles.profileInfoV2}>
-          <View style={[styles.spatialAuraContainer, { width: width }]}>
-            <View style={[styles.auraBlue, { backgroundColor: '#00CCFF' }]} />
-            <View style={[styles.auraPink, { backgroundColor: '#FF3399', opacity: 0.15 }]} />
-            {!!profile?.incognito_mode && (
-              <View style={styles.stealthAuraPulse} />
-            )}
-          </View>
-
-
-
-
-          <TouchableOpacity 
-            style={styles.avatarContainerV2}
-            onPress={() => {
-              if (stories.length > 0) {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                navigation.navigate('StoryViewer', { stories: stories, initialStoryId: stories[0].id });
-              }
-            }}
-          >
-            {stories.length > 0 && (
-              <LinearGradient
-                colors={stories.every(s => s.is_seen) ? ['rgba(255,255,255,0.1)', 'rgba(255,255,255,0.05)'] : [profile?.vibe_color || colors.primary, (profile?.vibe_color || colors.accent) + 'CC']}
-                style={styles.avatarStoryRing}
-              />
-            )}
-            <Image 
-              source={{ uri: avatarUri }} 
-              style={[styles.avatarV2, { zIndex: 10 }]} 
-              onError={(e) => console.error('Avatar Load Error:', e.nativeEvent.error)}
-            />
-            {(profile?.verified || profile?.artist_verified) && (
-              <View style={[styles.verifiedBadgeV2, { backgroundColor: profile?.artist_verified ? '#00FF99' : colors.primary }]}>
-                <Ionicons name="checkmark" size={10} color={profile?.artist_verified ? '#000' : '#fff'} />
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <Text style={[styles.displayName, { color: colors.textPrimary }]}>
-            {profile?.full_name || profile?.username || 'Twin User'}
-          </Text>
-          <View style={styles.usernameRow}>
-
-            <Text style={[styles.username, { color: colors.textSecondary }]}>
-              @{profile?.username || 'user'}
-            </Text>
-            {!!profile?.is_artist && (
-              <View style={styles.artistBadge}>
-                <Ionicons name="musical-notes" size={10} color="#00FF99" />
-                <Text style={styles.artistBadgeText}>{(profile?.artist_account_type || profile?.artist_type || 'ARTIST').toUpperCase()}</Text>
-              </View>
-            )}
-            {!!profile?.is_creator && (
-              <View style={[styles.artistBadge, { backgroundColor: 'rgba(0, 204, 255, 0.1)', borderColor: '#00CCFF' }]}>
-                <Ionicons name="videocam" size={10} color="#00CCFF" />
-                <Text style={[styles.artistBadgeText, { color: '#00CCFF' }]}>{(profile?.creator_account_type || profile?.creator_type || 'CREATOR').toUpperCase()}</Text>
-              </View>
-            )}
-          </View>
-          
-          <BlurView intensity={25} tint="dark" style={[styles.statsGlassCardV2, { width: width - 30 }]}>
-          <View style={styles.statsRowV2}>
-            
-            <TouchableOpacity 
-              style={styles.statItemV2}
-              onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)}
-            >
-              <View style={styles.statIconContainer}>
-                <Ionicons name="person-add-outline" size={14} color="#00FF99" />
-              </View>
-              <View style={styles.statTextContainer}>
-                <Text style={[styles.statNumberV2, { color: colors.textPrimary }]}>{formatNumber(profileStats.following)}</Text>
-                <Text style={[styles.statLabelV2, { color: colors.textSecondary }]}>Following</Text>
-              </View>
-            </TouchableOpacity>
-
-            <View style={styles.statVerticalDivider} />
-
-            <TouchableOpacity 
-              style={styles.statItemV2}
-              onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)}
-            >
-              <View style={styles.statIconContainer}>
-                <Ionicons name="people-outline" size={14} color={colors.primary} />
-              </View>
-              <View style={styles.statTextContainer}>
-                <Text style={[styles.statNumberV2, { color: colors.textPrimary }]}>{formatNumber(profileStats.followers)}</Text>
-                <Text style={[styles.statLabelV2, { color: colors.textSecondary }]}>Followers</Text>
-              </View>
-            </TouchableOpacity>
-
-            <View style={styles.statVerticalDivider} />
-
-            <TouchableOpacity 
-              style={styles.statItemV2}
-              onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)}
-            >
-              <View style={styles.statIconContainer}>
-                <Ionicons name="heart-outline" size={14} color={colors.accent} />
-              </View>
-              <View style={styles.statTextContainer}>
-                <Text style={[styles.statNumberV2, { color: colors.textPrimary }]}>{formatNumber(profileStats.likes)}</Text>
-                <Text style={[styles.statLabelV2, { color: colors.textSecondary }]}>Likes</Text>
-              </View>
-            </TouchableOpacity>
-
-            <View style={styles.statVerticalDivider} />
-
-            <TouchableOpacity 
-              style={styles.statItemV2}
-              onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)}
-            >
-              <View style={styles.statIconContainer}>
-                <Ionicons name="eye-outline" size={14} color="#00CCFF" />
-              </View>
-              <View style={styles.statTextContainer}>
-                <Text style={[styles.statNumberV2, { color: colors.textPrimary }]}>{formatNumber(profileStats.views)}</Text>
-                <Text style={[styles.statLabelV2, { color: colors.textSecondary }]}>Views</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-        </BlurView>
-
-        <View style={[styles.actionButtonsV2, { width: width - 20 }]}>
-          {isOwnProfile ? (
-            <TouchableOpacity 
-              style={styles.editButtonV2}
-              onPress={() => navigation.navigate('EditProfile')}
-            >
-              <LinearGradient 
-                colors={[colors.primary + '33', colors.accent + '33']} 
-                start={{x: 0, y: 0}} 
-                end={{x: 1, y: 1}}
-                style={styles.gradientButton}
+        {/* Redesigned Identity Card */}
+        <View style={[styles.identityCardContainer, { marginTop: height * 0.15 }]}>
+          <BlurView intensity={40} tint={isDark ? "dark" : "light"} style={styles.identityCardBlur}>
+            <View style={styles.identityHeader}>
+              <TouchableOpacity 
+                style={styles.mainAvatarContainer}
+                onPress={() => {
+                  if (stories.length > 0) {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+                    navigation.navigate('StoryViewer', { stories: stories, initialStoryId: stories[0].id });
+                  }
+                }}
               >
-                <Text style={[styles.editButtonText, { color: colors.textPrimary }]}>Edit identity</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity 
-              style={styles.editButtonV2}
-              onPress={handleFollowAction}
-            >
-              <LinearGradient 
-                colors={isFollowing ? (isDark ? ['rgba(255,255,255,0.08)', 'rgba(255,255,255,0.05)'] : ['rgba(0,0,0,0.05)', 'rgba(0,0,0,0.03)']) : [colors.primary, colors.accent]}
-                start={{x: 0, y: 0}} 
-                end={{x: 1, y: 1}}
-                style={styles.gradientButton}
-              >
-                <Text style={[styles.editButtonText, { color: isFollowing ? colors.textPrimary : '#000', fontWeight: '800' }]}>
-                  {isFollowing ? 'Following' : 'Follow'}
+                <View style={[styles.avatarGlow, { backgroundColor: profile?.vibe_color || colors.primary }]} />
+                {stories.length > 0 && (
+                  <LinearGradient
+                    colors={stories.every(s => s.is_seen) ? ['rgba(255,255,255,0.2)', 'rgba(255,255,255,0.1)'] : [profile?.vibe_color || colors.primary, colors.accent]}
+                    style={styles.avatarRingV3}
+                  />
+                )}
+                <Image source={{ uri: avatarUri }} style={styles.avatarV3} />
+                {(profile?.verified || profile?.artist_verified) && (
+                  <View style={[styles.verifiedBadgeV3, { backgroundColor: profile?.artist_verified ? '#00FF99' : colors.primary }]}>
+                    <Ionicons name="checkmark" size={12} color={profile?.artist_verified ? '#000' : '#fff'} />
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              <View style={styles.identityInfo}>
+                <Text style={[styles.displayNameV3, { color: colors.textPrimary }]} numberOfLines={1}>
+                  {profile?.full_name || profile?.username || 'Twin User'}
                 </Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          )}
-          
-          {!isOwnProfile && (
-            <TouchableOpacity 
-              style={styles.shareBtnV2}
-              onPress={handleMessage}
-            >
-              <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.iconBlurV2}>
-                <Ionicons name="chatbubble-ellipses" size={22} color={isFollowing ? colors.primary : colors.textPrimary} />
-              </BlurView>
-            </TouchableOpacity>
-          )}
-        </View>
+                <View style={styles.usernameRowV3}>
+                  <Text style={[styles.usernameV3, { color: colors.textSecondary }]}>@{profile?.username || 'user'}</Text>
+                  {profile?.incognito_mode && (
+                    <View style={styles.stealthBadgeV3}>
+                      <Ionicons name="eye-off" size={10} color="#FF3399" />
+                    </View>
+                  )}
+                </View>
+              </View>
+            </View>
 
-          <Text style={[styles.bio, { color: colors.textPrimary }]}>{profile?.bio || 'Living in the Twin World 🌌'}</Text>
-          {profile?.is_artist && profile?.artist_bio ? (
-            <Text style={[styles.bio, { color: colors.textSecondary, marginTop: 4, fontStyle: 'italic', fontSize: 13 }]}>
-              "{profile.artist_bio}"
-            </Text>
-          ) : null}
+            {/* Premium Stats Row */}
+            <View style={styles.statsRowV3}>
+              <TouchableOpacity style={styles.statBoxV3}>
+                <Text style={[styles.statValueV3, { color: colors.textPrimary }]}>{formatNumber(profileStats.followers)}</Text>
+                <Text style={[styles.statLabelV3, { color: colors.textSecondary }]}>Followers</Text>
+              </TouchableOpacity>
+              <View style={styles.statDividerV3} />
+              <TouchableOpacity style={styles.statBoxV3}>
+                <Text style={[styles.statValueV3, { color: colors.textPrimary }]}>{formatNumber(profileStats.following)}</Text>
+                <Text style={[styles.statLabelV3, { color: colors.textSecondary }]}>Following</Text>
+              </TouchableOpacity>
+              <View style={styles.statDividerV3} />
+              <TouchableOpacity style={styles.statBoxV3}>
+                <Text style={[styles.statValueV3, { color: colors.textPrimary }]}>{formatNumber(profileStats.likes)}</Text>
+                <Text style={[styles.statLabelV3, { color: colors.textSecondary }]}>Likes</Text>
+              </TouchableOpacity>
+            </View>
 
-          {/* Neural Bridge (Social Links) */}
-          {(profile?.website || profile?.spotify_id) && (
-            <View style={styles.neuralBridgeContainer}>
-              {profile?.website && (
-                <TouchableOpacity 
-                  style={styles.bridgeLink}
-                  onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)}
-                >
-                  <BlurView intensity={20} tint="light" style={styles.bridgeBlur}>
-                    <Ionicons name="link-outline" size={14} color={colors.primary} />
-                    <Text style={[styles.bridgeText, { color: colors.textPrimary }]} numberOfLines={1}>
-                      {profile.website.replace(/^https?:\/\//, '')}
-                    </Text>
-                  </BlurView>
-                </TouchableOpacity>
-              )}
-              {profile?.spotify_id && (
-                <TouchableOpacity 
-                  style={styles.bridgeLink}
-                  onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)}
-                >
-                  <BlurView intensity={20} tint="light" style={[styles.bridgeBlur, { borderColor: 'rgba(29, 185, 84, 0.3)' }]}>
-                    <Ionicons name="musical-notes-outline" size={14} color="#1DB954" />
-                    <Text style={[styles.bridgeText, { color: colors.textPrimary }]}>SPOTIFY SYNCED</Text>
-                  </BlurView>
-                </TouchableOpacity>
+            {/* Bio Section */}
+            <View style={styles.bioContainerV3}>
+              <Text style={[styles.bioV3, { color: colors.textPrimary }]} numberOfLines={3}>
+                {profile?.bio || 'Syncing with the Twin World frequency... 🌌'}
+              </Text>
+              
+              {(profile?.website || profile?.spotify_id) && (
+                <View style={styles.linksRowV3}>
+                  {profile?.website && (
+                    <TouchableOpacity style={styles.linkPillV3}>
+                      <Ionicons name="link" size={12} color={colors.primary} />
+                      <Text style={[styles.linkTextV3, { color: colors.textPrimary }]} numberOfLines={1}>
+                        {profile.website.replace(/^https?:\/\//, '')}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {profile?.spotify_id && (
+                    <TouchableOpacity style={[styles.linkPillV3, { borderColor: '#1DB95433' }]}>
+                      <Ionicons name="logo-spotify" size={12} color="#1DB954" />
+                      <Text style={[styles.linkTextV3, { color: colors.textPrimary }]}>Verified Artist</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               )}
             </View>
-          )}
+
+            {/* Primary Actions */}
+            <View style={styles.actionsRowV3}>
+              {isOwnProfile ? (
+                <TouchableOpacity 
+                  style={styles.primaryActionV3}
+                  onPress={() => navigation.navigate('EditProfile')}
+                >
+                  <LinearGradient
+                    colors={[colors.primary, colors.accent]}
+                    start={{x: 0, y: 0}}
+                    end={{x: 1, y: 1}}
+                    style={styles.actionGradientV3}
+                  >
+                    <Text style={styles.actionTextV3}>Edit Identity</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity 
+                  style={styles.primaryActionV3}
+                  onPress={handleFollowAction}
+                >
+                  <LinearGradient
+                    colors={isFollowing ? ['rgba(255,255,255,0.1)', 'rgba(255,255,255,0.05)'] : [colors.primary, colors.accent]}
+                    start={{x: 0, y: 0}}
+                    end={{x: 1, y: 1}}
+                    style={styles.actionGradientV3}
+                  >
+                    <Text style={[styles.actionTextV3, { color: isFollowing ? colors.textPrimary : '#000' }]}>
+                      {isFollowing ? 'Following' : 'Follow'}
+                    </Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              )}
+              
+              {!isOwnProfile && (
+                <TouchableOpacity style={styles.secondaryActionV3} onPress={handleMessage}>
+                  <BlurView intensity={20} tint="light" style={styles.actionBlurV3}>
+                    <Ionicons name="chatbubble-ellipses" size={20} color={colors.textPrimary} />
+                  </BlurView>
+                </TouchableOpacity>
+              )}
+              
+              <TouchableOpacity style={styles.secondaryActionV3}>
+                <BlurView intensity={20} tint="light" style={styles.actionBlurV3}>
+                  <Ionicons name="share-outline" size={20} color={colors.textPrimary} />
+                </BlurView>
+              </TouchableOpacity>
+            </View>
+          </BlurView>
         </View>
+
 
 
         {/* Tabs V3: Glassmorphic Pills */}
@@ -752,9 +694,9 @@ const ProfileScreen = ({ navigation, route }) => {
             </View>
           )}
 
-          {activeTab === 'bookmark' && isOwnProfile && savedVideos.map((video) => (
+          {activeTab === 'bookmark' && isOwnProfile && savedVideos.length > 0 && savedVideos.map((video) => (
             <TouchableOpacity 
-              key={video.id} 
+              key={`save-${video.id}`} 
               style={[styles.gridItem, { width: RESPONSIVE_GRID_SIZE, height: RESPONSIVE_GRID_SIZE * 1.3 }]}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -769,19 +711,59 @@ const ProfileScreen = ({ navigation, route }) => {
               <LinearGradient colors={['transparent', 'rgba(0,0,0,0.5)', 'rgba(0,0,0,0.8)']} style={styles.gridGradient} />
               <View style={styles.gridEngagement}>
                 <View style={styles.playCountV3}>
-                  <Ionicons name="bookmark" size={10} color={colors.primary} />
+                  <Ionicons name="bookmark" size={10} color="#00CCFF" />
                   <Text style={styles.playCountTextV3}>SAVED</Text>
                 </View>
               </View>
             </TouchableOpacity>
           ))}
 
-          {['private', 'liked'].includes(activeTab) && (
+          {activeTab === 'bookmark' && isOwnProfile && savedVideos.length === 0 && (
+            <View style={[styles.emptyContainer, { width: width, paddingVertical: 60 }]}>
+              <Ionicons name="bookmark-outline" size={48} color={colors.textMuted} />
+              <Text style={[styles.emptyTitle, { color: colors.textPrimary, marginTop: 10 }]}>No saved vibes</Text>
+              <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>Nodes you vault will manifest here.</Text>
+            </View>
+          )}
+
+          {activeTab === 'liked' && isOwnProfile && likedVideos.length > 0 && likedVideos.map((video) => (
+            <TouchableOpacity 
+              key={`like-${video.id}`} 
+              style={[styles.gridItem, { width: RESPONSIVE_GRID_SIZE, height: RESPONSIVE_GRID_SIZE * 1.3 }]}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                navigation.navigate('MainTabs', { screen: 'Home', params: { initialVideoId: video.id } });
+              }}
+            >
+              <ProfileVideoPreview 
+                videoUrl={video.video_url}
+                thumbnailUrl={video.thumbnail_url || video.video_url}
+                style={styles.gridImage} 
+              />
+              <LinearGradient colors={['transparent', 'rgba(0,0,0,0.5)', 'rgba(0,0,0,0.8)']} style={styles.gridGradient} />
+              <View style={styles.gridEngagement}>
+                <View style={styles.playCountV3}>
+                  <Ionicons name="heart" size={10} color="#FF3399" />
+                  <Text style={styles.playCountTextV3}>LIKED</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          ))}
+
+          {activeTab === 'liked' && isOwnProfile && likedVideos.length === 0 && (
+            <View style={[styles.emptyContainer, { width: width, paddingVertical: 60 }]}>
+              <Ionicons name="heart-outline" size={48} color={colors.textMuted} />
+              <Text style={[styles.emptyTitle, { color: colors.textPrimary, marginTop: 10 }]}>No liked vibes</Text>
+              <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>Vibrations you resonate with will appear here.</Text>
+            </View>
+          )}
+
+          {activeTab === 'private' && (
             <View style={styles.lockedContainer}>
               <BlurView intensity={10} tint="light" style={styles.lockedBlur}>
                 <Ionicons name="lock-closed" size={32} color={colors.textMuted} />
                 <Text style={[styles.lockedText, { color: colors.textSecondary }]}>
-                  {activeTab === 'private' ? 'This archive is private' : 'Vaulted nodes are hidden'}
+                  This archive is private
                 </Text>
               </BlurView>
             </View>
@@ -906,71 +888,44 @@ const ProfileScreen = ({ navigation, route }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.background,
+  },
+  scrollContent: {
+    paddingBottom: 100,
+  },
+  parallaxBackgroundContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    overflow: 'hidden',
+    zIndex: 0,
   },
   header: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
+    height: 100,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    height: 100, // Approximate height including safe area
-  },
-  floatingHeader: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    zIndex: 5,
+    paddingHorizontal: 20,
   },
   headerIconButton: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerIconBlur: {
     width: 40,
     height: 40,
-    borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-  },
-  floatingIconButton: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  iconBlur: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
-    backgroundColor: 'rgba(0,0,0,0.3)',
-  },
-  headerUsername: {
-    color: Colors.textPrimary,
-    fontSize: Typography.lg,
-    fontWeight: 'bold',
   },
   headerUsernameContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  headerUsername: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
   verifiedBadgeMini: {
     width: 14,
@@ -979,102 +934,76 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  scrollContent: {
-    flexGrow: 1,
-    paddingBottom: 120,
-  },
-  profileInfoV2: {
-    alignItems: 'center',
-    paddingTop: 80,
-    paddingBottom: Spacing.xl,
-  },
-  spatialAuraContainer: {
+  floatingHeader: {
     position: 'absolute',
     top: 0,
-    height: 300,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    zIndex: 10,
+  },
+  floatingIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     overflow: 'hidden',
-    zIndex: -1,
   },
-  storiesSection: {
-    paddingVertical: 10,
-    marginBottom: 10,
+  iconBlur: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  storiesScroll: {
+  identityCardContainer: {
     paddingHorizontal: 15,
-    gap: 12,
+    marginBottom: 20,
   },
-  storyCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  storyAura: {
-    position: 'absolute',
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    opacity: 0.8,
-  },
-  storyImageContainer: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    backgroundColor: '#000',
-    borderWidth: 2,
-    borderColor: '#000',
+  identityCardBlur: {
+    borderRadius: 32,
+    padding: 20,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
   },
-  storyThumb: {
-    width: '100%',
-    height: '100%',
-    resizeMode: 'cover',
+  identityHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 20,
   },
-  auraBlue: {
-    position: 'absolute',
-    top: -50,
-    left: -100,
-    width: 300,
-    height: 300,
-    borderRadius: 150,
-    opacity: 0.15,
-    filter: 'blur(80px)', // Note: standard RN doesn't support filter, but we use shadows/opacity
-  },
-  auraPink: {
-    position: 'absolute',
-    top: 50,
-    right: -100,
-    width: 300,
-    height: 300,
-    borderRadius: 150,
-    opacity: 0.15,
-  },
-  avatarContainerV2: {
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    marginBottom: Spacing.md,
+  mainAvatarContainer: {
+    position: 'relative',
+    width: 90,
+    height: 90,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  avatarStoryRing: {
+  avatarGlow: {
     position: 'absolute',
-    width: 114,
-    height: 114,
-    borderRadius: 57,
-    opacity: 1,
-    zIndex: 0,
-  },
-  avatarV2: {
     width: 100,
     height: 100,
     borderRadius: 50,
+    opacity: 0.15,
+    transform: [{ scale: 1.2 }],
   },
-  verifiedBadgeV2: {
+  avatarRingV3: {
     position: 'absolute',
-    bottom: 5,
-    right: 5,
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    padding: 3,
+  },
+  avatarV3: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 3,
+    borderColor: '#000',
+  },
+  verifiedBadgeV3: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
     width: 24,
     height: 24,
     borderRadius: 12,
@@ -1082,176 +1011,212 @@ const styles = StyleSheet.create({
     borderColor: '#000',
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 5,
+    zIndex: 10,
   },
-  neuralBridgeContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 15,
-    paddingHorizontal: 20,
-  },
-  bridgeLink: {
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  bridgeBlur: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  bridgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    marginLeft: 6,
-    letterSpacing: 0.5,
-  },
-  displayName: {
-    fontSize: 24,
-    fontWeight: '900',
-    letterSpacing: -0.5,
-  },
-  username: {
-    fontSize: 14,
-    fontWeight: '600',
-    opacity: 0.6,
-  },
-  bio: {
-    fontSize: 14,
-    lineHeight: 20,
-    textAlign: 'center',
-    paddingHorizontal: 40,
-    marginTop: 15,
-  },
-  statsGlassCardV2: {
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    borderRadius: 22,
-    marginTop: Spacing.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    backgroundColor: 'rgba(255,255,255,0.03)',
-  },
-  statsRowV2: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-  },
-  statItemV2: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 0,
+  identityInfo: {
+    marginLeft: 20,
     flex: 1,
-    justifyContent: 'center',
   },
-  statIconContainer: {
-    width: 24,
-    height: 24,
-    borderRadius: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 4,
+  displayNameV3: {
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: -1,
   },
-  statTextContainer: {
-    justifyContent: 'center',
-  },
-  statNumberV2: {
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-  },
-  statLabelV2: {
-    fontSize: 9,
-    fontWeight: '600',
-    opacity: 0.6,
-    textTransform: 'uppercase',
-    marginTop: -2,
-  },
-  statVerticalDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  actionButtonsV2: {
-    flexDirection: 'row',
-    marginTop: Spacing.lg,
-    paddingHorizontal: Spacing.md,
-    justifyContent: 'center',
-    gap: 12,
-  },
-  usernameRow: {
+  usernameRowV3: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 4,
+    marginTop: 2,
   },
-  artistBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 255, 153, 0.1)',
-    paddingHorizontal: 8,
+  usernameV3: {
+    fontSize: 14,
+    fontWeight: '600',
+    opacity: 0.6,
+  },
+  stealthBadgeV3: {
+    paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-    borderWidth: 0.5,
-    borderColor: 'rgba(0, 255, 153, 0.3)',
-  },
-  artistBadgeText: {
-    color: '#00FF99',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-    marginLeft: 4,
-  },
-  tabIconStack: {
-    width: 24,
-    height: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  tabLockBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: '#FF3399',
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#000',
-  },
-  radioContainer: {
-    padding: 20,
-    alignItems: 'center',
-  },
-  lockedRadioCard: {
-    width: '100%',
-    padding: 30,
-    borderRadius: 32,
+    backgroundColor: 'rgba(255, 51, 153, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(0, 255, 153, 0.2)',
-    alignItems: 'center',
-    overflow: 'hidden',
+    borderColor: 'rgba(255, 51, 153, 0.2)',
   },
-  lockIconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: 'rgba(0, 255, 153, 0.1)',
-    justifyContent: 'center',
+  statsRowV3: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderRadius: 20,
+    paddingVertical: 15,
+    paddingHorizontal: 10,
     marginBottom: 20,
   },
-  emptyContainer: {
-    paddingVertical: 80,
+  statBoxV3: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  statValueV3: {
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  statLabelV3: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    opacity: 0.5,
+    marginTop: 2,
+  },
+  statDividerV3: {
+    width: 1,
+    height: 20,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  bioContainerV3: {
+    marginBottom: 20,
+  },
+  bioV3: {
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: '500',
+    opacity: 0.9,
+  },
+  linksRowV3: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  linkPillV3: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    gap: 6,
+  },
+  linkTextV3: {
+    fontSize: 11,
+    fontWeight: '800',
+    maxWidth: 150,
+  },
+  actionsRowV3: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  primaryActionV3: {
+    flex: 1,
+    height: 50,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  actionGradientV3: {
+    flex: 1,
     justifyContent: 'center',
+    alignItems: 'center',
+  },
+  actionTextV3: {
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 0.3,
+  },
+  secondaryActionV3: {
+    width: 50,
+    height: 50,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  actionBlurV3: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tabContainerV3: {
+    marginBottom: 15,
+  },
+  tabScrollContentV3: {
+    paddingHorizontal: 15,
+    gap: 10,
+  },
+  tabPillV3: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    gap: 8,
+  },
+  tabTextV3: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 1,
+  },
+  gridItem: {
+    padding: 1,
+  },
+  gridImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 12,
+    backgroundColor: '#111',
+  },
+  gridGradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '40%',
+    borderRadius: 12,
+  },
+  gridEngagement: {
+    position: 'absolute',
+    bottom: 10,
+    left: 10,
+    right: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  playCountV3: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 8,
+    gap: 4,
+  },
+  playCountTextV3: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  vibeIndicator: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.5,
+    shadowRadius: 4,
+  },
+  emptyContainer: {
+    paddingVertical: 60,
     alignItems: 'center',
     paddingHorizontal: 40,
   },
@@ -1262,17 +1227,55 @@ const styles = StyleSheet.create({
   },
   emptyGlow: {
     position: 'absolute',
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    zIndex: -1,
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    opacity: 0.2,
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    marginBottom: 10,
+  },
+  emptySubtitle: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 22,
+    opacity: 0.6,
+  },
+  createFirstButton: {
+    marginTop: 25,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  radioContainer: {
+    padding: 20,
+  },
+  lockedRadioCard: {
+    padding: 30,
+    borderRadius: 30,
+    alignItems: 'center',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 255, 153, 0.1)',
+  },
+  lockIconCircle: {
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    backgroundColor: 'rgba(0, 255, 153, 0.05)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
   },
   lockedRadioTitle: {
     color: '#fff',
     fontSize: 20,
     fontWeight: '900',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   lockedRadioSubtitle: {
     color: 'rgba(255,255,255,0.5)',
@@ -1283,7 +1286,6 @@ const styles = StyleSheet.create({
   },
   progressContainer: {
     width: '100%',
-    alignItems: 'center',
   },
   progressBarBg: {
     width: '100%',
@@ -1291,211 +1293,34 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.05)',
     borderRadius: 3,
     overflow: 'hidden',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   progressBarFill: {
     height: '100%',
     backgroundColor: '#00FF99',
-    borderRadius: 3,
   },
   progressText: {
     color: 'rgba(255,255,255,0.4)',
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 1,
+    textAlign: 'center',
   },
-  unlockedRadio: {
-    width: '100%',
+  lockedContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: 40,
+  },
+  lockedBlur: {
+    padding: 30,
+    borderRadius: 20,
     alignItems: 'center',
-    borderRadius: 32,
-    backgroundColor: 'rgba(0, 255, 153, 0.05)',
+    gap: 15,
   },
-  radioWaveform: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    marginBottom: 20,
-    opacity: 0.8,
-  },
-  unlockedRadioText: {
-    color: '#00FF99',
-    fontSize: 18,
-    fontWeight: '900',
-    marginBottom: 8,
-  },
-  unlockedRadioSub: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: 12,
+  lockedText: {
+    fontSize: 14,
     fontWeight: '600',
-  },
-  editButtonV2: {
-    flex: 1,
-    height: 48,
-    borderRadius: 14,
-    marginRight: Spacing.sm,
-    overflow: 'hidden',
-    borderWidth: 1,
-  },
-  gradientButton: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  shareBtnV2: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    overflow: 'hidden',
-    borderWidth: 1,
-  },
-  iconBlurV2: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  analyticsToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: BorderRadius?.md || 12,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  analyticsText: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1,
-    marginLeft: 6,
-  },
-  analyticsOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 10,
-  },
-  analyticsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-    backgroundColor: 'rgba(0,0,0,0.3)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: BorderRadius?.lg ?? 16,
-    width: '90%',
-  },
-  analyticsData: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: 'bold',
-    marginLeft: 6,
-  },
-  tabSeparator: {
-    width: 1,
-    height: 20,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    marginHorizontal: 10,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  gridItem: {
-    padding: 0.5,
-    position: 'relative',
-  },
-  gridImage: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: Colors.surface,
-  },
-  gridGradient: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: '40%',
-  },
-  gridEngagement: {
-    position: 'absolute',
-    bottom: 8,
-    left: 8,
-    right: 8,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  playCountV3: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  playCountTextV3: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: '700',
-    marginLeft: 3,
-  },
-  vibeIndicator: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.3,
-    shadowRadius: 2,
-  },
-  tabContainerV3: {
-    marginVertical: Spacing.md,
-    height: 44,
-  },
-  tabScrollContentV3: {
-    paddingHorizontal: Spacing.md,
-    gap: 10,
-    alignItems: 'center',
-  },
-  tabPillV3: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  tabTextV3: {
-    fontSize: 13,
-    fontWeight: '800',
-    marginLeft: 6,
-    letterSpacing: 0.5,
-  },
-  stealthBadgeMiniProfile: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: 'rgba(255, 51, 153, 0.15)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 51, 153, 0.3)',
-  },
-  stealthBadgeTextProfile: {
-    color: '#FF3399',
-    fontSize: 7,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  stealthAuraPulse: {
-    position: 'absolute',
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: 'rgba(255, 51, 153, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 51, 153, 0.1)',
+    textAlign: 'center',
   },
 });
 

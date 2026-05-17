@@ -62,15 +62,7 @@ const GiftingSheet = ({ targetUserId, targetUsername, onGiftSent, onClose }) => 
 
       if (error) throw error;
 
-      // Feature: Off-Screen Notification Signaling
-      const { user } = useAuthStore.getState();
-      notificationService.sendPushNotification(
-        targetUserId,
-        'Neural Value Received! 💎',
-        `${user?.username || 'A node'} transmitted a ${selectedGift.name} to you.`,
-        { type: 'gift_received', gift_id: selectedGift.id, amount: selectedGift.amount }
-      );
-
+      // Push notification handled by send_vibe_gift RPC
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       
       // Refresh local balance before closing/callback

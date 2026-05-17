@@ -1,11 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import { DEFAULT_AVATAR } from '../constants/media';
 import { 
   View, 
   StyleSheet, 
   Text, 
   TouchableOpacity, 
-  Animated, 
   TouchableWithoutFeedback,
   ScrollView,
   TextInput,
@@ -18,6 +17,12 @@ import {
   useWindowDimensions,
   Share
 } from 'react-native';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withSpring, 
+  withTiming 
+} from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -41,12 +46,12 @@ const GIFTS = [
   { id: 'rocket', name: 'Neural Rocket', price: 100, icon: 'rocket-launch-outline', color: '#7B2FFF' },
 ];
 
-const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId }) => {
+const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId, onCommentAdded }) => {
   const { width, height } = useWindowDimensions();
   const { colors, isDark } = useTheme();
-  const { user } = useAuthStore();
+  const { user, profile } = useAuthStore();
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
-  const { fetchComments, addComment, deleteComment, updateComment, likeComment, unlikeComment, addReply } = useVideoStore();
+  const { fetchComments, addComment, deleteComment, updateComment, likeComment, unlikeComment, addReply, deleteVideo } = useVideoStore();
   
   const [comments, setComments] = React.useState([]);
   const [loading, setLoading] = React.useState(false);
@@ -59,12 +64,37 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId 
   const [walletBalance, setWalletBalance] = React.useState(0);
   const [giftingLoading, setGiftingLoading] = React.useState(false);
 
-  const slideAnim = useRef(new Animated.Value(height)).current;
-  const opacityAnim = useRef(new Animated.Value(0)).current;
+  const slideY = useSharedValue(height);
+  const backdropOpacity = useSharedValue(0);
 
   useEffect(() => {
     if (visible && type === 'comments' && videoId) {
       loadComments();
+      
+      // 🚀 Neural Realtime Handshake: Subscribing to the collective vibration
+      const channel = supabase
+        .channel(`video-comments-${videoId}`)
+        .on('postgres_changes', { 
+          event: '*', 
+          schema: 'public', 
+          table: 'comments',
+          filter: `video_id=eq.${videoId}`
+        }, (payload) => {
+          if (payload.eventType === 'INSERT') {
+            // Neural Pulse: New vibration detected
+            loadComments(); // Reload to get profile data
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          } else if (payload.eventType === 'DELETE') {
+            setComments(prev => prev.filter(c => c.id !== payload.old.id));
+          } else if (payload.eventType === 'UPDATE') {
+            setComments(prev => prev.map(c => c.id === payload.new.id ? { ...c, ...payload.new } : c));
+          }
+        })
+        .subscribe();
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
     }
     
     if (visible && type === 'gifts') {
@@ -123,15 +153,7 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId 
       
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       
-      // Feature: Off-Screen Notification Signaling
-      if (videoOwnerId && videoOwnerId !== user.id) {
-        notificationService.sendPushNotification(
-          videoOwnerId,
-          'Neural Gift Manifested! 💎',
-          `${user.user_metadata?.username || 'A node'} sent you a ${gift.name} ($${gift.price}).`,
-          { type: 'gift_received', video_id: videoId, gift_id: gift.id }
-        );
-      }
+      // Push notification handled by database trigger: trg_on_gift_notify
 
       Alert.alert('Gift Transmitted!', `${gift.name} has been synchronized with the creator's frequency.`);
       onClose();
@@ -153,6 +175,37 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId 
       : `https://twinmobile.tech/@${user?.user_metadata?.username || 'user'}${refParam}`;
     
     try {
+      if (item.label === 'Delete Vibe') {
+        Alert.alert(
+          "Purge Vibe?",
+          "This vibration will be permanently removed from the collective manifest. This action cannot be undone.",
+          [
+            { text: "Cancel", style: "cancel" },
+            { 
+              text: "Delete", 
+              style: "destructive",
+              onPress: async () => {
+                const success = await deleteVideo(videoId, user.id);
+                if (success) {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  onClose();
+                } else {
+                  Alert.alert("Neural Drift", "Failed to purge the vibration. Please try again.");
+                }
+              }
+            }
+          ]
+        );
+        return;
+      }
+
+      if (item.label === 'Save') {
+        const { saveVideo } = useVideoStore.getState();
+        await saveVideo(videoId, user.id);
+        onClose();
+        return;
+      }
+
       if (item.label === 'Copy Link') {
         // Handle Copy Link specifically if needed, but Share.share is fine too
       }
@@ -207,16 +260,9 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId 
 
       if (savedComment) {
         setComments(prev => prev.map(c => c.id === optimisticComment.id ? savedComment : c));
+        if (onCommentAdded) onCommentAdded();
         
-        // Feature: Off-Screen Notification Signaling
-        if (videoOwnerId && videoOwnerId !== user.id) {
-          notificationService.sendPushNotification(
-            videoOwnerId,
-            'New Vibration Added 💬',
-            `${user.user_metadata?.username || 'A node'} commented on your vibe.`,
-            { type: 'comment', video_id: videoId, comment_id: savedComment.id }
-          );
-        }
+        // Push notification handled by database trigger: trg_on_video_comment_notify
       } else {
         setComments(prev => prev.filter(c => c.id !== optimisticComment.id));
         Alert.alert('Error', 'Failed to synchronize vibration.');
@@ -231,17 +277,21 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId 
 
   useEffect(() => {
     if (visible) {
-      Animated.parallel([
-        Animated.spring(slideAnim, { toValue: 0, useNativeDriver: true, friction: 9, tension: 40 }),
-        Animated.timing(opacityAnim, { toValue: 1, duration: 300, useNativeDriver: true })
-      ]).start();
+      slideY.value = withSpring(0, { damping: 18, stiffness: 120 });
+      backdropOpacity.value = withTiming(1, { duration: 300 });
     } else {
-      Animated.parallel([
-        Animated.timing(slideAnim, { toValue: height, duration: 300, useNativeDriver: true }),
-        Animated.timing(opacityAnim, { toValue: 0, duration: 250, useNativeDriver: true })
-      ]).start();
+      slideY.value = withTiming(height, { duration: 300 });
+      backdropOpacity.value = withTiming(0, { duration: 250 });
     }
   }, [visible, height]);
+
+  const animatedBackdropStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.value
+  }));
+
+  const animatedSheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: slideY.value }]
+  }));
 
   const isWide = width > 600;
 
@@ -249,14 +299,14 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId 
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <View style={StyleSheet.absoluteFill}>
         <TouchableWithoutFeedback onPress={onClose}>
-          <Animated.View style={[styles.backdrop, { opacity: opacityAnim }]} />
+          <Animated.View style={[styles.backdrop, animatedBackdropStyle]} />
         </TouchableWithoutFeedback>
         
         <Animated.View 
           style={[
             styles.sheetContainer, 
+            animatedSheetStyle,
             { 
-              transform: [{ translateY: slideAnim }],
               width: isWide ? 500 : '100%',
               alignSelf: 'center',
               bottom: isWide ? 40 : 0,
@@ -344,6 +394,7 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId 
                       { name: 'instagram', label: 'Story', color: '#E1306C' },
                       { name: 'send-circle-outline', label: 'Message', color: colors.primary },
                       { name: 'link-variant', label: 'Copy Link', color: colors.textPrimary },
+                      ...(user?.id === videoOwnerId ? [{ name: 'trash-can-outline', label: 'Delete Vibe', color: '#FF3B30' }] : []),
                       { name: 'shield-star-outline', label: 'Save', color: '#34C759' },
                       { name: 'dots-horizontal-circle-outline', label: 'More', color: colors.textMuted },
                     ].map((item, index) => (

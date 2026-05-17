@@ -3,7 +3,7 @@ import { View, StyleSheet, Animated, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 const ProfileSkeleton = () => {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const shimmerAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -36,21 +36,42 @@ const ProfileSkeleton = () => {
 
   return (
     <View style={[styles.container, { backgroundColor: '#000' }]}>
-      {/* Header Skeleton */}
-      <View style={styles.header}>
-        <ShimmerBlock style={styles.avatar} />
-        <ShimmerBlock style={styles.name} />
-        <ShimmerBlock style={styles.username} />
+      {/* Parallax Background Skeleton */}
+      <View style={{ height: height * 0.3, width: '100%', backgroundColor: 'rgba(255,255,255,0.02)' }} />
+
+      {/* Identity Card Skeleton */}
+      <View style={styles.cardContainer}>
+        <View style={styles.card}>
+          <View style={styles.identityRow}>
+            <ShimmerBlock style={styles.avatar} />
+            <View style={styles.nameBlock}>
+              <ShimmerBlock style={styles.name} />
+              <ShimmerBlock style={styles.username} />
+            </View>
+          </View>
+          
+          <ShimmerBlock style={styles.statsRow} />
+          <ShimmerBlock style={styles.bio} />
+          <ShimmerBlock style={styles.bioSmall} />
+          
+          <View style={styles.actionsRow}>
+            <ShimmerBlock style={styles.primaryAction} />
+            <ShimmerBlock style={styles.secondaryAction} />
+            <ShimmerBlock style={styles.secondaryAction} />
+          </View>
+        </View>
       </View>
 
-      {/* Stats Skeleton */}
-      <View style={styles.statsContainer}>
-        <ShimmerBlock style={styles.statsCard} />
+      {/* Tabs Skeleton */}
+      <View style={styles.tabsRow}>
+        {[1, 2, 3, 4].map(i => (
+          <ShimmerBlock key={i} style={styles.tabPill} />
+        ))}
       </View>
 
       {/* Grid Skeleton */}
       <View style={styles.grid}>
-        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
+        {[1, 2, 3, 4, 5, 6].map((i) => (
           <ShimmerBlock key={i} style={[styles.gridItem, { width: width / 3, height: (width / 3) * 1.3 }]} />
         ))}
       </View>
@@ -61,48 +82,97 @@ const ProfileSkeleton = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    paddingTop: 80,
   },
-  header: {
+  cardContainer: {
+    marginTop: -60,
+    paddingHorizontal: 15,
+  },
+  card: {
+    padding: 20,
+    borderRadius: 32,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  identityRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 30,
+    marginBottom: 20,
   },
   avatar: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    marginBottom: 15,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+  },
+  nameBlock: {
+    marginLeft: 20,
+    flex: 1,
   },
   name: {
-    width: 150,
-    height: 20,
-    borderRadius: 10,
+    width: '70%',
+    height: 24,
+    borderRadius: 12,
     marginBottom: 8,
   },
   username: {
-    width: 100,
+    width: '40%',
     height: 14,
     borderRadius: 7,
   },
-  statsContainer: {
-    paddingHorizontal: 15,
-    marginBottom: 30,
-  },
-  statsCard: {
+  statsRow: {
     width: '100%',
     height: 60,
-    borderRadius: 22,
+    borderRadius: 20,
+    marginBottom: 20,
+  },
+  bio: {
+    width: '100%',
+    height: 14,
+    borderRadius: 7,
+    marginBottom: 8,
+  },
+  bioSmall: {
+    width: '60%',
+    height: 14,
+    borderRadius: 7,
+    marginBottom: 20,
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  primaryAction: {
+    flex: 1,
+    height: 50,
+    borderRadius: 16,
+  },
+  secondaryAction: {
+    width: 50,
+    height: 50,
+    borderRadius: 16,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 15,
+    marginVertical: 20,
+    gap: 10,
+  },
+  tabPill: {
+    width: 80,
+    height: 36,
+    borderRadius: 18,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    paddingHorizontal: 1,
   },
   gridItem: {
     borderWidth: 0.5,
     borderColor: '#000',
   },
   skeletonBase: {
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
     overflow: 'hidden',
   },
 });

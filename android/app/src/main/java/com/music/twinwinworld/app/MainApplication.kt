@@ -2,7 +2,6 @@ package com.music.twinwinworld.app
 
 import android.app.Application
 import android.content.res.Configuration
-import com.google.firebase.FirebaseApp
 
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
@@ -41,14 +40,13 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
-    FirebaseApp.initializeApp(this)
     DefaultNewArchitectureEntryPoint.releaseLevel = try {
       ReleaseLevel.valueOf(BuildConfig.REACT_NATIVE_RELEASE_LEVEL.uppercase())
     } catch (e: IllegalArgumentException) {
       ReleaseLevel.STABLE
     }
-    ApplicationLifecycleDispatcher.onApplicationCreate(this)
     loadReactNative(this)
+    ApplicationLifecycleDispatcher.onApplicationCreate(this)
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {

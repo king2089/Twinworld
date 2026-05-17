@@ -9,23 +9,85 @@ import {
   Dimensions, 
   Animated, 
   ActivityIndicator,
-  StatusBar
+  StatusBar,
+  Easing
 } from 'react-native';
+import { useAudioPlayer } from 'expo-audio';
 import { BlurView } from 'expo-blur';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { appleMusicService } from '../services/appleMusicService';
 import { useTheme } from '../hooks/useTheme';
+import { useHapticStore } from '../services/hapticService';
+import { NeuralBlur } from '../components/NeuralBlur';
 import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 
 const { width, height } = Dimensions.get('window');
 
+const KineticTrackItem = ({ track, index, activeTrack, handleTrackPress, triggerHaptic, vibe, colors }) => {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const onPressIn = () => {
+    Animated.spring(scale, {
+      toValue: 0.95,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const onPressOut = () => {
+    Animated.spring(scale, {
+      toValue: 1,
+      friction: 4,
+      tension: 40,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  return (
+    <Animated.View style={{ transform: [{ scale }] }}>
+      <TouchableOpacity 
+        activeOpacity={1}
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
+        style={[styles.trackItem, activeTrack === track.id && { backgroundColor: colors.surfaceElevated }]}
+        onPress={() => handleTrackPress(track)}
+      >
+        <Text style={[styles.trackIndex, { color: colors.textMuted }]}>{index + 1}</Text>
+        <Image source={{ uri: track.cover }} style={styles.trackCover} />
+        <View style={styles.trackInfo}>
+          <Text style={[styles.trackTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+            {track.title}
+          </Text>
+          <Text style={[styles.trackArtist, { color: colors.textSecondary }]}>
+            {track.album}
+          </Text>
+        </View>
+        {activeTrack === track.id ? (
+          <View style={styles.playingWave}>
+            <View style={[styles.waveBar, { height: 10, backgroundColor: vibe.primary }]} />
+            <View style={[styles.waveBar, { height: 16, backgroundColor: vibe.primary }]} />
+            <View style={[styles.waveBar, { height: 12, backgroundColor: vibe.primary }]} />
+          </View>
+        ) : (
+          <TouchableOpacity style={styles.trackAction} onPress={() => triggerHaptic('light')}>
+            <Ionicons name="play-circle" size={24} color={vibe.primary + '88'} />
+          </TouchableOpacity>
+        )}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+};
+
 const ArtistDetailScreen = ({ route, navigation }) => {
   const { artistId, initialData } = route.params;
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, vibe } = useTheme();
   const insets = useSafeAreaInsets();
+  const triggerHaptic = useHapticStore.getState().trigger;
+  
+  const shimmerAnim = useRef(new Animated.Value(0)).current;
+  const audioPlayer = useAudioPlayer(require('../../assets/newnotification-09-352705.mp3'));
   
   const [loading, setLoading] = useState(true);
   const [artist, setArtist] = useState(initialData || null);
@@ -38,6 +100,16 @@ const ArtistDetailScreen = ({ route, navigation }) => {
 
   useEffect(() => {
     fetchArtistData();
+    
+    // Start holographic shimmer animation
+    Animated.loop(
+      Animated.timing(shimmerAnim, {
+        toValue: 1,
+        duration: 3000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    ).start();
   }, [artistId]);
 
   const fetchArtistData = async () => {
@@ -49,7 +121,12 @@ const ArtistDetailScreen = ({ route, navigation }) => {
         appleMusicService.getArtistAlbums(artistId)
       ]);
       
-      if (details) setArtist(details);
+      if (details) {
+        setArtist(details);
+        // Audio Handshake: Manifest shimmer SFX on successful verification
+        audioPlayer.play();
+        triggerHaptic('success');
+      }
       setTopTracks(tracks);
       setAlbums(albumData);
     } catch (error) {
@@ -77,7 +154,7 @@ const ArtistDetailScreen = ({ route, navigation }) => {
   });
 
   const handleTrackPress = (track) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    triggerHaptic('resonance');
     setActiveTrack(track.id === activeTrack ? null : track.id);
   };
 
@@ -113,9 +190,9 @@ const ArtistDetailScreen = ({ route, navigation }) => {
         style={[styles.backButton, { top: insets.top + 10 }]} 
         onPress={() => navigation.goBack()}
       >
-        <BlurView intensity={30} tint="dark" style={styles.backBlur}>
+        <NeuralBlur intensity={30} tint="dark" style={styles.backBlur}>
           <Ionicons name="chevron-back" size={24} color="#fff" />
-        </BlurView>
+        </NeuralBlur>
       </TouchableOpacity>
 
       <Animated.ScrollView
@@ -132,6 +209,25 @@ const ArtistDetailScreen = ({ route, navigation }) => {
             source={{ uri: artistImage }} 
             style={[styles.heroImage, { transform: [{ scale: imageScale }] }]} 
           />
+          <Animated.View style={[
+            StyleSheet.absoluteFill,
+            {
+              transform: [{
+                translateX: shimmerAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-width, width]
+                })
+              }],
+              opacity: 0.3
+            }
+          ]}>
+            <LinearGradient
+              colors={['transparent', vibe.primary + '88', 'transparent']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
           <LinearGradient
             colors={['transparent', 'rgba(0,0,0,0.5)', colors.background]}
             style={styles.heroGradient}
@@ -152,20 +248,20 @@ const ArtistDetailScreen = ({ route, navigation }) => {
         </View>
 
         <View style={styles.mainContent}>
-          {/* Stats Hub */}
-          <BlurView intensity={40} tint={isDark ? "dark" : "light"} style={styles.statsCard}>
+          {/* Stats Hub - Glassmorphic Manifest */}
+          <NeuralBlur intensity={40} tint={isDark ? "dark" : "light"} style={[styles.statsCard, { borderColor: vibe.primary + '22' }]}>
             <View style={styles.statItem}>
-              <Text style={[styles.statNumber, { color: colors.textPrimary }]}>
+              <Text style={[styles.statNumber, { color: vibe.primary }]}>
                 APPLE
               </Text>
               <Text style={[styles.statLabel, { color: colors.textSecondary }]}>NEURAL SOURCE</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statItem}>
-              <Ionicons name="stats-chart" size={18} color={colors.primary} />
+              <Ionicons name="stats-chart" size={18} color={vibe.primary} />
               <Text style={[styles.statLabel, { color: colors.textSecondary, marginTop: 4 }]}>RESISTANCE ACTIVE</Text>
             </View>
-          </BlurView>
+          </NeuralBlur>
 
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>TOP RESONANCE</Text>
@@ -204,34 +300,17 @@ const ArtistDetailScreen = ({ route, navigation }) => {
 
           {/* Top Tracks List */}
           {topTracks.map((track, index) => (
-            <TouchableOpacity 
-              key={track.id} 
-              style={[styles.trackItem, activeTrack === track.id && { backgroundColor: colors.surfaceElevated }]}
-              onPress={() => handleTrackPress(track)}
-            >
-              <Text style={[styles.trackIndex, { color: colors.textMuted }]}>{index + 1}</Text>
-              <Image source={{ uri: track.cover }} style={styles.trackCover} />
-              <View style={styles.trackInfo}>
-                <Text style={[styles.trackTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-                  {track.title}
-                </Text>
-                <Text style={[styles.trackArtist, { color: colors.textSecondary }]}>
-                  {track.album}
-                </Text>
-              </View>
-              {activeTrack === track.id ? (
-                <View style={styles.playingWave}>
-                  <View style={[styles.waveBar, { height: 10, backgroundColor: colors.primary }]} />
-                  <View style={[styles.waveBar, { height: 16, backgroundColor: colors.primary }]} />
-                  <View style={[styles.waveBar, { height: 12, backgroundColor: colors.primary }]} />
-                </View>
-              ) : (
-                <TouchableOpacity style={styles.trackAction}>
-                  <Ionicons name="play-circle" size={24} color={colors.textMuted} />
-                </TouchableOpacity>
-              )}
-            </TouchableOpacity>
-          ))}
+            <KineticTrackItem 
+              key={track.id}
+              track={track}
+              index={index}
+              activeTrack={activeTrack}
+              handleTrackPress={handleTrackPress}
+              triggerHaptic={triggerHaptic}
+              vibe={vibe}
+              colors={colors}
+            />
+          ))})}
 
           <TouchableOpacity 
             style={styles.appleButton}

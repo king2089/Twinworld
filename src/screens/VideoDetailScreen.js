@@ -9,11 +9,12 @@ import { supabase } from '../utils/supabase';
 import { useTheme } from '../hooks/useTheme';
 
 import { useVideoStore } from '../store/useVideoStore';
+import { useAuthStore } from '../store/useAuthStore';
 
 const { width, height } = Dimensions.get('window');
 
 const VideoDetailScreen = ({ route, navigation }) => {
-  const { videoId, video: initialVideo } = route.params;
+  const { videoId, video: initialVideo, autoOpenComments } = route.params;
   const normalizeVideo = useVideoStore(state => state.normalizeVideo);
   
   // Normalize initial video if present
@@ -21,6 +22,7 @@ const VideoDetailScreen = ({ route, navigation }) => {
   const [loading, setLoading] = useState(!initialVideo);
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const session = useAuthStore(state => state.session);
 
   useEffect(() => {
     if (!video && videoId) {
@@ -76,6 +78,7 @@ const VideoDetailScreen = ({ route, navigation }) => {
         navigation={navigation}
         containerHeight={height}
         source="profile_detail"
+        autoOpenComments={autoOpenComments}
       />
 
       <View style={[styles.header, { top: insets.top + 10 }]}>
@@ -97,6 +100,23 @@ const VideoDetailScreen = ({ route, navigation }) => {
            </Text>
         </BlurView>
       </View>
+
+      {!session && (
+        <TouchableOpacity 
+          style={[styles.guestCta, { bottom: insets.bottom + 40 }]}
+          onPress={() => navigation.navigate('SignUp')}
+        >
+          <LinearGradient
+            colors={['#00CCFF', '#FF3399']}
+            start={{x: 0, y: 0}}
+            end={{x: 1, y: 1}}
+            style={styles.guestCtaGradient}
+          >
+            <Text style={styles.guestCtaText}>MANIFEST YOUR IDENTITY</Text>
+            <Ionicons name="flash" size={18} color="#fff" />
+          </LinearGradient>
+        </TouchableOpacity>
+      )}
     </View>
   );
 };
@@ -141,6 +161,32 @@ const styles = StyleSheet.create({
   titleText: {
     color: '#fff',
     fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  guestCta: {
+    position: 'absolute',
+    alignSelf: 'center',
+    width: width * 0.8,
+    height: 60,
+    borderRadius: 30,
+    overflow: 'hidden',
+    shadowColor: '#00CCFF',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.5,
+    shadowRadius: 15,
+    elevation: 10,
+  },
+  guestCtaGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+  },
+  guestCtaText: {
+    color: '#fff',
+    fontSize: 14,
     fontWeight: '900',
     letterSpacing: 2,
   }

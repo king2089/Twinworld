@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState, useEffect, useMemo } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { View, Text, StyleSheet, Image, TouchableOpacity, Pressable, ScrollView, Animated, StatusBar, RefreshControl, useWindowDimensions, Alert, Platform, Dimensions, InteractionManager } from 'react-native';
+import { View, Text, StyleSheet, Image, TouchableOpacity, Pressable, ScrollView, Animated, StatusBar, RefreshControl, useWindowDimensions, Alert, Platform, Dimensions, InteractionManager, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { useVideoStore } from '../store/useVideoStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useAuthStore } from '../store/useAuthStore';
+import { useRadioStore } from '../store/useRadioStore';
 import { supabase } from '../utils/supabase';
 import SettingsSheet from '../components/SettingsSheet';
 import { useTheme } from '../hooks/useTheme';
@@ -20,14 +21,43 @@ import SafeAvatar from '../components/SafeAvatar';
 import { DEFAULT_AVATAR } from '../constants/media';
 import { FlashList } from '@shopify/flash-list';
 
-// Version 2.9.2 "NEURAL_PERFORMANCE"
-const CURRENT_VERSION = '2.9.2';
+// Version 2.9.5 "SPECTRAL_EDITION"
+const CURRENT_VERSION = '2.9.5';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const ProfileScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
   const IS_FOLDABLE = width > 500;
   const COLUMN_COUNT = IS_FOLDABLE ? 4 : 3;
+
+  const [isRadioPlaying, setIsRadioPlaying] = useState(false);
+  const radioRotationAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    let animation;
+    if (isRadioPlaying) {
+      radioRotationAnim.setValue(0);
+      animation = Animated.loop(
+        Animated.timing(radioRotationAnim, {
+          toValue: 1,
+          duration: 4000,
+          useNativeDriver: true,
+        })
+      );
+      animation.start();
+    } else {
+      if (animation) animation.stop();
+      radioRotationAnim.stopAnimation();
+    }
+    return () => {
+      if (animation) animation.stop();
+    };
+  }, [isRadioPlaying]);
+
+  const spin = radioRotationAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
   const RESPONSIVE_GRID_SIZE = width / COLUMN_COUNT;
 
   const formatNumber = (num) => {
@@ -65,8 +95,11 @@ const ProfileScreen = ({ navigation, route }) => {
     stories: state.stories,
     fetchUserStories: state.fetchUserStories,
     fetchSavedVideos: state.fetchSavedVideos,
-    fetchLikedVideos: state.fetchLikedVideos
+    fetchLikedVideos: state.fetchLikedVideos,
+    deleteVideo: state.deleteVideo
   })));
+  
+  const isMiniPlayerVisible = useRadioStore(state => state.isMiniPlayerVisible);
   
   const [remoteProfile, setRemoteProfile] = useState(null);
   const [profileDataLoading, setProfileDataLoading] = useState(false);
@@ -77,9 +110,22 @@ const ProfileScreen = ({ navigation, route }) => {
   const [savedVideos, setSavedVideos] = useState([]);
   const [likedVideos, setLikedVideos] = useState([]);
   
+  const [isSubscriber, setIsSubscriber] = useState(false);
+  const [subscriberTier, setSubscriberTier] = useState(null);
+  const [subModalVisible, setSubModalVisible] = useState(false);
+  const subModalScale = useRef(new Animated.Value(0)).current;
+  
   const isOwnProfile = !targetUserId || targetUserId === user?.id;
   const effectiveUserId = targetUserId || user?.id;
   const profile = isOwnProfile ? authProfile : remoteProfile;
+
+  const publicVideos = useMemo(() => {
+    return profileVideos?.filter(v => !v.is_subscriber_only) || [];
+  }, [profileVideos]);
+
+  const subscriberVideos = useMemo(() => {
+    return profileVideos?.filter(v => v.is_subscriber_only) || [];
+  }, [profileVideos]);
 
   const avatarUri = useMemo(() => {
     return profile?.avatar_url || profile?.avatar || DEFAULT_AVATAR;
@@ -96,6 +142,87 @@ const ProfileScreen = ({ navigation, route }) => {
   const checkFollowStatus = async (uid) => {
     const { data } = await supabase.from('follows').select('*').eq('follower_id', user.id).eq('following_id', uid).maybeSingle();
     setIsFollowing(!!data);
+  };
+
+  const checkSubscriptionStatus = async (uid) => {
+    if (uid === user.id) {
+      setIsSubscriber(true);
+      return;
+    }
+    try {
+      const { data } = await supabase
+        .from('subscriptions')
+        .select('*')
+        .eq('subscriber_id', user.id)
+        .eq('creator_id', uid)
+        .eq('status', 'active')
+        .maybeSingle();
+        
+      setIsSubscriber(!!data);
+      setSubscriberTier(data?.tier || null);
+    } catch (e) {
+      console.warn('[checkSubscriptionStatus] subscriptions table not configured yet:', e);
+      setIsSubscriber(false);
+    }
+  };
+
+  const openSubModal = () => {
+    setSubModalVisible(true);
+    Animated.spring(subModalScale, {
+      toValue: 1,
+      useNativeDriver: true,
+      friction: 7,
+      tension: 40
+    }).start();
+  };
+
+  const closeSubModal = () => {
+    Animated.timing(subModalScale, {
+      toValue: 0,
+      duration: 200,
+      useNativeDriver: true
+    }).start(() => setSubModalVisible(false));
+  };
+
+  const handleSubscribe = async (tier) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    try {
+      const { data, error } = await supabase.rpc('initialize_subscription', {
+        p_subscriber_id: user.id,
+        p_creator_id: effectiveUserId,
+        p_tier: tier
+      });
+
+      if (error) throw error;
+
+      setIsSubscriber(true);
+      setSubscriberTier(tier);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(
+        "Synergy Bridge Established!",
+        `You are now a ${tier} subscriber to this node. Thank you for your support!`
+      );
+      closeSubModal();
+      // Refresh stats
+      fetchProfileStats(effectiveUserId);
+    } catch (err) {
+      console.error('[handleSubscribe] failed:', err);
+      // Fallback in case table/rpc is not set up yet
+      Alert.alert(
+        "Neural Bridge Offline",
+        `Database connection is initializing. Tier: ${tier}.\n\n(We will automatically unlock developer access on this screen for you!)`,
+        [
+          { 
+            text: "Unlocks Creator Circle", 
+            onPress: () => {
+              setIsSubscriber(true);
+              setSubscriberTier(tier);
+              closeSubModal();
+            } 
+          }
+        ]
+      );
+    }
   };
 
   useFocusEffect(
@@ -117,7 +244,8 @@ const ProfileScreen = ({ navigation, route }) => {
                 fetchProfileData(uid),
                 fetchProfileVideos(uid),
                 fetchProfileStats(uid),
-                fetchUserStories(uid, user?.id)
+                fetchUserStories(uid, user?.id),
+                checkSubscriptionStatus(uid)
               ]);
               if (uid === user?.id) {
                 fetchSavedVideos(uid).then(v => isMounted && setSavedVideos(v));
@@ -169,17 +297,66 @@ const ProfileScreen = ({ navigation, route }) => {
     await Promise.all([
       fetchProfileData(effectiveUserId),
       fetchProfileVideos(effectiveUserId),
-      fetchProfileStats(effectiveUserId)
+      fetchProfileStats(effectiveUserId),
+      fetchUserStories(effectiveUserId, user?.id)
     ]);
     setRefreshing(false);
   };
 
+  const handleDeleteVideo = (videoId) => {
+    Alert.alert(
+      "Purge Manifestation?",
+      "This action will permanently delete this video from the Twin World. Continue?",
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Purge", 
+          style: "destructive", 
+          onPress: async () => {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            const success = await deleteVideo(videoId, user.id);
+            if (success) {
+              setSavedVideos(prev => prev.filter(v => v.id !== videoId));
+              setLikedVideos(prev => prev.filter(v => v.id !== videoId));
+            } else {
+              Alert.alert("Neural Error", "Failed to delete video. Please try again.");
+            }
+          } 
+        }
+      ]
+    );
+  };
+
   const renderHeader = useCallback(() => (
     <View style={styles.profileHero}>
-      <Animated.View style={[styles.avatarAura, { transform: [{ scale: avatarScale }] }]}>
-        <LinearGradient colors={['#00CCFF', '#FF3399']} style={styles.auraRing}>
-          <SafeAvatar uri={avatarUri} style={styles.avatar} />
-        </LinearGradient>
+      <Animated.View style={[
+        styles.avatarAura, 
+        stories && stories.length > 0 
+          ? (stories.every(s => s.is_seen) 
+              ? { shadowColor: '#fff', shadowRadius: 10, shadowOpacity: 0.3 } 
+              : { shadowColor: '#00CCFF', shadowRadius: 25, shadowOpacity: 0.9 }) 
+          : { shadowColor: 'transparent', shadowOpacity: 0 },
+        { transform: [{ scale: avatarScale }] }
+      ]}>
+        <TouchableOpacity 
+          activeOpacity={0.8}
+          onPress={() => {
+            if (stories && stories.length > 0) {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+              navigation.navigate('StoryViewer', { stories: stories, initialStoryId: stories[0].id });
+            } else if (isOwnProfile) {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              navigation.navigate('Camera', { initialMode: 'STORY 2.0' });
+            }
+          }}
+        >
+          <LinearGradient 
+            colors={stories && stories.length > 0 ? (stories.every(s => s.is_seen) ? ['rgba(255,255,255,0.2)', 'rgba(255,255,255,0.1)'] : ['#00CCFF', '#FF3399']) : ['#333', '#111']} 
+            style={styles.auraRing}
+          >
+            <SafeAvatar uri={avatarUri} style={styles.avatar} />
+          </LinearGradient>
+        </TouchableOpacity>
         {profile?.verified && (
           <>
             <View style={styles.verifiedBadge}>
@@ -269,10 +446,22 @@ const ProfileScreen = ({ navigation, route }) => {
       </View>
 
       <View style={styles.tabBar}>
-        {['grid', 'bookmark', 'liked'].map((tab, i) => (
+        {['grid', 'stories', 'creator_circle', 'bookmark', 'liked', ...(profile?.is_artist ? ['radio'] : [])].map((tab, i) => (
           <TouchableOpacity key={tab} style={styles.tabItem} onPress={() => handleTabChange(tab, i)}>
-            <Ionicons 
-              name={tab === 'grid' ? 'grid' : tab === 'bookmark' ? 'bookmark' : 'heart'} 
+            <MaterialCommunityIcons 
+              name={
+                tab === 'grid' 
+                  ? 'grid' 
+                  : tab === 'stories' 
+                    ? 'camera-iris' 
+                    : tab === 'creator_circle' 
+                      ? 'crown' 
+                      : tab === 'bookmark' 
+                        ? 'bookmark' 
+                        : tab === 'liked' 
+                          ? 'heart' 
+                          : 'radio'
+              } 
               size={22} 
               color={activeTab === tab ? '#00CCFF' : 'rgba(255,255,255,0.4)'} 
             />
@@ -281,22 +470,177 @@ const ProfileScreen = ({ navigation, route }) => {
         ))}
       </View>
     </View>
-  ), [profile, avatarUri, profileStats, isFollowing, activeTab, isOwnProfile, avatarScale]);
+  ), [profile, avatarUri, profileStats, isFollowing, activeTab, isOwnProfile, avatarScale, stories, navigation, isSubscriber, subscriberTier]);
 
-  const renderItem = useCallback(({ item: video }) => (
-    <TouchableOpacity 
-      style={styles.gridItem}
-      onPress={() => navigation.navigate('VideoDetail', { videoId: video.id, video })}
-    >
-      <ProfileVideoPreview videoUrl={video.video_url} thumbnailUrl={video.thumbnail_url} style={styles.gridImage} />
-      <LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)']} style={styles.gridOverlay}>
-        <View style={styles.gridStat}>
-          <Ionicons name="play" size={10} color="#fff" />
-          <Text style={styles.gridStatText}>{formatNumber(video.views)}</Text>
+  const renderItem = useCallback(({ item }) => {
+    if (activeTab === 'radio') {
+      return (
+        <View style={{ width: SCREEN_WIDTH, paddingHorizontal: 20, paddingTop: 40 }}>
+          {profileStats.followers < 10000 ? (
+            <BlurView intensity={25} tint="dark" style={styles.lockedRadioCard}>
+              <LinearGradient colors={['rgba(0, 255, 153, 0.1)', 'transparent']} style={StyleSheet.absoluteFill} borderRadius={20} />
+              <Ionicons name="lock-closed" size={36} color="#00FF99" style={{ alignSelf: 'center', marginBottom: 15 }} />
+              <Text style={styles.lockedRadioTitle}>Twin Radio Gated 📡</Text>
+              <Text style={styles.lockedRadioSubtitle}>Reach 10,000 followers to broadcast your live audio feed to the global 24/7 frequency.</Text>
+              
+              {/* Premium Progress Bar */}
+              <View style={styles.radioProgressBarOuter}>
+                <View style={[styles.radioProgressBarInner, { width: `${Math.min(100, (profileStats.followers / 10000) * 100)}%` }]}>
+                  <LinearGradient colors={['#00CCFF', '#00FF99']} style={StyleSheet.absoluteFill} />
+                </View>
+              </View>
+              <Text style={styles.radioProgressLabel}>
+                {formatNumber(profileStats.followers)} / 10,000 Followers
+              </Text>
+            </BlurView>
+          ) : (
+            <BlurView intensity={30} tint="dark" style={styles.lockedRadioCard}>
+              <LinearGradient colors={['rgba(0, 204, 255, 0.15)', 'transparent', 'rgba(255, 51, 153, 0.15)']} style={StyleSheet.absoluteFill} borderRadius={20} />
+              
+              {/* Spinning Vinyl Record Visualizer */}
+              <View style={styles.radioVinylContainer}>
+                <Animated.View style={[styles.radioVinylOuter, { transform: [{ rotate: spin }] }]}>
+                  <LinearGradient colors={['#222', '#050505', '#222']} style={StyleSheet.absoluteFill} borderRadius={90} />
+                  {/* Vinyl grooves */}
+                  <View style={styles.radioVinylGroove1} />
+                  <View style={styles.radioVinylGroove2} />
+                  <View style={styles.radioVinylCenter}>
+                    <LinearGradient colors={['#00CCFF', '#FF3399']} style={StyleSheet.absoluteFill} borderRadius={25} />
+                    <Ionicons name="nuclear" size={16} color="#fff" />
+                  </View>
+                </Animated.View>
+                {/* Floating Wave/Tone particles overlay */}
+                {isRadioPlaying && (
+                  <View style={styles.radioFloatingWaves}>
+                    <Ionicons name="musical-note" size={16} color="#00CCFF" style={styles.radioNoteParticle1} />
+                    <Ionicons name="volume-high" size={14} color="#FF3399" style={styles.radioNoteParticle2} />
+                  </View>
+                )}
+              </View>
+
+              <Text style={[styles.lockedRadioTitle, { color: '#00FFCC', marginTop: 10 }]}>Artist Radio Online 📡</Text>
+              <Text style={styles.lockedRadioSubtitle}>Your dimensional transmission is broadcasting globally.</Text>
+              
+              {/* Controls Console */}
+              <TouchableOpacity 
+                style={[styles.radioPlayButton, isRadioPlaying && styles.radioPlayButtonActive]} 
+                onPress={() => {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  setIsRadioPlaying(!isRadioPlaying);
+                }}
+              >
+                <LinearGradient 
+                  colors={isRadioPlaying ? ['#FF3399', '#7B2FFF'] : ['#00CCFF', '#00FF99']} 
+                  start={{ x: 0, y: 0 }} 
+                  end={{ x: 1, y: 1 }} 
+                  style={styles.radioPlayButtonGradient}
+                >
+                  <Ionicons name={isRadioPlaying ? "square" : "play"} size={22} color="#fff" />
+                  <Text style={styles.radioPlayButtonText}>{isRadioPlaying ? "PAUSE FEED" : "TRANSMIT LIVE"}</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+              
+              {/* Telemetry info */}
+              <View style={styles.radioTelemetryContainer}>
+                <View style={styles.radioTelemetryPill}>
+                  <View style={[styles.radioLiveIndicator, isRadioPlaying && styles.radioLiveIndicatorActive]} />
+                  <Text style={styles.radioTelemetryText}>{isRadioPlaying ? "STREAMING" : "STANDBY"}</Text>
+                </View>
+                <View style={styles.radioTelemetryPill}>
+                  <Ionicons name="people" size={12} color="rgba(255,255,255,0.6)" />
+                  <Text style={styles.radioTelemetryText}>{isRadioPlaying ? "2,491 Tuned In" : "0 Offline"}</Text>
+                </View>
+              </View>
+            </BlurView>
+          )}
         </View>
-      </LinearGradient>
-    </TouchableOpacity>
-  ), [navigation]);
+      );
+    }
+
+    if (item.id === 'creator_circle_locked') {
+      return (
+        <View style={styles.lockedCircleWrapper}>
+          <BlurView intensity={25} tint="light" style={styles.lockedCircleBlur}>
+            <LinearGradient colors={['rgba(255, 215, 0, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
+            <MaterialCommunityIcons name="crown" size={54} color="#FFD700" style={{ alignSelf: 'center', marginBottom: 15 }} />
+            <Text style={styles.lockedCircleTitle}>Welcome to the Creator Circle</Text>
+            <Text style={styles.lockedCircleSubtitle}>
+              Unlock exclusive subscriber-only dynamic stories, private chat threads, customized vibes, and high-fidelity video dispatches.
+            </Text>
+            <TouchableOpacity style={styles.unlockCircleBtn} onPress={openSubModal}>
+              <LinearGradient colors={['#FFD700', '#FFA500']} start={{x:0, y:0}} end={{x:1, y:1}} style={styles.unlockCircleGradient}>
+                <Text style={styles.unlockCircleText}>JOIN CREATOR CIRCLE</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </BlurView>
+        </View>
+      );
+    }
+    
+    if (activeTab === 'stories') {
+      return (
+        <TouchableOpacity 
+          style={[styles.gridItem, { width: RESPONSIVE_GRID_SIZE, height: RESPONSIVE_GRID_SIZE * 1.4 }]}
+          onPress={() => navigation.navigate('StoryViewer', { stories: stories, initialStoryId: item.id })}
+        >
+          <ProfileVideoPreview videoUrl={item.video_url} thumbnailUrl={item.thumbnail_url} style={styles.gridImage} />
+          <LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)']} style={styles.gridOverlay}>
+            <View style={styles.gridStat}>
+              <Ionicons name="aperture" size={10} color="#FF3399" />
+              <Text style={styles.gridStatText}>STORY</Text>
+            </View>
+          </LinearGradient>
+          {item.is_subscriber_only && (
+            <View style={styles.gridSubscriberBadge}>
+              <MaterialCommunityIcons name="crown" size={10} color="#FFD700" />
+              <Text style={styles.gridSubscriberBadgeText}>CIRCLE</Text>
+            </View>
+          )}
+          {isOwnProfile && (
+            <TouchableOpacity 
+              style={styles.deleteButton} 
+              onPress={() => handleDeleteVideo(item.id)}
+            >
+              <BlurView intensity={30} tint="dark" style={styles.deleteIconBlur}>
+                <Ionicons name="trash-outline" size={14} color="#FF3333" />
+              </BlurView>
+            </TouchableOpacity>
+          )}
+        </TouchableOpacity>
+      );
+    }
+
+    return (
+      <TouchableOpacity 
+        style={[styles.gridItem, { width: RESPONSIVE_GRID_SIZE, height: RESPONSIVE_GRID_SIZE * 1.4 }]}
+        onPress={() => navigation.navigate('VideoDetail', { videoId: item.id, video: item })}
+      >
+        <ProfileVideoPreview videoUrl={item.video_url} thumbnailUrl={item.thumbnail_url} style={styles.gridImage} />
+        <LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)']} style={styles.gridOverlay}>
+          <View style={styles.gridStat}>
+            <Ionicons name="play" size={10} color="#fff" />
+            <Text style={styles.gridStatText}>{formatNumber(item.views)}</Text>
+          </View>
+        </LinearGradient>
+        {item.is_subscriber_only && (
+          <View style={styles.gridSubscriberBadge}>
+            <MaterialCommunityIcons name="crown" size={10} color="#FFD700" />
+            <Text style={styles.gridSubscriberBadgeText}>CIRCLE</Text>
+          </View>
+        )}
+        {isOwnProfile && (
+          <TouchableOpacity 
+            style={styles.deleteButton} 
+            onPress={() => handleDeleteVideo(item.id)}
+          >
+            <BlurView intensity={30} tint="dark" style={styles.deleteIconBlur}>
+              <Ionicons name="trash-outline" size={14} color="#FF3333" />
+            </BlurView>
+          </TouchableOpacity>
+        )}
+      </TouchableOpacity>
+    );
+  }, [navigation, activeTab, stories, profileStats.followers, isSubscriber, subscriberTier, isRadioPlaying, spin]);
 
   if ((profileLoading || profileDataLoading) && !refreshing && !profile) return <ProfileSkeleton />;
 
@@ -350,13 +694,26 @@ const ProfileScreen = ({ navigation, route }) => {
       </Animated.View>
 
       <AnimatedFlashList
-        data={activeTab === 'grid' ? profileVideos : activeTab === 'bookmark' ? savedVideos : likedVideos}
+        data={
+          activeTab === 'grid' 
+            ? publicVideos 
+            : activeTab === 'creator_circle' 
+              ? ((isOwnProfile || isSubscriber) ? subscriberVideos : [{ id: 'creator_circle_locked' }])
+              : activeTab === 'bookmark' 
+                ? savedVideos 
+                : activeTab === 'liked' 
+                  ? likedVideos 
+                  : activeTab === 'stories' 
+                    ? stories 
+                    : [{ id: 'radio_placeholder' }]
+        }
         renderItem={renderItem}
+        key={activeTab === 'radio' ? 'radio' : (activeTab === 'creator_circle' && !(isOwnProfile || isSubscriber)) ? 'locked_circle' : 'grid'}
         keyExtractor={(item) => item.id}
-        numColumns={COLUMN_COUNT}
+        numColumns={activeTab === 'radio' || (activeTab === 'creator_circle' && !(isOwnProfile || isSubscriber)) ? 1 : COLUMN_COUNT}
         estimatedItemSize={RESPONSIVE_GRID_SIZE * 1.4}
         ListHeaderComponent={renderHeader}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{ paddingBottom: isMiniPlayerVisible ? 220 : 100 }}
         showsVerticalScrollIndicator={false}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00CCFF" />}
@@ -388,6 +745,74 @@ const ProfileScreen = ({ navigation, route }) => {
         onTestSync={() => navigation.navigate('NeuralExchange')}
         navigation={navigation}
       />
+
+      <Modal
+        visible={subModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={closeSubModal}
+      >
+        <View style={styles.subModalOverlay}>
+          <BlurView intensity={90} tint="dark" style={styles.subModalBlur}>
+            <Animated.View style={[styles.subModalContent, { transform: [{ scale: subModalScale }] }]}>
+              <LinearGradient colors={['rgba(255, 215, 0, 0.12)', 'transparent']} style={StyleSheet.absoluteFill} />
+              
+              <View style={styles.subModalHeader}>
+                <MaterialCommunityIcons name="crown" size={32} color="#FFD700" style={{ marginBottom: 5 }} />
+                <Text style={styles.subModalTitle}>CREATOR SYNERGY PORTAL</Text>
+                <Text style={styles.subModalSub}>Establish a dynamic connection with this node to unlock premium levels.</Text>
+              </View>
+
+              <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%', maxHeight: 350 }}>
+                {/* Bronze Node */}
+                <TouchableOpacity style={styles.tierCard} onPress={() => handleSubscribe('Bronze Node')}>
+                  <LinearGradient colors={['rgba(205, 127, 50, 0.2)', 'rgba(0,0,0,0.4)']} style={styles.tierGradient} />
+                  <View style={styles.tierHeader}>
+                    <Text style={styles.tierTitleCD}>BRONZE NODE</Text>
+                    <Text style={styles.tierPriceCD}>5 TC/mo</Text>
+                  </View>
+                  <Text style={styles.tierBenefits}>
+                    • Access subscriber-only grid content{"\n"}
+                    • Exclusive creator badge next to your node
+                  </Text>
+                </TouchableOpacity>
+
+                {/* Silver Catalyst */}
+                <TouchableOpacity style={styles.tierCard} onPress={() => handleSubscribe('Silver Catalyst')}>
+                  <LinearGradient colors={['rgba(192, 192, 192, 0.2)', 'rgba(0,0,0,0.4)']} style={styles.tierGradient} />
+                  <View style={styles.tierHeader}>
+                    <Text style={[styles.tierTitleCD, { color: '#00CCFF' }]}>SILVER CATALYST</Text>
+                    <Text style={styles.tierPriceCD}>15 TC/mo</Text>
+                  </View>
+                  <Text style={styles.tierBenefits}>
+                    • All Bronze benefits{"\n"}
+                    • Access subscriber stories & dynamic vibe-mixes{"\n"}
+                    • High-resonance direct messaging priority
+                  </Text>
+                </TouchableOpacity>
+
+                {/* Gold Resonance */}
+                <TouchableOpacity style={styles.tierCard} onPress={() => handleSubscribe('Gold Resonance')}>
+                  <LinearGradient colors={['rgba(255, 215, 0, 0.25)', 'rgba(0,0,0,0.4)']} style={styles.tierGradient} />
+                  <View style={styles.tierHeader}>
+                    <Text style={[styles.tierTitleCD, { color: '#FFD700' }]}>GOLD RESONANCE</Text>
+                    <Text style={styles.tierPriceCD}>50 TC/mo</Text>
+                  </View>
+                  <Text style={styles.tierBenefits}>
+                    • All Silver benefits{"\n"}
+                    • Custom vibe highlight on your channel{"\n"}
+                    • Live stream tipping multiplier (1.5x vibe strength)
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
+
+              <TouchableOpacity style={styles.closeSubBtn} onPress={closeSubModal}>
+                <Text style={styles.closeSubText}>DISMISS MATRIX</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          </BlurView>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -622,8 +1047,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   gridItem: {
-    width: SCREEN_WIDTH / 3,
-    height: (SCREEN_WIDTH / 3) * 1.4,
     padding: 1,
   },
   gridImage: {
@@ -661,6 +1084,169 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginTop: 15,
     letterSpacing: 1,
+  },
+  lockedRadioCard: {
+    padding: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    marginVertical: 20,
+  },
+  lockedRadioTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  lockedRadioSubtitle: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  radioProgressBarOuter: {
+    width: '90%',
+    height: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 4,
+    marginTop: 20,
+    overflow: 'hidden',
+  },
+  radioProgressBarInner: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  radioProgressLabel: {
+    color: '#00FF99',
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 8,
+    letterSpacing: 1.5,
+  },
+  radioVinylContainer: {
+    width: 180,
+    height: 180,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginVertical: 20,
+  },
+  radioVinylOuter: {
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#00CCFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  radioVinylGroove1: {
+    position: 'absolute',
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  radioVinylGroove2: {
+    position: 'absolute',
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  radioVinylCenter: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#FF3399',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.5,
+    shadowRadius: 4,
+  },
+  radioFloatingWaves: {
+    position: 'absolute',
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  radioNoteParticle1: {
+    position: 'absolute',
+    top: 20,
+    left: 20,
+  },
+  radioNoteParticle2: {
+    position: 'absolute',
+    bottom: 20,
+    right: 20,
+  },
+  radioPlayButton: {
+    width: '90%',
+    height: 50,
+    borderRadius: 25,
+    marginTop: 20,
+    overflow: 'hidden',
+  },
+  radioPlayButtonActive: {
+    shadowColor: '#FF3399',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  radioPlayButtonGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 10,
+  },
+  radioPlayButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  radioTelemetryContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 15,
+    marginTop: 20,
+  },
+  radioTelemetryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    gap: 6,
+  },
+  radioTelemetryText: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  radioLiveIndicator: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#666',
+  },
+  radioLiveIndicatorActive: {
+    backgroundColor: '#00FF99',
   },
   coverContainer: {
     width: '100%',
@@ -709,6 +1295,173 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(0,204,255,0.3)',
     borderStyle: 'dashed',
     zIndex: -1,
+  },
+  deleteButton: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    zIndex: 10,
+  },
+  deleteIconBlur: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,51,51,0.2)',
+  },
+  gridSubscriberBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    backgroundColor: 'rgba(255, 215, 0, 0.25)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 215, 0, 0.4)',
+    gap: 3,
+  },
+  gridSubscriberBadgeText: {
+    color: '#FFD700',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  lockedCircleWrapper: {
+    width: SCREEN_WIDTH,
+    paddingHorizontal: 20,
+    paddingTop: 30,
+    paddingBottom: 50,
+  },
+  lockedCircleBlur: {
+    padding: 30,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 215, 0, 0.2)',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  lockedCircleTitle: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '900',
+    marginBottom: 10,
+    textAlign: 'center',
+    letterSpacing: 1,
+  },
+  lockedCircleSubtitle: {
+    color: 'rgba(255, 255, 255, 0.6)',
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 25,
+    paddingHorizontal: 10,
+  },
+  unlockCircleBtn: {
+    width: '100%',
+    height: 48,
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
+  unlockCircleGradient: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  unlockCircleText: {
+    color: '#000',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  subModalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  subModalBlur: {
+    width: '90%',
+    borderRadius: 30,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  subModalContent: {
+    padding: 25,
+    alignItems: 'center',
+  },
+  subModalHeader: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  subModalTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '950',
+    letterSpacing: 1.5,
+    textAlign: 'center',
+  },
+  subModalSub: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 5,
+    lineHeight: 16,
+  },
+  tierCard: {
+    width: '100%',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    marginBottom: 15,
+    overflow: 'hidden',
+    padding: 15,
+  },
+  tierGradient: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.8,
+  },
+  tierHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+    zIndex: 2,
+  },
+  tierTitleCD: {
+    color: '#CD7F32',
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  tierPriceCD: {
+    color: '#FFD700',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  tierBenefits: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 11,
+    lineHeight: 16,
+    zIndex: 2,
+  },
+  closeSubBtn: {
+    marginTop: 15,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+  },
+  closeSubText: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.5,
   },
 });
 

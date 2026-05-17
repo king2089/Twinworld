@@ -15,6 +15,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../hooks/useTheme';
+import { useHapticStore } from '../services/hapticService';
+import { NeuralBlur } from '../components/NeuralBlur';
 import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../store/useAuthStore';
 import { useCreatorStore } from '../store/useCreatorStore';
@@ -22,26 +24,27 @@ import { useCreatorStore } from '../store/useCreatorStore';
 const { width } = Dimensions.get('window');
 
 const ArtistPortalScreen = ({ navigation }) => {
-  const { colors, isDark } = useTheme();
-  const { profile } = useAuthStore();
-  const { achievements } = useCreatorStore();
+  const { colors, isDark, vibe } = useTheme();
+  const profile = useAuthStore(state => state?.profile);
+  const triggerHaptic = useHapticStore.getState().trigger;
+  const achievements = useCreatorStore(state => state?.achievements ?? []);
 
   const isArchitect = achievements.some(a => a.type === 'vibe_architect');
 
   const ArtistTool = ({ icon, name, desc, action, badge = null, iconType = 'ionicons' }) => (
     <TouchableOpacity 
-      style={[styles.toolItem, { backgroundColor: colors.surface, borderColor: colors.border }]}
+      style={[styles.toolItem, { backgroundColor: colors.surface, borderColor: vibe.primary + '22' }]}
       onPress={() => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        triggerHaptic('medium');
         action();
       }}
     >
       <View style={styles.toolLeft}>
-        <View style={[styles.toolIcon, { backgroundColor: 'rgba(0, 204, 255, 0.1)' }]}>
+        <View style={[styles.toolIcon, { backgroundColor: vibe.primary + '11' }]}>
           {iconType === 'ionicons' ? (
-            <Ionicons name={icon} size={22} color="#00CCFF" />
+            <Ionicons name={icon} size={22} color={vibe.primary} />
           ) : (
-            <MaterialCommunityIcons name={icon} size={22} color="#00CCFF" />
+            <MaterialCommunityIcons name={icon} size={22} color={vibe.primary} />
           )}
         </View>
         <View>
@@ -58,9 +61,9 @@ const ArtistPortalScreen = ({ navigation }) => {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+      <StatusBar barStyle="light-content" />
       <LinearGradient
-        colors={['#FF3399', '#7B2FFF', '#00CCFF']}
+        colors={[vibe.primary, vibe.secondary, '#000']}
         style={StyleSheet.absoluteFill}
         start={{x: 0, y: 0}}
         end={{x: 1, y: 1}}
@@ -69,21 +72,21 @@ const ArtistPortalScreen = ({ navigation }) => {
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
           <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
-            <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.backBlur}>
-              <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-            </BlurView>
+            <NeuralBlur intensity={20} tint="dark" style={styles.backBlur}>
+              <Ionicons name="arrow-back" size={24} color="#fff" />
+            </NeuralBlur>
           </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>ARTIST PORTAL</Text>
           <View style={{ width: 44 }} />
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
-          {/* Identity Card */}
+          {/* Identity Card - v3.0.0 Manifest */}
           <LinearGradient
-            colors={['#7B2FFF', '#00CCFF']}
+            colors={[vibe.primary, vibe.secondary]}
             start={{x: 0, y: 0}}
             end={{x: 1, y: 1}}
-            style={styles.identityCard}
+            style={[styles.identityCard, { shadowColor: vibe.primary }]}
           >
             <View style={styles.identityContent}>
               <View style={styles.avatarContainer}>
@@ -113,9 +116,9 @@ const ArtistPortalScreen = ({ navigation }) => {
             desc="Broadcast your neural frequency" 
             action={() => navigation.navigate('ArtistRadio')}
             badge={
-              <View style={[styles.liveBadge, { borderColor: '#00CCFF', backgroundColor: 'rgba(0, 204, 255, 0.1)' }]}>
-                <View style={[styles.liveDot, { backgroundColor: '#00CCFF' }]} />
-                <Text style={[styles.liveText, { color: '#00CCFF' }]}>LIVE</Text>
+              <View style={[styles.liveBadge, { borderColor: vibe.primary, backgroundColor: vibe.primary + '11' }]}>
+                <View style={[styles.liveDot, { backgroundColor: vibe.primary }]} />
+                <Text style={[styles.liveText, { color: vibe.primary }]}>LIVE</Text>
               </View>
             }
           />
@@ -135,9 +138,9 @@ const ArtistPortalScreen = ({ navigation }) => {
             desc="Synthesize scripts, voices & video" 
             action={() => navigation.navigate('NeuralLab')}
             badge={
-              <BlurView intensity={10} style={styles.betaBadge}>
-                <Text style={styles.betaText}>BETA</Text>
-              </BlurView>
+              <NeuralBlur intensity={10} style={styles.betaBadge}>
+                <Text style={[styles.betaText, { color: vibe.primary }]}>BETA</Text>
+              </NeuralBlur>
             }
           />
 
@@ -145,7 +148,7 @@ const ArtistPortalScreen = ({ navigation }) => {
             icon="color-wand-outline" 
             name="Vibe Studio" 
             desc="Spatial filters & depth nodes" 
-            action={() => navigation.navigate('Studio')}
+            action={() => navigation.navigate('CreatorStudio')}
           />
 
           {Platform.OS === 'ios' && (

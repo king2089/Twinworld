@@ -1,7 +1,9 @@
 import Expo
 import React
 import ReactAppDependencyProvider
+#if canImport(FirebaseCore)
 import FirebaseCore
+#endif
 
 @UIApplicationMain
 public class AppDelegate: ExpoAppDelegate {
@@ -30,7 +32,9 @@ public class AppDelegate: ExpoAppDelegate {
       launchOptions: launchOptions)
 #endif
 
+#if canImport(FirebaseCore)
     FirebaseApp.configure()
+#endif
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -71,3 +75,4 @@ class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {
 #endif
   }
 }
+

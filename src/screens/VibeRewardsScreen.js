@@ -20,13 +20,11 @@ const { width } = Dimensions.get('window');
 
 const VibeRewardsScreen = ({ navigation }) => {
   const { colors, isDark } = useTheme();
-  const { 
-    vibeRewardsSummary, 
-    vibeRewardTransactions,
-    fetchVibeRewardsSummary, 
-    fetchVibeRewardTransactions,
-    loading 
-  } = useCreatorStore();
+  const vibeRewardsSummary = useCreatorStore(state => state?.vibeRewardsSummary);
+  const vibeRewardTransactions = useCreatorStore(state => state?.vibeRewardTransactions ?? []);
+  const fetchVibeRewardsSummary = useCreatorStore(state => state?.fetchVibeRewardsSummary);
+  const fetchVibeRewardTransactions = useCreatorStore(state => state?.fetchVibeRewardTransactions);
+  const loading = useCreatorStore(state => state?.loading ?? false);
 
   useEffect(() => {
     fetchVibeRewardsSummary();

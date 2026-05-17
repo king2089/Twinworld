@@ -37,6 +37,15 @@ export const paymentService = {
    */
   sendGift: async (receiverId, giftType, value) => {
     try {
+      // 0. Economic Hardening: Audit Velocity & Risk
+      const { neuralSecurityService } = require('./neuralSecurityService');
+      const { user } = require('../store/useAuthStore').useAuthStore.getState();
+      
+      const audit = await neuralSecurityService.auditEconomicVelocity(user?.id, value, 'GIFT_MANIFESTATION');
+      if (audit.blocked) {
+        return { error: audit.reason };
+      }
+
       // 1. Attempt internal wallet transfer first via RPC
       const { data, error: rpcError } = await supabase.rpc('send_vibe_gift', {
         target_user_id: receiverId,

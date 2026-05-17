@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   StyleSheet, 
   View, 
@@ -7,43 +7,103 @@ import {
   useWindowDimensions, 
   Image, 
   Animated,
-  StatusBar
+  StatusBar,
+  FlatList
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../hooks/useTheme';
 import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../store/useAuthStore';
-import { useCreatorStore } from '../store/useCreatorStore';
+import { supabase } from '../utils/supabase';
+import { useRadioStore } from '../store/useRadioStore';
+import { useWalletStore } from '../store/useWalletStore';
+import GiftParticleBloom from '../components/GiftParticleBloom';
+import QuickGiftStrip from '../components/QuickGiftStrip';
+import * as ExpoAudio from 'expo-audio';
+const { useAudioPlayer } = ExpoAudio;
 
-const FrequencyVisualizer = () => {
-  const bars = Array.from({ length: 20 });
-  const animations = useRef(bars.map(() => new Animated.Value(Math.random() * 40 + 20))).current;
+// Premium default backup tracks in case registry is empty
+const FALLBACK_TRACKS = [
+  {
+    id: 'res-432',
+    title: 'Neural Resonance',
+    artist: 'Twin World AI',
+    cover: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=2564&auto=format&fit=crop',
+    url: 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/resonance.mp3',
+    frequency: '432Hz'
+  },
+  {
+    id: 'vibe-528',
+    title: 'Aura Alignment',
+    artist: 'Aura Nexus',
+    cover: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?q=80&w=2564&auto=format&fit=crop',
+    url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
+    frequency: '528Hz'
+  },
+  {
+    id: 'cyber-963',
+    title: 'Cybernetic Gaze',
+    artist: 'Neo Kyoto',
+    cover: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?q=80&w=2564&auto=format&fit=crop',
+    url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
+    frequency: '963Hz'
+  }
+];
+
+const FrequencyVisualizer = ({ isPlaying }) => {
+  const bars = Array.from({ length: 22 });
+  const animations = useRef(bars.map(() => new Animated.Value(15))).current;
 
   useEffect(() => {
+    let isMounted = true;
+
     const animate = () => {
-      const animations_list = animations.map((anim) => {
+      if (!isMounted) return;
+
+      if (!isPlaying) {
+        // Decay visualizer smoothly to a low static line
+        const decayers = animations.map(anim => 
+          Animated.timing(anim, {
+            toValue: 8,
+            duration: 600,
+            useNativeDriver: false
+          })
+        );
+        Animated.parallel(decayers).start();
+        return;
+      }
+
+      const animationsList = animations.map((anim) => {
         return Animated.sequence([
           Animated.timing(anim, {
-            toValue: Math.random() * 100 + 40,
-            duration: 400 + Math.random() * 600,
+            toValue: Math.random() * 85 + 25,
+            duration: 250 + Math.random() * 250,
             useNativeDriver: false,
           }),
           Animated.timing(anim, {
-            toValue: Math.random() * 40 + 20,
-            duration: 400 + Math.random() * 600,
+            toValue: Math.random() * 20 + 8,
+            duration: 250 + Math.random() * 250,
             useNativeDriver: false,
           })
         ]);
       });
 
-      Animated.parallel(animations_list).start(() => animate());
+      Animated.parallel(animationsList).start(() => {
+        if (isPlaying && isMounted) {
+          animate();
+        }
+      });
     };
 
     animate();
-  }, []);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isPlaying]);
 
   return (
     <View style={styles.visualizerContainer}>
@@ -55,7 +115,7 @@ const FrequencyVisualizer = () => {
             { 
               height: anim, 
               backgroundColor: i % 3 === 0 ? '#FF3399' : i % 3 === 1 ? '#7B2FFF' : '#00CCFF',
-              opacity: 0.8
+              opacity: isPlaying ? 0.9 : 0.4
             }
           ]} 
         />
@@ -66,127 +126,283 @@ const FrequencyVisualizer = () => {
 
 const ArtistRadioMainScreen = ({ navigation }) => {
   const { width, height } = useWindowDimensions();
-  const { colors, isDark } = useTheme();
-  const { user } = useAuthStore();
-  const { achievements } = useCreatorStore();
-  
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTrack, setCurrentTrack] = useState({
-    title: 'Neural Resonance',
-    artist: 'Twin World AI',
-    cover: 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/twin_placeholder.png',
-    frequency: '432Hz'
-  });
+  const { vibe } = useTheme();
+  const user = useAuthStore(state => state.user);
 
-  const isArchitect = achievements.some(a => a.type === 'vibe_architect');
+  // ─── Radio Store ───────────────────────────────────────────────────────
+  const {
+    playlist,
+    currentIndex,
+    isPlaying,
+    listenerCount,
+    isLoadingPlaylist,
+    fetchTrendingQueue,
+    togglePlay: storeTogglePlay,
+    nextTrack: storeNext,
+    prevTrack: storePrev,
+    setListenerCount,
+    recordPlay,
+    showMiniPlayer,
+  } = useRadioStore();
+
+  const activeTrack = playlist[currentIndex] || FALLBACK_TRACKS[0];
+
+  // ─── Audio Player ─────────────────────────────────────────────────────
+  const audioPlayer = useAudioPlayer(activeTrack.url);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.9)).current;
-  const livePulse = useRef(new Animated.Value(0)).current;
+  const scaleAnim = useRef(new Animated.Value(0.95)).current;
+  const albumPulse = useRef(new Animated.Value(1)).current;
+  const playTimerRef = useRef(null);
 
+  // 1. Fetch trending queue on mount
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
-      Animated.spring(scaleAnim, { toValue: 1, friction: 8, useNativeDriver: true })
-    ]).start();
-
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(livePulse, { toValue: 1, duration: 1000, useNativeDriver: true }),
-        Animated.timing(livePulse, { toValue: 0, duration: 1000, useNativeDriver: true }),
-      ])
-    ).start();
+    fetchTrendingQueue();
   }, []);
 
+  // 2. Slide-in animation on track change
+  useEffect(() => {
+    fadeAnim.setValue(0);
+    scaleAnim.setValue(0.95);
+    Animated.parallel([
+      Animated.timing(fadeAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
+      Animated.spring(scaleAnim, { toValue: 1, friction: 9, useNativeDriver: true })
+    ]).start();
+  }, [currentIndex]);
+
+  // 3. Audio playback sync
+  useEffect(() => {
+    if (!audioPlayer) return;
+    audioPlayer.loop = false; // auto-advance via crossfade
+
+    if (isPlaying) {
+      try {
+        audioPlayer.play();
+        Animated.loop(
+          Animated.sequence([
+            Animated.timing(albumPulse, { toValue: 1.03, duration: 900, useNativeDriver: true }),
+            Animated.timing(albumPulse, { toValue: 1.0, duration: 900, useNativeDriver: true })
+          ])
+        ).start();
+
+        // Record a play after 3 seconds to prevent fraud
+        playTimerRef.current = setTimeout(() => recordPlay(), 3000);
+      } catch (err) {
+        console.warn('[Twin Radio] Playback sync failed:', err.message);
+      }
+    } else {
+      try {
+        audioPlayer.pause();
+        albumPulse.setValue(1);
+        clearTimeout(playTimerRef.current);
+      } catch (err) {}
+    }
+
+    return () => {
+      try { audioPlayer.pause(); } catch (e) {}
+      clearTimeout(playTimerRef.current);
+    };
+  }, [isPlaying, audioPlayer, currentIndex]);
+
+  // 4. Real-time listener count via Supabase Presence WebSocket
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const channel = supabase.channel('twin-radio-global', {
+      config: { presence: { key: user.id } }
+    });
+
+    channel
+      .on('presence', { event: 'sync' }, () => {
+        const state = channel.presenceState();
+        const count = Object.keys(state).length;
+        setListenerCount(count);
+        console.log(`[Twin Radio] Live listeners tuned in: ${count}`);
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await channel.track({ online_at: new Date().toISOString() });
+        }
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
+
   const togglePlay = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    setIsPlaying(!isPlaying);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    storeTogglePlay();
   };
 
-  if (!isArchitect) {
-    return (
-      <View style={[styles.container, { backgroundColor: '#000' }]}>
-        <LinearGradient colors={['#1a1a1a', '#000']} style={StyleSheet.absoluteFill} />
-        <SafeAreaView style={styles.lockedContainer}>
-          <Ionicons name="lock-closed" size={64} color="#FF3399" />
-          <Text style={styles.lockedTitle}>ARTIST RADIO <Text style={{ color: '#00CCFF' }}>LOCKED</Text></Text>
-          <Text style={styles.lockedDesc}>
-            Broadcasting on the neural network requires a Vibe Architect Certification.
-            Complete the Creator Academy to unlock your frequency.
-          </Text>
-          <TouchableOpacity 
-            style={styles.academyBtn}
-            onPress={() => navigation.navigate('CreatorAcademy')}
-          >
-            <Text style={styles.academyBtnText}>GOTO ACADEMY</Text>
-          </TouchableOpacity>
-        </SafeAreaView>
-      </View>
-    );
-  }
+  const handleNext = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    storeNext();
+  };
+
+  const handlePrev = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    storePrev();
+  };
+
+  // ─── Vibe Gift State ──────────────────────────────────────────────────────
+  const [showGiftTray, setShowGiftTray] = useState(false);
+  const [giftBlooms, setGiftBlooms] = useState([]);
+  const [lastGiftName, setLastGiftName] = useState(null);
+  const giftNotifAnim = useRef(new Animated.Value(0)).current;
+
+  // Show a floating gift notification banner
+  const flashGiftNotif = (name, color) => {
+    setLastGiftName({ name, color });
+    giftNotifAnim.setValue(0);
+    Animated.sequence([
+      Animated.timing(giftNotifAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
+      Animated.delay(1800),
+      Animated.timing(giftNotifAnim, { toValue: 0, duration: 400, useNativeDriver: true }),
+    ]).start();
+  };
+
+  // Trigger a bloom at a random position on screen
+  const spawnBloom = (color) => {
+    const id = Date.now() + Math.random();
+    setGiftBlooms(prev => [...prev, {
+      id,
+      x: Math.random() * (width - 80) + 40,
+      y: Math.random() * (height * 0.5) + height * 0.1,
+      color,
+    }]);
+  };
+
+  // Handle sending a gift from the tray
+  const handleSendGift = async (gift) => {
+    if (!user) return;
+    const { sendGift } = useWalletStore.getState();
+    try {
+      const creatorId = activeTrack?.artist_id || null;
+      const success = await sendGift(user.id, creatorId, gift.price, gift.name || gift.id);
+      if (success) {
+        // Broadcast gift over WS to all radio listeners
+        try {
+          await supabase.channel('twin-radio-global').send({
+            type: 'broadcast',
+            event: 'vibe_gift',
+            payload: {
+              name: gift.id,
+              color: gift.color,
+              sender: user.id,
+            }
+          });
+        } catch (wsErr) {
+          console.log('[Twin Radio] Gift broadcast skipped:', wsErr.message);
+        }
+
+        // Local bloom immediately
+        spawnBloom(gift.color);
+        flashGiftNotif(gift.id, gift.color);
+        setShowGiftTray(false);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    } catch (e) {
+      console.log('[Twin Radio] Gift send error:', e.message);
+    }
+  };
+
+  // Receive gifts from other listeners via WS broadcast
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const giftChannel = supabase.channel('twin-radio-global');
+
+    giftChannel
+      .on('broadcast', { event: 'vibe_gift' }, ({ payload }) => {
+        if (payload.sender === user.id) return; // don't double-bloom own gifts
+        console.log('[Twin Radio] 🎁 Incoming Vibe Gift:', payload.name);
+        spawnBloom(payload.color || '#FF3399');
+        flashGiftNotif(payload.name, payload.color || '#FF3399');
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      })
+      .subscribe();
+
+    return () => {
+      // Don't remove — shared with presence channel. Twin Radio global channel persists.
+    };
+  }, [user?.id]);
 
   return (
     <View style={[styles.container, { backgroundColor: '#000' }]}>
       <StatusBar barStyle="light-content" />
+      
+      {/* Immersive blurred ambient backdrop */}
       <Image 
-        source={{ uri: currentTrack.cover }} 
-        style={[StyleSheet.absoluteFill, { opacity: 0.3 }]} 
-        blurRadius={50}
+        source={{ uri: activeTrack.cover }} 
+        style={[StyleSheet.absoluteFill, { opacity: 0.35 }]} 
+        blurRadius={60}
       />
       <LinearGradient
-        colors={['transparent', 'rgba(0,0,0,0.8)', '#000']}
+        colors={['rgba(0,0,0,0.4)', 'rgba(0,0,0,0.85)', '#000']}
         style={StyleSheet.absoluteFill}
       />
 
       <SafeAreaView style={styles.safeArea}>
+        {/* Header HUD */}
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-down" size={32} color="#fff" />
           </TouchableOpacity>
+          
           <View style={styles.liveBadge}>
-             <Animated.View style={[
-               styles.liveDot, 
-               { 
-                 opacity: livePulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.4] }),
-                 transform: [{ scale: livePulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.5] }) }],
-                 backgroundColor: livePulse.interpolate({ 
-                   inputRange: [0, 1], 
-                   outputRange: ['#FF3399', '#00CCFF'] 
-                 })
-               }
-             ]} />
-             <Text style={styles.liveText}>LIVE FREQUENCY</Text>
+             <View style={styles.liveDot} />
+             <Text style={styles.liveText}>TWIN NETWORK RADIO 24/7</Text>
           </View>
-          <TouchableOpacity style={styles.backBtn}>
-            <Ionicons name="share-outline" size={24} color="#fff" />
-          </TouchableOpacity>
+
+          {/* Live listener count */}
+          <View style={styles.listenerBadge}>
+            <Ionicons name="people" size={12} color="#FF3399" />
+            <Text style={styles.listenerText}>{listenerCount > 0 ? listenerCount.toLocaleString() : '--'}</Text>
+          </View>
         </View>
 
+        {/* Core Audio Player Layout */}
         <Animated.View style={[styles.content, { opacity: fadeAnim, transform: [{ scale: scaleAnim }] }]}>
-          <View style={[styles.coverWrapper, { width: width * 0.8, height: width * 0.8 }]}>
-            <Image source={{ uri: currentTrack.cover }} style={styles.coverImage} />
+          
+          {/* Glowing Glassmorphic Art Ring */}
+          <Animated.View style={[
+            styles.coverWrapper, 
+            { 
+              width: width * 0.72, 
+              height: width * 0.72,
+              transform: [{ scale: albumPulse }]
+            }
+          ]}>
+            <Image source={{ uri: activeTrack.cover }} style={styles.coverImage} />
             <LinearGradient
-              colors={['transparent', 'rgba(0,0,0,0.4)']}
+              colors={['transparent', 'rgba(0, 0, 0, 0.4)']}
               style={styles.coverOverlay}
             />
-          </View>
+            {isPlaying && (
+              <View style={styles.glowRing} pointerEvents="none" />
+            )}
+          </Animated.View>
 
+          {/* Interactive Meta Indicators */}
           <View style={styles.trackInfo}>
-            <Text style={styles.trackTitle}>{currentTrack.title}</Text>
-            <Text style={styles.trackArtist}>{currentTrack.artist}</Text>
+            <Text style={styles.trackTitle} numberOfLines={1}>{activeTrack.title}</Text>
+            <Text style={styles.trackArtist}>{activeTrack.artist}</Text>
             <View style={styles.frequencyBadge}>
-               <Text style={styles.frequencyText}>{currentTrack.frequency}</Text>
+               <Text style={styles.frequencyText}>{activeTrack.frequency}</Text>
             </View>
           </View>
 
-          <FrequencyVisualizer />
+          {/* Active Audio Rhythm Visualizer */}
+          <FrequencyVisualizer isPlaying={isPlaying} />
 
+          {/* Player Navigation controls */}
           <View style={styles.controls}>
             <TouchableOpacity style={styles.secondaryControl}>
-              <Ionicons name="shuffle-outline" size={24} color="rgba(255,255,255,0.6)" />
+              <Ionicons name="shuffle-outline" size={24} color="rgba(255,255,255,0.4)" />
             </TouchableOpacity>
             
-            <TouchableOpacity style={styles.primaryControl}>
+            <TouchableOpacity style={styles.primaryControl} onPress={handlePrev}>
                <Ionicons name="play-back" size={32} color="#fff" />
             </TouchableOpacity>
 
@@ -195,35 +411,115 @@ const ArtistRadioMainScreen = ({ navigation }) => {
                 colors={['#FF3399', '#7B2FFF']}
                 style={styles.playGradient}
               >
-                <Ionicons name={isPlaying ? "pause" : "play"} size={40} color="#fff" />
+                <Ionicons name={isPlaying ? "pause" : "play"} size={40} color="#fff" style={{ marginLeft: isPlaying ? 0 : 4 }} />
               </LinearGradient>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.primaryControl}>
+            <TouchableOpacity style={styles.primaryControl} onPress={handleNext}>
                <Ionicons name="play-forward" size={32} color="#fff" />
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.secondaryControl}>
-              <Ionicons name="repeat-outline" size={24} color="rgba(255,255,255,0.6)" />
+              <Ionicons name="repeat-outline" size={24} color="rgba(255,255,255,0.4)" />
             </TouchableOpacity>
           </View>
 
+          {/* Broadcast Telemetry */}
           <View style={styles.footer}>
              <TouchableOpacity style={styles.footerAction}>
                 <Ionicons name="heart-outline" size={24} color="#fff" />
-                <Text style={styles.footerLabel}>1.2K</Text>
+                <Text style={styles.footerLabel}>{activeTrack.likes > 0 ? activeTrack.likes.toLocaleString() : '--'}</Text>
              </TouchableOpacity>
              <TouchableOpacity style={styles.footerAction}>
                 <Ionicons name="people-outline" size={24} color="#fff" />
-                <Text style={styles.footerLabel}>438</Text>
+                <Text style={styles.footerLabel}>{listenerCount > 0 ? `${listenerCount} live` : '--'}</Text>
              </TouchableOpacity>
-             <TouchableOpacity style={styles.footerAction}>
-                <Ionicons name="flash-outline" size={24} color="#00CCFF" />
-                <Text style={[styles.footerLabel, { color: '#00CCFF' }]}>SYNC</Text>
+
+             {/* Vibe Gift Button */}
+             <TouchableOpacity
+               style={[styles.footerAction, styles.giftFooterBtn]}
+               onPress={() => {
+                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                 setShowGiftTray(!showGiftTray);
+               }}
+             >
+               <LinearGradient
+                 colors={showGiftTray ? ['#FF3399', '#7B2FFF'] : ['rgba(255,51,153,0.15)', 'rgba(123,47,255,0.15)']}
+                 style={styles.giftBtnGrad}
+               >
+                 <MaterialCommunityIcons name="gift" size={20} color={showGiftTray ? '#fff' : '#FF3399'} />
+               </LinearGradient>
+               <Text style={[styles.footerLabel, { color: '#FF3399' }]}>GIFT</Text>
+             </TouchableOpacity>
+
+             <TouchableOpacity
+               style={styles.footerAction}
+               onPress={() => navigation.navigate('RadioSubmit')}
+             >
+                <MaterialCommunityIcons name="upload" size={24} color="#7B2FFF" />
+                <Text style={[styles.footerLabel, { color: '#7B2FFF' }]}>SUBMIT</Text>
+             </TouchableOpacity>
+             <TouchableOpacity 
+               style={styles.footerAction} 
+               onPress={() => {
+                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+                 showMiniPlayer();
+                 navigation.goBack();
+               }}
+             >
+                <MaterialCommunityIcons name="radio" size={24} color="#00CCFF" />
+                <Text style={[styles.footerLabel, { color: '#00CCFF' }]}>MINI</Text>
              </TouchableOpacity>
           </View>
         </Animated.View>
+
+        {/* Vibe Gift Tray */}
+        <View style={styles.giftTrayAnchor}>
+          <QuickGiftStrip
+            visible={showGiftTray}
+            onSend={handleSendGift}
+            onClose={() => setShowGiftTray(false)}
+          />
+        </View>
+
       </SafeAreaView>
+
+      {/* Gift Particle Blooms — render above everything */}
+      {giftBlooms.map(bloom => (
+        <GiftParticleBloom
+          key={bloom.id}
+          x={bloom.x}
+          y={bloom.y}
+          color={bloom.color}
+          onComplete={() => setGiftBlooms(prev => prev.filter(b => b.id !== bloom.id))}
+        />
+      ))}
+
+      {/* Floating Gift Notification Banner */}
+      {lastGiftName && (
+        <Animated.View style={[
+          styles.giftNotifBanner,
+          {
+            opacity: giftNotifAnim,
+            transform: [{
+              translateY: giftNotifAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [-20, 0]
+              })
+            }]
+          }
+        ]} pointerEvents="none">
+          <LinearGradient
+            colors={[lastGiftName.color + '33', 'rgba(0,0,0,0.6)']}
+            style={StyleSheet.absoluteFill}
+            borderRadius={16}
+          />
+          <MaterialCommunityIcons name="gift" size={16} color={lastGiftName.color} />
+          <Text style={[styles.giftNotifText, { color: lastGiftName.color }]}>
+            Vibe Gift • {lastGiftName.name.toUpperCase()}
+          </Text>
+        </Animated.View>
+      )}
     </View>
   );
 };
@@ -251,25 +547,44 @@ const styles = StyleSheet.create({
   liveBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 51, 153, 0.2)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    backgroundColor: 'rgba(0, 204, 255, 0.12)',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#00CCFF',
+    shadowColor: '#00CCFF',
+    shadowRadius: 10,
+    shadowOpacity: 0.3
+  },
+  listenerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 51, 153, 0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#FF3399',
+    borderColor: 'rgba(255, 51, 153, 0.3)',
+    gap: 5,
+  },
+  listenerText: {
+    color: '#FF3399',
+    fontSize: 11,
+    fontWeight: '800',
   },
   liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#FF3399',
-    marginRight: 8,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#00CCFF',
+    marginRight: 9,
   },
   liveText: {
-    color: '#FF3399',
-    fontSize: 10,
+    color: '#00CCFF',
+    fontSize: 9,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 2,
   },
   content: {
     flex: 1,
@@ -280,12 +595,14 @@ const styles = StyleSheet.create({
   coverWrapper: {
     borderRadius: 40,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 20 },
-    shadowOpacity: 0.5,
-    shadowRadius: 30,
-    elevation: 10,
-    marginBottom: 40,
+    shadowColor: '#FF3399',
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.45,
+    shadowRadius: 24,
+    elevation: 12,
+    marginBottom: 35,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.1)'
   },
   coverImage: {
     width: '100%',
@@ -294,28 +611,39 @@ const styles = StyleSheet.create({
   coverOverlay: {
     ...StyleSheet.absoluteFillObject,
   },
+  glowRing: {
+    ...StyleSheet.absoluteFillObject,
+    borderWidth: 3,
+    borderColor: '#00CCFF',
+    borderRadius: 40,
+    opacity: 0.6
+  },
   trackInfo: {
     alignItems: 'center',
-    marginBottom: 40,
+    marginBottom: 35,
+    paddingHorizontal: 10
   },
   trackTitle: {
     color: '#fff',
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: '900',
     textAlign: 'center',
     marginBottom: 8,
+    letterSpacing: 1
   },
   trackArtist: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 16,
-    fontWeight: '600',
+    color: 'rgba(255,255,255,0.55)',
+    fontSize: 15,
+    fontWeight: '700',
     marginBottom: 12,
   },
   frequencyBadge: {
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(0, 204, 255, 0.1)',
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.2)'
   },
   frequencyText: {
     color: '#00CCFF',
@@ -325,9 +653,11 @@ const styles = StyleSheet.create({
   visualizerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 120,
-    gap: 6,
-    marginBottom: 40,
+    justifyContent: 'center',
+    height: 100,
+    gap: 5,
+    marginBottom: 35,
+    width: '100%'
   },
   visualizerBar: {
     width: 4,
@@ -338,18 +668,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
-    marginBottom: 60,
+    marginBottom: 45,
   },
   playButton: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    padding: 4,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    padding: 3,
+    backgroundColor: 'rgba(255,255,255,0.15)',
   },
   playGradient: {
     flex: 1,
-    borderRadius: 41,
+    borderRadius: 39,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -364,14 +694,15 @@ const styles = StyleSheet.create({
     height: 40,
     justifyContent: 'center',
     alignItems: 'center',
+    opacity: 0.7
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'space-around',
     width: '100%',
-    paddingTop: 20,
+    paddingTop: 18,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.05)',
+    borderTopColor: 'rgba(255,255,255,0.06)',
   },
   footerAction: {
     alignItems: 'center',
@@ -382,41 +713,44 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
-  lockedContainer: {
-    flex: 1,
+  giftFooterBtn: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  giftBtnGrad: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 40,
+    borderWidth: 1,
+    borderColor: 'rgba(255,51,153,0.3)',
   },
-  lockedTitle: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: '900',
-    letterSpacing: 4,
-    marginTop: 24,
-    marginBottom: 16,
-    textAlign: 'center',
+  giftTrayAnchor: {
+    position: 'absolute',
+    bottom: 90,
+    right: 20,
+    zIndex: 2500,
   },
-  lockedDesc: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 40,
-  },
-  academyBtn: {
-    height: 56,
-    paddingHorizontal: 32,
+  giftNotifBanner: {
+    position: 'absolute',
+    top: 110,
+    left: 30,
+    right: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 14,
     borderRadius: 16,
-    backgroundColor: '#7B2FFF',
-    justifyContent: 'center',
-    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    overflow: 'hidden',
+    zIndex: 5000,
   },
-  academyBtnText: {
-    color: '#fff',
-    fontSize: 12,
+  giftNotifText: {
+    fontSize: 13,
     fontWeight: '900',
-    letterSpacing: 2,
+    letterSpacing: 1,
   },
 });
 

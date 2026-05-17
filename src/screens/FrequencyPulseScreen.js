@@ -13,30 +13,41 @@ import {
   Platform,
   RefreshControl
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { useTheme } from '../hooks/useTheme';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNotificationStore } from '../store/useNotificationStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useRadioStore } from '../store/useRadioStore';
+import SafeAvatar from '../components/SafeAvatar';
 
 const { width, height } = Dimensions.get('window');
 
 const EngagementNodeItem = ({ node, index, width, vibe }) => {
+  const isFocused = useIsFocused();
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    Animated.loop(
+    if (!isFocused) {
+      anim.stopAnimation();
+      return;
+    }
+
+    const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(anim, { toValue: 1, duration: 2000 + (index * 200), useNativeDriver: true }),
         Animated.timing(anim, { toValue: 0, duration: 2000 + (index * 200), useNativeDriver: true }),
       ])
-    ).start();
-  }, [index]);
+    );
+    
+    animation.start();
+    return () => animation.stop();
+  }, [index, isFocused]);
 
   const translateY = anim.interpolate({
     inputRange: [0, 1],
@@ -80,11 +91,16 @@ const EngagementNodes = ({ notifications }) => {
 };
 
 const NeuralPulseVisualizer = ({ intensity }) => {
+  const isFocused = useIsFocused();
   const bars = Array.from({ length: 20 });
   const animations = useRef(bars.map(() => new Animated.Value(Math.random() * 20 + 10))).current;
 
   useEffect(() => {
+    let isActive = true;
+    
     const animate = () => {
+      if (!isActive || !isFocused) return;
+      
       const animations_list = animations.map((anim) => {
         return Animated.timing(anim, {
           toValue: Math.random() * (20 + intensity * 40) + 10,
@@ -93,11 +109,20 @@ const NeuralPulseVisualizer = ({ intensity }) => {
         });
       });
 
-      Animated.parallel(animations_list).start(() => animate());
+      Animated.parallel(animations_list).start(({ finished }) => {
+        if (finished) animate();
+      });
     };
 
-    animate();
-  }, [intensity]);
+    if (isFocused) {
+      animate();
+    }
+
+    return () => {
+      isActive = false;
+      animations.forEach(anim => anim.stopAnimation());
+    };
+  }, [intensity, isFocused]);
 
   return (
     <View style={styles.visualizerContainer}>
@@ -154,9 +179,18 @@ const NodeItem = ({ node, onDisconnect }) => {
 const FrequencyPulseScreen = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const { colors, isDark, vibe } = useTheme();
-  const { user } = useAuthStore();
-  const { notifications, loading, fetchNotifications, markAsRead, subscribeToNotifications, unreadCount } = useNotificationStore();
-  const { nodes, fetchNodes, disconnectNode } = useFrequencyStore();
+  const isMiniPlayerVisible = useRadioStore(state => state.isMiniPlayerVisible);
+  const user = useAuthStore(state => state?.user);
+  const notifications = useNotificationStore(state => state?.notifications ?? []);
+  const loading = useNotificationStore(state => state?.loading ?? false);
+  const fetchNotifications = useNotificationStore(state => state?.fetchNotifications);
+  const markAsRead = useNotificationStore(state => state?.markAsRead);
+  const subscribeToNotifications = useNotificationStore(state => state?.subscribeToNotifications);
+  const unreadCount = useNotificationStore(state => state?.unreadCount ?? 0);
+
+  const nodes = useFrequencyStore(state => state?.nodes ?? []);
+  const fetchNodes = useFrequencyStore(state => state?.fetchNodes);
+  const disconnectNode = useFrequencyStore(state => state?.disconnectNode);
   
   const [activeFilter, setActiveFilter] = useState('all');
   const [refreshing, setRefreshing] = useState(false);
@@ -283,7 +317,7 @@ const FrequencyPulseScreen = ({ navigation }) => {
               <Text style={styles.emptyText}>No frequency nodes detected.</Text>
             </View>
           )}
-          <View style={{ height: insets.bottom + 100 }} />
+          <View style={{ height: insets.bottom + (isMiniPlayerVisible ? 220 : 100) }} />
         </ScrollView>
       );
     }
@@ -293,7 +327,7 @@ const FrequencyPulseScreen = ({ navigation }) => {
         data={filteredNotifications}
         keyExtractor={item => item.id}
         renderItem={renderNotification}
-        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 100 }]}
+        contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + (isMiniPlayerVisible ? 220 : 100) }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl 

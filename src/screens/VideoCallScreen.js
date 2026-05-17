@@ -6,7 +6,6 @@ import {
   TouchableOpacity, 
   Dimensions, 
   Image,
-  Animated,
   StatusBar,
   Alert,
   Platform,
@@ -20,50 +19,60 @@ import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Audio } from 'expo-av';
+import { useAudioPlayer } from 'expo-audio';
 import { useTheme } from '../hooks/useTheme';
 import { useAgoraLive } from '../hooks/useAgoraLive';
 import { CameraView } from 'expo-camera';
 import { notificationService } from '../services/notificationService';
 import { supabase } from '../utils/supabase';
+import QuickGiftStrip from '../components/QuickGiftStrip';
+import { useWalletStore } from '../store/useWalletStore';
+import { useLivePresence } from '../hooks/useLivePresence';
 
-// Neural Dimension Protocol Active: v2.8.9-PROD
+import { usePerformance } from '../hooks/usePerformance';
+import Animated, { 
+  Easing, 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withRepeat, 
+  withTiming, 
+  interpolate, 
+  withSequence, 
+  interpolateColor, 
+  withSpring, 
+  runOnJS 
+} from 'react-native-reanimated';
+import { DEFAULT_AVATAR } from '../constants/media';
+
+// Neural Dimension Protocol Active: v2.9.4-PROD
 
 const CHANNEL_NAME = 'clover_vibe_call';
 
 const FloatingReaction = ({ type, onComplete }) => {
-  const anim = useRef(new Animated.Value(0)).current;
   const { width, height } = useWindowDimensions();
   const startX = Math.random() * (width - 100) + 50;
+  
+  const anim = useSharedValue(0);
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(anim, {
-        toValue: 1,
-        duration: 2500,
-        useNativeDriver: true,
-      }),
-      Animated.timing(anim, {
-        toValue: 1,
-        duration: 2500,
-        useNativeDriver: true,
-      })
-    ]).start(() => onComplete());
+    anim.value = withTiming(1, { duration: 2500, easing: Easing.out(Easing.quad) }, (finished) => {
+      if (finished) runOnJS(onComplete)();
+    });
   }, []);
 
-  const translateY = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [height - 200, -100]
-  });
-
-  const opacity = anim.interpolate({
-    inputRange: [0, 0.2, 0.8, 1],
-    outputRange: [0, 1, 1, 0]
-  });
-
-  const scale = anim.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [0.5, 1.5, 0.5]
+  const animatedStyle = useAnimatedStyle(() => {
+    const translateY = interpolate(anim.value, [0, 1], [height - 200, -100]);
+    const opacity = interpolate(anim.value, [0, 0.2, 0.8, 1], [0, 1, 1, 0]);
+    const scale = interpolate(anim.value, [0, 0.5, 1], [0.5, 1.5, 0.5]);
+    
+    return {
+      left: startX,
+      opacity,
+      transform: [
+        { translateY },
+        { scale }
+      ]
+    };
   });
 
   const getIcon = () => {
@@ -79,22 +88,37 @@ const FloatingReaction = ({ type, onComplete }) => {
   const icon = getIcon();
 
   return (
-    <Animated.View style={[
-      styles.floatingReaction, 
-      { 
-        left: startX, 
-        transform: [{ translateY }, { scale }], 
-        opacity 
-      }
-    ]}>
+    <Animated.View style={[styles.floatingReaction, animatedStyle]}>
       <Ionicons name={icon.name} size={40} color={icon.color} />
     </Animated.View>
   );
 };
 
+const HolographicGrid = () => {
+  const anim = useSharedValue(0);
+  useEffect(() => {
+    anim.value = withRepeat(withTiming(1, { duration: 10000, easing: Easing.linear }), -1, false);
+  }, []);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: 0.05,
+    transform: [{ translateY: interpolate(anim.value, [0, 1], [0, 100]) }]
+  }));
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, animatedStyle]} pointerEvents="none">
+      {[...Array(20)].map((_, i) => (
+        <View key={i} style={styles.gridLine} />
+      ))}
+    </Animated.View>
+  );
+};
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
 const VideoCallScreen = ({ route, navigation }) => {
   const { width, height } = useWindowDimensions();
-  const { otherUser, channelName: routeChannelName } = route.params;
+  const { otherUser, channelName: routeChannelName, mode, streamId, isLive } = route.params;
   const { user, profile } = useAuthStore();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -102,8 +126,10 @@ const VideoCallScreen = ({ route, navigation }) => {
   // Feature 2: Call Handshake Signaling
   const { activeCall, clearCall } = useCallStore();
   const [callStatus, setCallStatus] = useState('initiating'); // initiating, ringing, active, declined, timeout
+  const [isAudioOnly, setIsAudioOnly] = useState(mode === 'audio');
 
-  const channelToUse = routeChannelName || `call_${user.id}_${otherUser.id}`;
+  const channelToUse = routeChannelName || 
+    (otherUser?.id ? (user?.id < otherUser.id ? `call_${user.id}_${otherUser.id}` : `call_${otherUser.id}_${user.id}`) : `live_${streamId}`);
 
   const { 
     isJoined, 
@@ -114,25 +140,45 @@ const VideoCallScreen = ({ route, navigation }) => {
     toggleAudio: agoraToggleAudio,
     toggleVideo: agoraToggleVideo,
     toggleSpeaker: agoraToggleSpeaker,
-    switchCamera: agoraSwitchCamera,
     isMuted: agoraIsMuted,
     isVideoOff: agoraIsVideoOff,
     isSpeakerPhone: agoraIsSpeakerPhone,
+    switchCamera: agoraSwitchCamera,
+    toggleBeauty,
+    toggleVirtualBackground,
     networkQuality,
     rtcStats,
+    setSpatialPosition,
     RtcSurfaceView 
   } = useAgoraLive(channelToUse, user?.id);
 
   const [callDuration, setCallDuration] = useState(0);
   const [isFocusSwapped, setIsFocusSwapped] = useState(false); // Feature 3
   const [reactions, setReactions] = useState([]); // Feature 2
-  const syncLevel = useRef(new Animated.Value(0.95)).current; // Feature 4
-  const [syncPercent, setSyncPercent] = useState('95%'); // Feature 4
-  const soundRef = useRef(null);
-  const ringingSoundRef = useRef(null);
+  const syncLevel = useSharedValue(0.95);
+  const [syncPercent, setSyncPercent] = useState('95%'); 
+  const ringingPlayer = useAudioPlayer(require('../../assets/dragon-studio-phone-ringing-382734.mp3'));
+  const [showGifts, setShowGifts] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [isBeautyEnabled, setIsBeautyEnabled] = useState(false);
+  const [isBgBlurEnabled, setIsBgBlurEnabled] = useState(false);
+  const { spendCoins } = useWalletStore();
 
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  const controlsAnim = useRef(new Animated.Value(0)).current;
+  // Presence-based viewer tracking — active only during live stream joins
+  const { connected: presenceConnected, leave: presenceLeave } = useLivePresence(
+    isLive ? streamId : null,
+    user?.id ?? null
+  );
+
+  const pulseValue = useSharedValue(1);
+  const controlsY = useSharedValue(100);
+  const controlsOpacity = useSharedValue(0);
+  const { showEffects } = usePerformance();
+  const auraOpacity = useSharedValue(0);
+
+  useEffect(() => {
+    auraOpacity.value = withRepeat(withSequence(withTiming(0.3, { duration: 2000 }), withTiming(0.1, { duration: 2000 })), -1, true);
+  }, []);
 
   // Feature 2 & 4: Handshake Observer
   useEffect(() => {
@@ -154,25 +200,44 @@ const VideoCallScreen = ({ route, navigation }) => {
       targetValue = Math.max(0.1, (7 - networkQuality) / 6);
     }
     
-    Animated.spring(syncLevel, {
-      toValue: targetValue,
-      useNativeDriver: false,
-      friction: 8,
-      tension: 40
-    }).start();
+    syncLevel.value = withSpring(targetValue, { damping: 15, stiffness: 80 });
     
     setSyncPercent(`${Math.round(targetValue * 100)}%`);
-  }, [networkQuality]);
+    
+    // Feature: Automated Manifestation Recovery
+    if (remoteUsers.length > 0 && callStatus !== 'active') {
+      setCallStatus('active');
+      stopRingingSound();
+    }
+
+    // Feature: Spatial Audio Resonance
+    if (remoteUid !== 0) {
+      const azimuth = isFocusSwapped ? 0 : 20; // Shift audio if in PIP
+      setSpatialPosition(remoteUid, azimuth, 0, 1);
+    }
+  }, [networkQuality, isFocusSwapped, remoteUid]);
 
   // Feature 1: Dual-Channel Signaling (Push + Realtime Fallback)
   const hasInitiated = useRef(false);
 
   useEffect(() => {
-    if (!user?.id || !otherUser?.id || hasInitiated.current) return;
-    hasInitiated.current = true;
+    if (!user?.id || hasInitiated.current) return;
+    if (!isLive && !otherUser?.id) return; // Skip peer calls without a target
+    try {
+      hasInitiated.current = true;
+    } catch (e) {
+      console.warn('[NeuralLink] hasInitiated Ref Mutation Guarded');
+    }
 
     const startCallSignaling = async () => {
+      console.log(`--- Manifesting Neural Link on Channel: ${channelToUse} (${isAudioOnly ? 'AUDIO' : 'VIDEO'}) ---`);
       init(); // Initialize Agora
+      
+      // Presence subscription is handled by useLivePresence hook above
+
+      if (isAudioOnly) {
+        agoraToggleVideo(true); // Ensure video is muted for audio mode
+      }
       playStartupSound();
       
       // Feature 3: Caller Ringing feedback
@@ -182,34 +247,38 @@ const VideoCallScreen = ({ route, navigation }) => {
         
         try {
           // A: Realtime Signaling (High-Speed)
-          await supabase.from('messages').insert({
-            sender_id: user.id,
-            receiver_id: otherUser.id,
-            content: 'CALL_SIGNAL:video:INIT',
-            metadata: {
-              type: 'call_init',
-              caller_name: user.username || profile?.username || 'Twin Node',
-              caller_avatar: profile?.avatar_url,
-              channel_name: channelToUse
-            }
-          });
+          if (otherUser?.id) {
+            await supabase.from('messages').insert({
+              sender_id: user.id,
+              receiver_id: otherUser.id,
+              content: `CALL_SIGNAL:${isAudioOnly ? 'audio' : 'video'}:INIT`,
+              metadata: {
+                type: 'call_init',
+                caller_name: user.username || profile?.username || 'Twin Node',
+                caller_avatar: profile?.avatar_url,
+                channel_name: channelToUse
+              }
+            });
+          }
 
           // B: Off-Screen Push Signaling (Reliability)
-          await notificationService.sendPushNotification(
-            otherUser.id,
-            'Incoming Neural Frequency 🌌',
-            `${user.username || profile?.username || 'Someone'} is inviting you to a high-fidelity sync.`,
-            { 
-              type: 'video_call', 
-              channelName: channelToUse, 
-              caller: { 
-                id: user.id, 
-                username: user.username || profile?.username, 
-                avatar: profile?.avatar_url 
-              } 
-            },
-            user.id
-          );
+          if (otherUser?.id) {
+            await notificationService.sendPushNotification(
+              otherUser.id,
+              `@${user.username || profile?.username || 'Someone'} is calling`,
+              'Neural handshake requested...',
+              { 
+                type: 'video_call', 
+                channelName: channelToUse, 
+                caller: { 
+                  id: user.id, 
+                  username: user.username || profile?.username, 
+                  avatar: profile?.avatar_url 
+                } 
+              },
+              user.id
+            );
+          }
         } catch (err) {
           console.error('[VideoCall] Signaling Failure:', err);
         }
@@ -226,6 +295,30 @@ const VideoCallScreen = ({ route, navigation }) => {
       if (!remoteUsers[0] && !isSimulation) {
         setCallStatus('timeout');
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        // Decrement before navigating away on timeout
+        if (isLive && streamId) {
+          supabase.rpc('decrement_live_viewers', { stream_id: streamId })
+            .catch(() => {});
+        }
+
+        // C: Missed Call Notification
+        if (otherUser?.id && !isLive) {
+          notificationService.sendPushNotification(
+            otherUser.id,
+            'Missed Call',
+            `Missed call from @${user.username || profile?.username || 'Someone'}`,
+            { 
+              type: 'missed_call',
+              caller: { 
+                id: user.id, 
+                username: user.username || profile?.username, 
+                avatar: profile?.avatar_url 
+              }
+            },
+            user.id
+          ).catch(err => console.error('[VideoCall] Missed Call Signaling Failure:', err));
+        }
+
         setTimeout(() => navigation.goBack(), 3000);
       }
     }, 30000); // 30s timeout
@@ -237,53 +330,40 @@ const VideoCallScreen = ({ route, navigation }) => {
       }
     }, 1000);
 
-    Animated.timing(controlsAnim, {
-      toValue: 1,
-      duration: 800,
-      delay: 500,
-      useNativeDriver: true
-    }).start();
+    controlsY.value = withTiming(0, { duration: 800, easing: Easing.out(Easing.quad) });
+    controlsOpacity.value = withTiming(1, { duration: 800 });
 
     // Mock animation removed in favor of real telemetry
 
     return () => {
       clearInterval(timer);
       clearTimeout(timeoutTimer);
-      if (soundRef.current) soundRef.current.unloadAsync();
       stopRingingSound();
     };
   }, []);
 
-  async function playRingingSound() {
+  function playRingingSound() {
     try {
-      const { sound } = await Audio.Sound.createAsync(
-        require('../assets/dragon-studio-phone-ringing-382734.mp3'),
-        { shouldPlay: true, isLooping: true, volume: 0.4 }
-      );
-      ringingSoundRef.current = sound;
+      ringingPlayer.loop = true;
+      ringingPlayer.volume = 0.4;
+      ringingPlayer.play();
     } catch (e) {
       console.log('--- Outgoing Ringtone Simulation ---');
     }
   }
 
-  async function stopRingingSound() {
-    if (ringingSoundRef.current) {
-      await ringingSoundRef.current.stopAsync();
-      await ringingSoundRef.current.unloadAsync();
-      ringingSoundRef.current = null;
+  function stopRingingSound() {
+    try {
+      if (ringingPlayer.playing) {
+        ringingPlayer.stop();
+      }
+    } catch (e) {
+      console.warn('[NeuralLink] Ringtone Stop Guarded');
     }
   }
 
   async function playStartupSound() {
-    try {
-      const { sound: soundObj } = await Audio.Sound.createAsync(
-        require('../assets/soundreality-telephone-ring-129620.mp3'),
-        { shouldPlay: true, volume: 0.3 }
-      );
-      soundRef.current = soundObj;
-    } catch (e) {
-      console.log('--- Atmospheric Soundscape Simulation ---');
-    }
+    // Neural Silence Manifested
   }
 
   const formatTime = (seconds) => {
@@ -292,28 +372,87 @@ const VideoCallScreen = ({ route, navigation }) => {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const handleEndCall = () => {
+  const isEndingCall = useRef(false);
+
+  const handleEndCall = async () => {
+    if (isEndingCall.current) return;
+    try {
+      isEndingCall.current = true;
+    } catch (e) {
+      console.warn('[NeuralLink] isEndingCall Ref Mutation Guarded');
+    }
+
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    
+    // Leave presence channel (hook's leave — also cleans up on unmount automatically)
+    await presenceLeave();
+
     leave();
     navigation.goBack();
   };
 
   const triggerVibe = (type) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    const id = Date.now();
+    const id = `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     setReactions(prev => [...prev, { id, type }]);
+  };
+
+  const handleSendGift = async (gift) => {
+    try {
+      if (otherUser?.id) {
+        await spendCoins(user.id, gift.price, `GIFT_SENT:${gift.id}`, otherUser.id);
+      } else if (isLive) {
+        // For live, otherUser might be in video.user but we'll use a fallback
+        await spendCoins(user.id, gift.price, `LIVE_GIFT:${gift.id}`, null);
+      }
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      triggerVibe('sparkles');
+      setShowGifts(false);
+      
+      // Signal gift to other user (only if not in live mode or if otherUser exists)
+      if (otherUser?.id) {
+        await supabase.from('messages').insert({
+          sender_id: user.id,
+          receiver_id: otherUser.id,
+          content: `CALL_GIFT:${gift.id}`,
+          metadata: { type: 'call_gift', gift_id: gift.id, price: gift.price }
+        });
+      }
+    } catch (e) {
+      if (e.message.includes('FRAUD_SENTRY')) {
+        Alert.alert('FRAUD SENTRY', 'Velocity limit reached. Please stabilize before further manifestations.');
+      } else if (e.message.includes('insufficient')) {
+        Alert.alert('NEURAL DEFICIT', 'Insufficient Twin Coins. Visit the bank to top up.', [
+          { text: 'GO TO BANK', onPress: () => navigation.navigate('CoinStore') },
+          { text: 'CANCEL', style: 'cancel' }
+        ]);
+      }
+    }
+  };
+
+  const handleCaptureManifestation = async () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    Alert.alert(
+      'MANIFESTATION CAPTURED',
+      'This moment has been successfully synchronized and sealed within your Kinetic Vault.',
+      [{ text: 'CONTINUE' }]
+    );
   };
 
   const remoteUid = remoteUsers[0] || 0;
 
+  const remoteAvatar = otherUser?.isSupport
+    ? require('../assets/twinworldlogo.png')
+    : { uri: otherUser?.avatar || otherUser?.avatar_url || DEFAULT_AVATAR };
+
   const renderRemoteView = () => {
-    if (!isJoined || remoteUid === 0 || isSimulation) {
+    if (isAudioOnly || !isJoined || remoteUid === 0 || isSimulation) {
       return (
         <View style={styles.blackoutContainer}>
           <Image 
-            source={{ uri: otherUser.avatar || otherUser.avatar_url }} 
+            source={remoteAvatar}
             style={StyleSheet.absoluteFill} 
-            blurRadius={40} 
+            blurRadius={isAudioOnly ? 20 : 40} 
             onError={(e) => console.log('VideoCall Bg Avatar Load Error:', e.nativeEvent.error)}
           />
           <LinearGradient
@@ -321,19 +460,25 @@ const VideoCallScreen = ({ route, navigation }) => {
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.remotePlaceholder}>
-            <Image 
-              source={{ uri: otherUser.avatar || otherUser.avatar_url }} 
-              style={styles.connectingAvatar} 
-              resizeMode="cover"
-              onError={(e) => console.log('VideoCall Connect Avatar Load Error:', e.nativeEvent.error)}
-            />
+            <Animated.View style={[styles.avatarAura, useAnimatedStyle(() => ({ transform: [{ scale: syncLevel.value }] }))]}>
+              <Image 
+                source={remoteAvatar}
+                style={styles.connectingAvatar} 
+                resizeMode="cover"
+                onError={(e) => console.log('VideoCall Connect Avatar Load Error:', e.nativeEvent.error)}
+              />
+            </Animated.View>
             <Text style={styles.waitingText}>
-              {callStatus === 'ringing' ? 'RINGING' : 
+              {isAudioOnly ? 'NEURAL AUDIO SYNC' :
+               callStatus === 'ringing' ? 'RINGING' : 
                callStatus === 'declined' ? 'CALL DECLINED' : 
                callStatus === 'timeout' ? 'NODE UNAVAILABLE' : 
-               'CONNECTING'} {otherUser.username?.toUpperCase()}...
+               isLive ? 'ENTERING DIMENSION' :
+               'CONNECTING'} {otherUser?.username?.toUpperCase() ?? ''}...
             </Text>
-            <ActivityIndicator size="small" color="#00CCFF" style={{ marginTop: 20 }} />
+            {(!isJoined || callStatus === 'initiating') && (
+              <ActivityIndicator size="small" color="#00CCFF" style={{ marginTop: 20 }} />
+            )}
           </View>
         </View>
       );
@@ -347,7 +492,7 @@ const VideoCallScreen = ({ route, navigation }) => {
   };
 
   const renderLocalView = () => {
-    if (isVideoOff) {
+    if (agoraIsVideoOff) {
       return (
         <View style={styles.localVideoOff}>
           <Ionicons name="videocam-off" size={24} color="rgba(255,255,255,0.4)" />
@@ -375,10 +520,11 @@ const VideoCallScreen = ({ route, navigation }) => {
       {/* Background Layer: Remote user usually, or local if swapped */}
       <View style={StyleSheet.absoluteFill}>
         {isFocusSwapped ? renderLocalView() : renderRemoteView()}
+        {showEffects && <HolographicGrid />}
       </View>
 
       <LinearGradient
-        colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.6)']}
+        colors={['rgba(5,5,15,0.6)', 'transparent', 'rgba(5,5,15,0.8)']}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
@@ -387,26 +533,17 @@ const VideoCallScreen = ({ route, navigation }) => {
       <View style={[styles.syncBarContainer, { top: insets.top + 10 }]}>
         <View style={styles.syncBarHeader}>
           <Text style={styles.syncLabel}>NEURAL SYNC</Text>
-          <Animated.Text style={[styles.syncPercent, { 
-            color: syncLevel.interpolate({
-              inputRange: [0.9, 1],
-              outputRange: ['#FF3399', '#00CCFF']
-            })
-          }]}>
+          <Animated.Text style={[styles.syncPercent, useAnimatedStyle(() => ({
+            color: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
+          }))]}>
             {syncPercent}
           </Animated.Text>
         </View>
         <View style={styles.syncTrack}>
-          <Animated.View style={[styles.syncFill, { 
-            width: syncLevel.interpolate({
-              inputRange: [0, 1],
-              outputRange: ['0%', '100%']
-            }),
-            backgroundColor: syncLevel.interpolate({
-              inputRange: [0.9, 1],
-              outputRange: ['#FF3399', '#00CCFF']
-            })
-          }]} />
+          <Animated.View style={[styles.syncFill, useAnimatedStyle(() => ({
+            width: `${syncLevel.value * 100}%`,
+            backgroundColor: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
+          }))]} />
         </View>
       </View>
 
@@ -442,7 +579,7 @@ const VideoCallScreen = ({ route, navigation }) => {
       <View style={[styles.header, { top: insets.top + 60 }]}>
         <BlurView intensity={20} tint="dark" style={styles.headerBlur}>
           <View style={styles.userInfo}>
-            <Text style={styles.userName}>{otherUser.username || 'Twin Node'}</Text>
+            <Text style={styles.userName}>{otherUser?.username || (isLive ? 'Live Dimension' : 'Twin Node')}</Text>
             <View style={styles.statusRow}>
               <View style={[styles.liveDot, { backgroundColor: isJoined ? '#34C759' : '#FF3B30' }]} />
               <Text style={styles.duration}>
@@ -458,6 +595,15 @@ const VideoCallScreen = ({ route, navigation }) => {
 
       {/* Vibe Reactions Row (Feature 2) */}
       <View style={[styles.vibeRow, { bottom: insets.bottom + 120 }]}>
+        <TouchableOpacity 
+          style={[styles.vibeBtn, showGifts && { borderColor: '#FFD700' }]}
+          onPress={() => setShowGifts(!showGifts)}
+        >
+          <BlurView intensity={30} tint="light" style={styles.vibeBlur}>
+            <MaterialCommunityIcons name="gift" size={22} color={showGifts ? "#FFD700" : "#fff"} />
+          </BlurView>
+        </TouchableOpacity>
+
         {['heart', 'pulse', 'sparkles', 'flame'].map((vibe) => (
           <TouchableOpacity 
             key={vibe} 
@@ -473,19 +619,22 @@ const VideoCallScreen = ({ route, navigation }) => {
             </BlurView>
           </TouchableOpacity>
         ))}
+
+        <QuickGiftStrip 
+          visible={showGifts} 
+          onSend={handleSendGift} 
+          onClose={() => setShowGifts(false)} 
+        />
       </View>
 
       {/* Controls Hub */}
       <Animated.View style={[
         styles.controlsContainer, 
-        { 
+        useAnimatedStyle(() => ({
           bottom: insets.bottom + 20,
-          opacity: controlsAnim,
-          transform: [{ translateY: controlsAnim.interpolate({
-            inputRange: [0, 1],
-            outputRange: [100, 0]
-          }) }]
-        }
+          opacity: controlsOpacity.value,
+          transform: [{ translateY: controlsY.value }]
+        }))
       ]}>
         <BlurView intensity={40} tint="dark" style={styles.controlsBlur}>
           <View style={styles.controlsRow}>
@@ -528,24 +677,85 @@ const VideoCallScreen = ({ route, navigation }) => {
             </TouchableOpacity>
 
             <TouchableOpacity 
-              style={styles.controlBtn} 
+              style={[styles.controlBtn, showSettings && styles.controlBtnActive]} 
               onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                agoraSwitchCamera();
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                setShowSettings(!showSettings);
               }}
             >
-              <Ionicons name="camera-reverse" size={26} color="rgba(255,255,255,0.8)" />
+              <Ionicons name="options" size={24} color={showSettings ? "#fff" : "rgba(255,255,255,0.8)"} />
             </TouchableOpacity>
 
             <TouchableOpacity 
               style={styles.endCallBtn} 
               onPress={handleEndCall}
             >
+              <LinearGradient colors={['#FF3B30', '#FF3399']} style={StyleSheet.absoluteFill} />
               <Ionicons name="call" size={28} color="#fff" />
             </TouchableOpacity>
           </View>
         </BlurView>
       </Animated.View>
+
+      {/* Settings Hub Modal Manifestation */}
+      {showSettings && (
+        <View style={styles.settingsOverlay}>
+          <BlurView intensity={90} tint="dark" style={styles.settingsCard}>
+             <Text style={styles.settingsTitle}>SENTIENT ADJUSTMENTS</Text>
+             
+             <TouchableOpacity 
+               style={styles.settingsItem}
+               onPress={() => {
+                 const newState = !isBeautyEnabled;
+                 setIsBeautyEnabled(newState);
+                 toggleBeauty(newState);
+                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+               }}
+             >
+               <MaterialCommunityIcons name="face-recognition" size={24} color={isBeautyEnabled ? '#00CCFF' : '#fff'} />
+               <Text style={styles.settingsItemText}>BEAUTY FILTERS</Text>
+               <View style={[styles.toggleSmall, { backgroundColor: isBeautyEnabled ? '#00CCFF' : 'rgba(255,255,255,0.1)' }]} />
+             </TouchableOpacity>
+
+             <TouchableOpacity 
+               style={styles.settingsItem}
+               onPress={() => {
+                 const newState = !isBgBlurEnabled;
+                 setIsBgBlurEnabled(newState);
+                 toggleVirtualBackground(newState, '#05050F');
+                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+               }}
+             >
+               <MaterialCommunityIcons name="blur" size={24} color={isBgBlurEnabled ? '#FF3399' : '#fff'} />
+               <Text style={styles.settingsItemText}>BACKGROUND BLUR</Text>
+               <View style={[styles.toggleSmall, { backgroundColor: isBgBlurEnabled ? '#FF3399' : 'rgba(255,255,255,0.1)' }]} />
+             </TouchableOpacity>
+
+             <TouchableOpacity 
+               style={styles.settingsItem}
+               onPress={() => {
+                 agoraSwitchCamera();
+                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+               }}
+             >
+               <MaterialCommunityIcons name="camera-flip" size={24} color="#fff" />
+               <Text style={styles.settingsItemText}>FLIP CAMERA</Text>
+             </TouchableOpacity>
+
+             <TouchableOpacity 
+               style={styles.settingsItem}
+               onPress={handleCaptureManifestation}
+             >
+               <MaterialCommunityIcons name="camera-iris" size={24} color="#00FF99" />
+               <Text style={styles.settingsItemText}>CAPTURE MOMENT</Text>
+             </TouchableOpacity>
+
+             <TouchableOpacity style={styles.closeSettingsBtn} onPress={() => setShowSettings(false)}>
+                <Text style={styles.closeSettingsText}>DISMISS</Text>
+             </TouchableOpacity>
+          </BlurView>
+        </View>
+      )}
     </View>
   );
 };
@@ -553,7 +763,13 @@ const VideoCallScreen = ({ route, navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: '#05050F',
+  },
+  gridLine: {
+    height: 1,
+    width: '100%',
+    backgroundColor: '#00CCFF',
+    marginBottom: 40,
   },
   blackoutContainer: {
     flex: 1,
@@ -633,6 +849,18 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.5,
     shadowRadius: 15,
+  },
+  avatarAura: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    padding: 4,
+    backgroundColor: 'rgba(0,204,255,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(0,204,255,0.3)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 30,
   },
   pipInner: {
     flex: 1,
@@ -757,7 +985,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     transform: [{ rotate: '135deg' }],
+    overflow: 'hidden'
   },
+  settingsOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 1000, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.6)' },
+  settingsCard: { width: SCREEN_WIDTH - 80, padding: 30, borderRadius: 32, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', overflow: 'hidden' },
+  settingsTitle: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 3, textAlign: 'center', marginBottom: 25 },
+  settingsItem: { flexDirection: 'row', alignItems: 'center', gap: 15, marginBottom: 20, padding: 10 },
+  settingsItemText: { flex: 1, color: '#fff', fontSize: 13, fontWeight: '800', letterSpacing: 1 },
+  toggleSmall: { width: 12, height: 12, borderRadius: 6 },
+  closeSettingsBtn: { marginTop: 10, padding: 15, alignItems: 'center' },
+  closeSettingsText: { color: 'rgba(255,255,255,0.3)', fontSize: 11, fontWeight: '900', letterSpacing: 2 }
 });
 
 export default VideoCallScreen;

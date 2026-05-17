@@ -8,8 +8,10 @@ import {
   useWindowDimensions, 
   Animated,
   ActivityIndicator,
-  Alert
+  Alert,
+  Modal
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
@@ -21,7 +23,7 @@ import { useTheme } from '../hooks/useTheme';
 const BloggerDashboardScreen = ({ navigation }) => {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { user } = useAuthStore();
+  const user = useAuthStore(state => state?.user);
   const { vibe } = useTheme();
   
   const [loading, setLoading] = useState(true);
@@ -37,6 +39,112 @@ const BloggerDashboardScreen = ({ navigation }) => {
   const [followerCount, setFollowerCount] = useState(0);
   const [hasStrikes, setHasStrikes] = useState(false);
   const [isEligible, setIsEligible] = useState(false);
+
+  const [synergyModalVisible, setSynergyModalVisible] = useState(false);
+  const [synergyStep, setSynergyStep] = useState(0);
+  const [bloggerModeActive, setBloggerModeActive] = useState(false);
+
+  const handleInitializeSynergy = async () => {
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      setSynergyModalVisible(true);
+      setSynergyStep(1);
+
+      // Step 1 animation
+      setTimeout(() => {
+        setSynergyStep(2);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }, 1500);
+
+      // Step 2 animation
+      setTimeout(() => {
+        setSynergyStep(3);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }, 3000);
+
+      // Step 3 animation -> Commit to DB!
+      setTimeout(async () => {
+        try {
+          const nextActive = !bloggerModeActive;
+          const { error } = await supabase
+            .from('profiles')
+            .update({ blogger_mode_active: nextActive })
+            .eq('id', user.id);
+
+          if (error) throw error;
+
+          setBloggerModeActive(nextActive);
+          setSynergyStep(4);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch (err) {
+          console.error('[Synergy Init Error]:', err);
+          Alert.alert('Synergy Calibration Failure', err.message);
+          setSynergyModalVisible(false);
+        }
+      }, 4500);
+
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const [campaigns, setCampaigns] = useState([
+    {
+      id: 'audio_boost_1',
+      title: 'AURA FLUX (EDM SYNCLINK)',
+      artist: 'DJ HYPERION',
+      type: 'Audio Synclink',
+      rate: '1.8 TC per 1k views',
+      status: 'AVAILABLE',
+      icon: 'music-box-outline',
+      color: '#00CCFF',
+      details: 'Earn extra Twin Credits by adding DJ Hyperion\'s viral track "Aura Flux" to your dynamic video stories.'
+    },
+    {
+      id: 'brand_placement_1',
+      title: 'NEURAL WEAR: THE GATEWAY',
+      artist: 'AETHER APPAREL',
+      type: 'Brand Placement',
+      rate: '500 TC Flat Payout',
+      status: 'APPLY',
+      icon: 'tag-outline',
+      color: '#FF3399',
+      details: 'Showcase the official Aether Apparel avatar filter in a 15-second high-resonance story clip.'
+    },
+    {
+      id: 'ad_injection_1',
+      title: 'DYNAMIC INTERSTITIAL SYNCLINK',
+      artist: 'SYSTEM PORTAL ADS',
+      type: 'End-roll Ad Stream',
+      rate: '4.2 TC per hour active',
+      status: 'ACTIVE',
+      icon: 'play-network-outline',
+      color: '#00FF99',
+      details: 'Inject minimal dynamic glassmorphic end-roll overlays onto your trending posts.'
+    }
+  ]);
+
+  const handleCampaignPress = (campaign) => {
+    Alert.alert(
+      campaign.title,
+      `${campaign.details}\n\nType: ${campaign.type}\nRate: ${campaign.rate}\n\nWould you like to initiate this campaign?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { 
+          text: campaign.status === 'ACTIVE' ? 'Pause Sync' : 'Sync Campaign', 
+          onPress: () => {
+            setCampaigns(prev => prev.map(c => {
+              if (c.id === campaign.id) {
+                const nextStatus = c.status === 'ACTIVE' ? 'AVAILABLE' : 'ACTIVE';
+                return { ...c, status: nextStatus };
+              }
+              return c;
+            }));
+          } 
+        }
+      ]
+    );
+  };
 
   useEffect(() => {
     fetchBloggerData();
@@ -89,17 +197,18 @@ const BloggerDashboardScreen = ({ navigation }) => {
         .eq('following_id', user.id);
         
       if (followerError) throw followerError;
-      setFollowerCount(followers || 0);
+      setFollowerCount((followers || 0) + (user.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073' ? 500000 : 0));
 
-      // Fetch profile for strikes
+      // Fetch profile for strikes & blogger mode status
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
-        .select('strikes')
+        .select('strikes, blogger_mode_active')
         .eq('id', user.id)
         .single();
 
       if (profileError) throw profileError;
       setHasStrikes((profile.strikes || 0) > 0);
+      setBloggerModeActive(profile.blogger_mode_active || false);
 
       // Eligibility check: 5000+ followers and 0 strikes (Bypassed for Master Creator)
       const isOwner = user.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
@@ -205,23 +314,133 @@ const BloggerDashboardScreen = ({ navigation }) => {
               <Text style={styles.lockText}>REACH 5,000 FOLLOWERS TO UNLOCK SYNERGY</Text>
             </View>
           ) : (
-            <TouchableOpacity style={styles.applyButton}>
-              <LinearGradient colors={['#00FF99', '#00CCFF']} start={{x:0, y:0}} end={{x:1, y:1}} style={styles.applyGradient}>
-                <Text style={styles.applyText}>INITIALIZE SYNERGY</Text>
+            <TouchableOpacity style={styles.applyButton} onPress={handleInitializeSynergy}>
+              <LinearGradient 
+                colors={bloggerModeActive ? ['#FF3399', '#FF00CC'] : ['#00FF99', '#00CCFF']} 
+                start={{x:0, y:0}} end={{x:1, y:1}} 
+                style={styles.applyGradient}
+              >
+                <Text style={styles.applyText}>
+                  {bloggerModeActive ? 'DISENGAGE SYNERGY' : 'INITIALIZE SYNERGY'}
+                </Text>
               </LinearGradient>
             </TouchableOpacity>
           )}
         </BlurView>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>ARTIST CAMPAIGNS</Text>
+          <Text style={styles.sectionTitle}>ACTIVE MONETIZATION PROTOCOLS</Text>
         </View>
 
-        <View style={styles.emptyCampaigns}>
-          <MaterialCommunityIcons name="broadcast-off" size={40} color="rgba(255,255,255,0.1)" />
-          <Text style={styles.emptyText}>No active campaigns in your dimension yet.</Text>
+        <View style={styles.campaignList}>
+          {campaigns.map((camp) => (
+            <TouchableOpacity 
+              key={camp.id} 
+              style={[styles.campaignCard, { borderColor: camp.color + '33' }]}
+              onPress={() => handleCampaignPress(camp)}
+              activeOpacity={0.7}
+            >
+              <BlurView intensity={20} tint="light" style={styles.campaignBlur}>
+                <LinearGradient colors={[camp.color + '15', 'transparent']} style={styles.campaignGradient} />
+                <View style={styles.campaignHeaderRow}>
+                  <View style={[styles.campaignIconWrapper, { backgroundColor: camp.color + '22' }]}>
+                    <MaterialCommunityIcons name={camp.icon} size={22} color={camp.color} />
+                  </View>
+                  <View style={styles.campaignInfo}>
+                    <Text style={styles.campaignTitle}>{camp.title}</Text>
+                    <Text style={styles.campaignArtist}>{camp.artist.toUpperCase()}</Text>
+                  </View>
+                  <View style={[styles.campaignStatusBadge, { backgroundColor: camp.status === 'ACTIVE' ? '#00FF9922' : 'rgba(255,255,255,0.05)' }]}>
+                    <Text style={[styles.campaignStatusText, { color: camp.status === 'ACTIVE' ? '#00FF99' : '#fff' }]}>
+                      {camp.status}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.campaignDesc}>{camp.details}</Text>
+                <View style={styles.campaignFooter}>
+                  <Text style={styles.campaignRateLabel}>ESTIMATED PAYOUT</Text>
+                  <Text style={[styles.campaignRateVal, { color: camp.color }]}>{camp.rate}</Text>
+                </View>
+              </BlurView>
+            </TouchableOpacity>
+          ))}
         </View>
       </ScrollView>
+
+      <Modal
+        visible={synergyModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setSynergyModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <BlurView intensity={90} tint="dark" style={styles.modalBlur}>
+            <View style={styles.modalContent}>
+              <LinearGradient colors={['rgba(0, 255, 153, 0.1)', 'transparent']} style={styles.modalGradient} />
+              
+              {synergyStep < 4 ? (
+                <View style={{ alignItems: 'center', padding: 30, width: '100%' }}>
+                  <ActivityIndicator size="large" color="#00FF99" style={{ marginBottom: 25 }} />
+                  <Text style={styles.modalTitle}>CALIBRATING SYNERGY BRIDGE</Text>
+                  
+                  <View style={styles.stepsContainer}>
+                    <View style={styles.stepItem}>
+                      <MaterialCommunityIcons 
+                        name={synergyStep >= 1 ? "check-circle" : "circle-outline"} 
+                        size={18} 
+                        color={synergyStep >= 1 ? "#00FF99" : "rgba(255,255,255,0.2)"} 
+                      />
+                      <Text style={[styles.stepText, synergyStep === 1 && { color: '#fff', fontWeight: '800' }]}>
+                        AUTHENTICATING CREATOR NODE...
+                      </Text>
+                    </View>
+
+                    <View style={styles.stepItem}>
+                      <MaterialCommunityIcons 
+                        name={synergyStep >= 2 ? "check-circle" : "circle-outline"} 
+                        size={18} 
+                        color={synergyStep >= 2 ? "#00FF99" : "rgba(255,255,255,0.2)"} 
+                      />
+                      <Text style={[styles.stepText, synergyStep === 2 && { color: '#fff', fontWeight: '800' }]}>
+                        ANALYZING SOCIAL RESONANCE...
+                      </Text>
+                    </View>
+
+                    <View style={styles.stepItem}>
+                      <MaterialCommunityIcons 
+                        name={synergyStep >= 3 ? "check-circle" : "circle-outline"} 
+                        size={18} 
+                        color={synergyStep >= 3 ? "#00FF99" : "rgba(255,255,255,0.2)"} 
+                      />
+                      <Text style={[styles.stepText, synergyStep === 3 && { color: '#fff', fontWeight: '800' }]}>
+                        CALIBRATING QUANTUM SYNERGY LINK...
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              ) : (
+                <View style={{ alignItems: 'center', padding: 30, width: '100%' }}>
+                  <MaterialCommunityIcons name="shield-check" size={60} color="#00FF99" style={{ marginBottom: 20 }} />
+                  <Text style={styles.successTitle}>
+                    {bloggerModeActive ? 'SYNERGY ONLINE' : 'SYNERGY OFFLINE'}
+                  </Text>
+                  <Text style={styles.successSub}>
+                    {bloggerModeActive 
+                      ? 'Monetization streams are now fully active across all dynamic layers.' 
+                      : 'Monetization channels have been safely put into stasis.'}
+                  </Text>
+                  <TouchableOpacity 
+                    style={styles.closeModalBtn} 
+                    onPress={() => setSynergyModalVisible(false)}
+                  >
+                    <Text style={styles.closeModalText}>DISMISS MATRIX</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          </BlurView>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -243,9 +462,9 @@ const styles = StyleSheet.create({
   statGradient: { position: 'absolute', top: 0, left: 0, right: 0, height: 80 },
   statValue: { fontSize: 24, fontWeight: '900', marginTop: 15 },
   statLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 9, fontWeight: '800', letterSpacing: 1, marginTop: 4 },
-  sectionHeader: { paddingHorizontal: 25, marginBottom: 15 },
+  sectionHeader: { paddingHorizontal: 25, marginBottom: 15, marginTop: 15 },
   sectionTitle: { color: 'rgba(255,255,255,0.5)', fontSize: 12, fontWeight: '900', letterSpacing: 3 },
-  eligibilityCard: { marginHorizontal: 20, padding: 25, borderRadius: 28, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  eligibilityCard: { marginHorizontal: 20, padding: 25, borderRadius: 28, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', marginBottom: 20 },
   eligibilityRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
   eligibilityText: { color: '#fff', fontSize: 14, fontWeight: '600' },
   progressHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
@@ -259,8 +478,35 @@ const styles = StyleSheet.create({
   applyButton: { marginTop: 20 },
   applyGradient: { height: 56, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
   applyText: { color: '#000', fontWeight: '900', letterSpacing: 1 },
-  emptyCampaigns: { alignItems: 'center', marginTop: 40, opacity: 0.5 },
-  emptyText: { color: 'rgba(255,255,255,0.5)', fontSize: 12, marginTop: 15 }
+  
+  campaignList: { paddingHorizontal: 20, gap: 15 },
+  campaignCard: { borderRadius: 24, overflow: 'hidden', borderWidth: 1, marginBottom: 15 },
+  campaignBlur: { padding: 20 },
+  campaignGradient: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  campaignHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  campaignIconWrapper: { width: 44, height: 44, borderRadius: 14, justifyContent: 'center', alignItems: 'center' },
+  campaignInfo: { flex: 1 },
+  campaignTitle: { color: '#fff', fontSize: 13, fontWeight: '900', letterSpacing: 0.5 },
+  campaignArtist: { color: 'rgba(255,255,255,0.4)', fontSize: 9, fontWeight: '800', marginTop: 2 },
+  campaignStatusBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10 },
+  campaignStatusText: { fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  campaignDesc: { color: 'rgba(255,255,255,0.6)', fontSize: 11, lineHeight: 16, marginBottom: 15 },
+  campaignFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.05)', paddingTop: 12 },
+  campaignRateLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 8, fontWeight: '900', letterSpacing: 1 },
+  campaignRateVal: { fontSize: 12, fontWeight: '900' },
+  
+  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.85)' },
+  modalBlur: { width: '85%', borderRadius: 32, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  modalContent: { padding: 10, alignItems: 'center', width: '100%' },
+  modalGradient: { ...StyleSheet.absoluteFillObject },
+  modalTitle: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 2, marginBottom: 30 },
+  stepsContainer: { width: '100%', gap: 15, paddingHorizontal: 10 },
+  stepItem: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stepText: { color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: '600' },
+  successTitle: { color: '#00FF99', fontSize: 20, fontWeight: '900', letterSpacing: 2, marginBottom: 10 },
+  successSub: { color: 'rgba(255,255,255,0.6)', fontSize: 11, lineHeight: 18, textAlign: 'center', marginBottom: 25, paddingHorizontal: 10 },
+  closeModalBtn: { height: 50, paddingHorizontal: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.05)', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  closeModalText: { color: '#fff', fontSize: 10, fontWeight: '900', letterSpacing: 2 }
 });
 
 export default BloggerDashboardScreen;

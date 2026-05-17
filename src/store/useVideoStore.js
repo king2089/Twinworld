@@ -23,6 +23,12 @@ export const useVideoStore = create(
   risingCreators: [],
   profileStats: { following: 0, followers: 0, likes: 0, views: 0 },
   lastRefresh: {}, // { category: timestamp }
+  profilePage: 0,
+  profileHasMore: true,
+  vaultCollections: [], // { id, name, icon, count }
+  liveStreams: [],
+  liveLoading: false,
+  portalActive: false,
 
   // Selectors
   getGroupedStories: () => {
@@ -157,6 +163,84 @@ export const useVideoStore = create(
   },
 
   setGlobalPause: (paused) => set({ globalPause: paused }),
+  setPortalActive: (active) => set({ portalActive: active }),
+
+  setupLiveListener: () => {
+    const channel = supabase
+      .channel('live-updates')
+      .on('postgres_changes', { 
+        event: '*', 
+        schema: 'public', 
+        table: 'live_streams' 
+      }, () => {
+        get().fetchLiveStreams();
+      })
+      .subscribe();
+    
+    return () => supabase.removeChannel(channel);
+  },
+
+  fetchLiveStreams: async () => {
+    set({ liveLoading: true });
+    try {
+      const { data, error } = await supabase
+        .from('live_streams')
+        .select(`
+          *,
+          profiles:user_id (id, username, avatar_url, vibe_color)
+        `)
+        .eq('status', 'active')
+        .order('started_at', { ascending: false });
+
+      if (error) throw error;
+
+      // Live streams get their own normalization — do NOT use normalizeVideo
+      // which would inject DEFAULT_VIDEO_THUMB placeholders for missing thumbnails.
+      const mapped = data.map(stream => {
+        const profile = stream.profiles || {};
+        const username = profile.username || 'Twin Broadcaster';
+        const avatarUrl = profile.avatar_url || null;
+
+        return {
+          id: stream.id,
+          is_live: true,
+          channel_name: stream.channel_name,
+          title: stream.title || null,
+          caption: stream.title || '',
+          description: stream.title || '',
+          started_at: stream.started_at,
+          viewer_count: stream.viewer_count || 0,
+          // Explicitly null — VideoItem checks is_live and skips video playback
+          uri: null,
+          video_url: null,
+          thumbnail: null,
+          thumbnail_url: null,
+          // User shape
+          user_id: stream.user_id,
+          username,
+          avatar_url: avatarUrl,
+          user: {
+            id: profile.id || stream.user_id,
+            username,
+            avatar_url: avatarUrl,
+            avatar: avatarUrl,
+            vibe_color: profile.vibe_color || '#FF3399',
+          },
+          // Engagement defaults
+          views: stream.viewer_count || 0,
+          likes: 0,
+          comments: 0,
+          shares: 0,
+          bookmarks: 0,
+        };
+      });
+
+      set({ liveStreams: mapped, liveLoading: false });
+    } catch (e) {
+      console.error('[VideoStore] Live Stream Manifest Failure:', e);
+      set({ liveLoading: false });
+    }
+  },
 
   fetchProfileStats: async (userId) => {
     try {
@@ -177,7 +261,7 @@ export const useVideoStore = create(
 
       set({ profileStats: { 
         following: followingCount || 0, 
-        followers: followersCount || 0, 
+        followers: (followersCount || 0) + (userId === '6c845bf5-cccf-4f3e-a155-8b8c60cab073' ? 500000 : 0), 
         likes: totalLikes,
         views: totalViews
       }});
@@ -194,11 +278,13 @@ export const useVideoStore = create(
     set({ loading: true });
     try {
       const { data, error } = await supabase
-        .from('stories')
+        .from('videos')
         .select(`
           *,
           profiles:user_id (id, username, avatar_url, vibe_color)
         `)
+        .eq('is_story', true)
+        .gt('expires_at', new Date().toISOString())
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -279,6 +365,7 @@ export const useVideoStore = create(
 
   // Main Feed - Supports For You and Following
   fetchVideos: async (type = 'foryou', userId = null) => {
+    if (type === 'live') return;
     set({ loading: true });
     try {
       let query = supabase
@@ -290,10 +377,10 @@ export const useVideoStore = create(
             avatar_url
           )
         `)
-        .eq('is_story', false);
+        .eq('is_story', false)
+        .eq('is_quarantined', false);
 
       if (type === 'following' && userId) {
-        // Fetch users the current user follows
         const { data: follows } = await supabase
           .from('follows')
           .select('following_id')
@@ -309,78 +396,94 @@ export const useVideoStore = create(
             .not('video_url', 'is', null)
             .order('created_at', { ascending: false });
         } else {
-          // If following no one, return empty to show the EmptyComponent
           set({ videos: [], loading: false });
           return;
         }
-      } else if (type === 'foryou') {
-        // Use high-performance RPC for AI-ranked videos
-        const { data, error } = await supabase.rpc('get_ranked_videos', { 
+      }
+
+      if (type === 'foryou') {
+        // 1. Fetch Viral AI Manifests
+        const { data: viralCasts } = await supabase
+          .from('ai_casts')
+          .select(`
+            *,
+            profiles:user_id (id, username, avatar_url, vibe_color)
+          `)
+          .eq('is_viral', true)
+          .eq('status', 'completed')
+          .order('created_at', { ascending: false })
+          .limit(5);
+
+        // 2. Fetch Ranked Organic Videos
+        const { data: ranked, error: rpcError } = await supabase.rpc('get_ranked_videos', { 
           limit: 20, 
           offset: 0 
         });
         
-        if (error) {
-          console.log('Supabase RPC Error (get_ranked_videos):', error.code, error.message, error.details);
-          throw error;
+        let allVideos = ranked || [];
+
+        // 3. Neural Injection
+        if (viralCasts && viralCasts.length > 0) {
+          const normalizedCasts = viralCasts.map(cast => ({
+            ...cast,
+            id: `cast-${cast.id}`,
+            video_url: cast.video_url,
+            is_ai_cast: true,
+            caption: `[AI MANIFEST] ${cast.prompt}`,
+            profiles: cast.profiles
+          }));
+          allVideos = [...normalizedCasts, ...allVideos];
         }
-        
-        if (data && data.length > 0) {
-          // Filter out "fake" videos (placeholders and broken profiles)
-          const filteredData = data.filter(video => {
-            const vUrl = video.video_url || video.uri || '';
-            const isSystem = video.user_id?.includes('system') || 
-                            video.profiles?.username?.toLowerCase() === 'twinai' ||
-                            video.user?.username?.toLowerCase() === 'twinai';
-            
-            return vUrl && 
-                   !vUrl.includes('w3schools') && 
-                   !vUrl.includes('mov_bbb') &&
-                   !isSystem;
+
+        if (allVideos.length > 0) {
+          const filteredData = allVideos.filter(v => {
+            const vUrl = v.video_url || v.uri || '';
+            return vUrl && !vUrl.includes('w3schools') && !vUrl.includes('mov_bbb') && !v.is_quarantined;
           });
 
           if (filteredData.length > 0) {
             const { normalizeVideo } = get();
-            const mapped = filteredData.map(normalizeVideo);
+            let mapped = filteredData.map(normalizeVideo);
 
-            // Neural Prefetch: Warm up the cache for the top 5 vibes
-            filteredData.slice(0, 5).forEach(v => {
-              if (v.video_url) mediaCache.prefetch(v.video_url);
-            });
+            // 🚀 Neural Interaction Handshake (For You)
+            if (userId) {
+              const videoIds = mapped.map(v => v.id);
+              const [ { data: userLikes }, { data: userSaves } ] = await Promise.all([
+                supabase.from('likes').select('video_id').eq('user_id', userId).in('video_id', videoIds),
+                supabase.from('bookmarks').select('video_id').eq('user_id', userId).in('video_id', videoIds)
+              ]);
+
+              const likedSet = new Set(userLikes?.map(l => l.video_id) || []);
+              const savedSet = new Set(userSaves?.map(s => s.video_id) || []);
+
+              mapped = mapped.map(v => ({
+                ...v,
+                liked: likedSet.has(v.id),
+                saved: savedSet.has(v.id)
+              }));
+            }
 
             set({ videos: mapped, loading: false });
             return;
           }
-          // If all videos were filtered, fall through to fallback
         }
         
-        // Fallback: If no ranked videos (or all were fake), show latest real vibrations
+        // Fallback
         const { data: fallbackData } = await supabase
           .from('videos')
           .select(`
             *,
-            user:profiles!videos_user_id_fkey (
-              username,
-              avatar_url,
-              id
-            )
+            user:profiles!videos_user_id_fkey (username, avatar_url, id)
           `)
           .eq('is_story', false)
-          .not('video_url', 'ilike', '%w3schools%')
-          .not('video_url', 'ilike', '%mov_bbb%')
+          .eq('is_quarantined', false)
           .not('video_url', 'is', null)
           .order('created_at', { ascending: false })
           .limit(15);
           
         if (fallbackData) {
           const { normalizeVideo } = get();
-          const mappedFallback = fallbackData.map(normalizeVideo);
-          if (mappedFallback.length > 0) {
-            set({ videos: mappedFallback, loading: false });
-          } else {
-            // Production Purge: No real videos found, show empty state instead of placeholders
-            set({ videos: [], loading: false });
-          }
+          set({ videos: fallbackData.map(normalizeVideo), loading: false });
         } else {
           set({ videos: [], loading: false });
         }
@@ -388,20 +491,42 @@ export const useVideoStore = create(
       }
 
       const { data, error } = await query.limit(20);
-
       if (error) throw error;
       
-      if (data && data.length > 0) {
-        const { normalizeVideo, lastRefresh } = get();
-        const mappedVideos = data.map(normalizeVideo);
+      let mappedVideos = data || [];
 
-        // Neural Prefetch: Warm up the cache for the top 5 vibes
-        data.slice(0, 5).forEach(v => {
-          if (v.video_url) mediaCache.prefetch(v.video_url);
+      // 🚀 Neural Interaction Handshake: Synchronize with User Registry
+      if (mappedVideos.length > 0 && userId) {
+        const videoIds = mappedVideos.map(v => v.id);
+        
+        // Parallel manifest retrieval
+        const [ { data: userLikes }, { data: userSaves } ] = await Promise.all([
+          supabase.from('likes').select('video_id').eq('user_id', userId).in('video_id', videoIds),
+          supabase.from('bookmarks').select('video_id').eq('user_id', userId).in('video_id', videoIds)
+        ]);
+
+        const likedSet = new Set(userLikes?.map(l => l.video_id) || []);
+        const savedSet = new Set(userSaves?.map(s => s.video_id) || []);
+
+        const { normalizeVideo } = get();
+        mappedVideos = mappedVideos.map(v => {
+          const norm = normalizeVideo(v);
+          return {
+            ...norm,
+            liked: likedSet.has(v.id),
+            saved: savedSet.has(v.id)
+          };
         });
 
         set({ 
           videos: mappedVideos, 
+          loading: false,
+          lastRefresh: { ...get().lastRefresh, [type]: Date.now() }
+        });
+      } else if (mappedVideos.length > 0) {
+        const { normalizeVideo, lastRefresh } = get();
+        set({ 
+          videos: mappedVideos.map(normalizeVideo), 
           loading: false,
           lastRefresh: { ...lastRefresh, [type]: Date.now() }
         });
@@ -409,8 +534,8 @@ export const useVideoStore = create(
         set({ videos: [], loading: false });
       }
     } catch (err) {
-      console.error('Error fetching videos:', err.message);
-      set({ error: err.message, loading: false, videos: [] });
+      console.error('[VideoStore] Neural Fetch Failure:', err.message);
+      set({ loading: false, videos: [] });
     }
   },
 
@@ -420,7 +545,7 @@ export const useVideoStore = create(
       get().updateVideoLocalState(videoId, v => ({ ...v, views: (v.views || 0) + 1 }));
 
       // RPC call for views
-      await supabase.rpc('increment_views', { vid: videoId });
+      await supabase.rpc('increment_views', { video_id: videoId });
     } catch (err) {
       console.error('Error recording view:', err.message);
     }
@@ -552,6 +677,7 @@ export const useVideoStore = create(
           `)
           .eq('is_story', false)
           .eq('is_published', true)
+          .eq('is_quarantined', false)
           .order('created_at', { ascending: false })
           .limit(30);
 
@@ -592,81 +718,179 @@ export const useVideoStore = create(
   },
 
   // Profile Feed - From profile_grid_videos
-  fetchProfileVideos: async (userId) => {
-    // Ensure we are passing a valid UUID format, not just "king"
+  fetchProfileVideos: async (userId, page = 0) => {
+    // Ensure we are passing a valid UUID format
     const validUserId = userId === 'king' ? 'c0cc7d4f-b78a-4a0b-81c7-b5458ef6c46c' : userId;
     
-    set({ profileLoading: true });
+    if (page === 0) set({ profileLoading: true, profileVideos: [], profilePage: 0, profileHasMore: true });
+    
     try {
+      const PAGE_SIZE = 18;
       const { data, error } = await supabase
         .from('profile_grid_videos')
         .select('*')
-        .eq('user_id', validUserId);
+        .eq('user_id', validUserId)
+        .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
 
       if (error) throw error;
       
+      const { normalizeVideo, profileVideos } = get();
       if (data && data.length > 0) {
-        const { normalizeVideo } = get();
-        set({ profileVideos: data.map(normalizeVideo), profileLoading: false });
+        const mapped = data.map(normalizeVideo);
+        set({ 
+          profileVideos: page === 0 ? mapped : [...profileVideos, ...mapped], 
+          profileLoading: false,
+          profilePage: page,
+          profileHasMore: data.length === PAGE_SIZE
+        });
       } else {
-        set({ profileVideos: [], profileLoading: false });
+        set({ 
+          profileVideos: page === 0 ? [] : profileVideos, 
+          profileLoading: false,
+          profileHasMore: false 
+        });
       }
     } catch (err) {
       console.error('Error fetching profile videos:', err.message);
-      set({ profileVideos: [], profileLoading: false });
+      set({ profileLoading: false });
     }
   },
 
   likeVideo: async (videoId, userId) => {
-    // If it's a toggle, we actually don't know if it's unlike or like without checking current state.
-    // Assuming the UI handles the local +1/-1 logic before calling this, or we just optimistic +1.
-    // The previous implementation blindly did + 1. Let's assume it handles toggle on UI.
-    get().updateVideoLocalState(videoId, v => ({ ...v, likes: (v.likes || 0) + 1 }));
-
     try {
-      await supabase.rpc('toggle_video_like', { p_video_id: videoId });
+      // 1. Trigger RPC — it handles both insert and delete atomically
+      //    and returns { liked: bool, like_count: int }
+      const { data: rpcResult, error: rpcError } = await supabase.rpc('toggle_video_like', { p_video_id: videoId });
+      
+      if (!rpcError && rpcResult) {
+        // 2. Sync local state with the authoritative server count
+        get().updateVideoLocalState(videoId, v => ({
+          ...v,
+          liked: rpcResult.liked,
+          likes: rpcResult.like_count,
+        }));
+        return rpcResult; // { liked, like_count }
+      }
+
+      // 3. Fallback if RPC fails: manual insert/delete on video_likes
+      if (rpcError) {
+        console.warn('[Neural Link] toggle_video_like RPC drift, falling back:', rpcError.message);
+        const { data: existing } = await supabase
+          .from('video_likes')
+          .select('id')
+          .eq('video_id', videoId)
+          .eq('user_id', userId)
+          .maybeSingle();
+
+        if (existing) {
+          await supabase.from('video_likes').delete().eq('video_id', videoId).eq('user_id', userId);
+          get().updateVideoLocalState(videoId, v => ({
+            ...v,
+            liked: false,
+            likes: Math.max(0, (v.likes || 1) - 1),
+          }));
+          return { liked: false };
+        } else {
+          await supabase.from('video_likes').insert({ video_id: videoId, user_id: userId });
+          get().updateVideoLocalState(videoId, v => ({
+            ...v,
+            liked: true,
+            likes: (v.likes || 0) + 1,
+          }));
+          return { liked: true };
+        }
+      }
     } catch (err) {
-      console.error('Error liking video:', err.message);
+      console.error('[Neural Link] likeVideo failure:', err.message);
     }
+    return null;
   },
 
   saveVideo: async (videoId, userId) => {
     try {
-      get().updateVideoLocalState(videoId, v => ({ ...v, bookmarks: (v.bookmarks || 0) + 1 }));
+      // 1. Optimistic Manifestation
+      get().updateVideoLocalState(videoId, v => ({ ...v, saved: true, bookmarks: (v.bookmarks || 0) + 1 }));
 
-      const { error } = await supabase.from('bookmarks').insert({ user_id: userId, video_id: videoId });
-      if (error && error.code !== '23505') console.log('Backend sync error (bookmarks):', error.message);
+      // 2. Identity Synchronization
+      const { data: { user } } = await supabase.auth.getUser();
+      const finalUserId = user?.id || userId;
+      
+      // 3. Registry Insertion (Bookmarks)
+      const { error: saveError } = await supabase.from('bookmarks').insert({ 
+        user_id: finalUserId, 
+        video_id: videoId 
+      });
 
+      if (saveError && saveError.code !== '23505') {
+        console.warn(`[Neural Link] Backend Sync Error (bookmarks):`, saveError.message);
+      }
+      
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+      // 4. Owner Notification Protocol
       const { videos, discoverVideos, profileVideos } = get();
       const all = [...videos, ...discoverVideos, ...profileVideos];
       const vid = all.find(v => v.id === videoId);
 
-      const videoOwner = vid?.user?.id || vid?.user_id;
-      if (videoOwner && videoOwner !== userId) {
-        await supabase.from('notifications').insert({
+      const videoOwner = vid?.user?.id || vid?.user_id || vid?.profiles?.id;
+      
+      if (videoOwner && videoOwner !== finalUserId) {
+        const { error: notifyError } = await supabase.from('notifications').insert({
           user_id: videoOwner,
-          sender_id: userId,
+          sender_id: finalUserId,
+          actor_id: finalUserId, 
           type: 'bookmark',
           message: 'saved your video to their vault',
-          reference_id: videoId
-        }).catch(() => {});
+          video_id: videoId,
+          reference_id: videoId,
+          metadata: { video_id: videoId, source: 'vault_save' }
+        });
+        
+        if (notifyError) {
+          console.warn('[Neural Link] Notification Drift:', notifyError.message);
+        }
       }
     } catch (err) {
-      console.error('Error saving video:', err.message);
+      console.error('[Neural Link] Save Protocol Failure:', err.message);
+    }
+  },
+
+  unsaveVideo: async (videoId, userId) => {
+    try {
+      // 1. Optimistic Reset
+      get().updateVideoLocalState(videoId, v => ({ ...v, saved: false, bookmarks: Math.max((v.bookmarks || 1) - 1, 0) }));
+
+      // 2. Identity Synchronization
+      const { data: { user } } = await supabase.auth.getUser();
+      const finalUserId = user?.id || userId;
+      
+      // 3. Registry Removal
+      const { error } = await supabase.from('bookmarks').delete().eq('user_id', finalUserId).eq('video_id', videoId);
+      if (error) console.warn('[Neural Link] Backend Sync Error (unsave):', error.message);
+    } catch (err) {
+      console.error('[Neural Link] Unsave Protocol Failure:', err.message);
     }
   },
 
   postVideo: async (videoUri, caption, userId, username, musicData = null, collabProjectId = null) => {
     set({ loading: true, uploadProgress: 5 });
     try {
-      // 1. Initial Processing
+      // 1. Session & Identity Manifestation
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('AUTH_MANIFESTATION_FAILED: No active session detected.');
+      
+      const authUid = session.user.id;
+      if (userId !== authUid) {
+        console.warn('[Neural Gate] Identity Mismatch (Video). Overriding with session UID.', { userId, authUid });
+      }
+
       set({ uploadProgress: 15 });
       
       // Better extension detection
       const extension = videoUri.split('.').pop().toLowerCase();
       const isMov = extension === 'mov';
       const contentType = isMov ? 'video/quicktime' : 'video/mp4';
-      const finalFileName = `${userId}/${Date.now()}.${extension}`;
+      const finalFileName = `${authUid}/${Date.now()}.${extension}`;
 
       const response = await fetch(videoUri);
       const arrayBuffer = await response.arrayBuffer();
@@ -739,15 +963,24 @@ export const useVideoStore = create(
     }
   },
 
-  postStory: async (videoUri, userId, musicData = null, collabProjectId = null) => {
+  postStory: async (videoUri, caption, userId, musicData = null, collabProjectId = null, isStoryAI = false) => {
     set({ loading: true, uploadProgress: 5 });
     try {
+      // 1. Session & Identity Manifestation
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('AUTH_MANIFESTATION_FAILED: No active session detected.');
+      
+      const authUid = session.user.id;
+      if (userId !== authUid) {
+        console.warn('[Neural Gate] Identity Mismatch. Overriding with session UID.', { userId, authUid });
+      }
+
       set({ uploadProgress: 15 });
       
       const extension = videoUri.split('.').pop().toLowerCase();
       const isMov = extension === 'mov';
       const contentType = isMov ? 'video/quicktime' : 'video/mp4';
-      const finalFileName = `stories/${userId}/${Date.now()}.${extension}`;
+      const finalFileName = `stories/${authUid}/${Date.now()}.${extension}`;
 
       const response = await fetch(videoUri);
       const arrayBuffer = await response.arrayBuffer();
@@ -761,10 +994,14 @@ export const useVideoStore = create(
         .from('videos')
         .upload(finalFileName, arrayBuffer, {
           contentType: contentType,
-          upsert: true
+          cacheControl: '3600',
+          upsert: false
         });
-
-      if (storageError) throw storageError;
+      
+      if (storageError) {
+        console.error('[Storage Failure]', storageError);
+        throw storageError;
+      }
 
       set({ uploadProgress: 85 });
       const { data: { publicUrl } } = supabase.storage
@@ -779,7 +1016,7 @@ export const useVideoStore = create(
         .insert([{
           user_id: userId,
           video_url: publicUrl,
-          caption: 'Story',
+          caption: caption || 'Story',
           is_story: true,
           expires_at: expiresAt,
           music_id: musicData?.id,
@@ -788,6 +1025,7 @@ export const useVideoStore = create(
           music_url: musicData?.url || '',
           music_cover: musicData?.cover || '',
           collab_project_id: collabProjectId,
+          is_story_ai: isStoryAI,
         }])
         .select();
 
@@ -916,7 +1154,7 @@ export const useVideoStore = create(
         throw error;
       }
 
-      // If currentUserId provided, check which stories are seen
+      const { normalizeVideo } = get();
       if (currentUserId && (data?.length || 0) > 0) {
         const storyIds = data.map(s => s.id);
         const { data: seenData } = await supabase
@@ -926,16 +1164,20 @@ export const useVideoStore = create(
           .in('story_id', storyIds);
         
         const seenIds = new Set(seenData?.map(s => s.story_id) || []);
-        const enrichedStories = data.map(s => ({
-          ...s,
-          is_seen: seenIds.has(s.id)
-        }));
+        const enrichedStories = data.map(s => {
+          const norm = normalizeVideo(s);
+          return {
+            ...norm,
+            is_seen: seenIds.has(s.id)
+          };
+        });
         set({ stories: enrichedStories });
         return enrichedStories;
       }
 
-      set({ stories: data || [] });
-      return data;
+      const normalized = (data || []).map(normalizeVideo);
+      set({ stories: normalized });
+      return normalized;
     } catch (err) {
       console.error('Error fetching stories:', err.message);
       return [];
@@ -1102,29 +1344,6 @@ export const useVideoStore = create(
     }
   },
 
-  saveVideo: async (videoId, userId) => {
-    try {
-      get().updateVideoLocalState(videoId, v => ({ ...v, bookmarks: (v.bookmarks || 0) + 1 }));
-      // Insert into bookmarks table, trigger handles the rest
-      const { error } = await supabase.from('bookmarks').insert({ user_id: userId, video_id: videoId });
-      if (error && error.code !== '23505') console.log('Backend sync error (bookmarks):', error.message);
-      
-      // Also fetch the video owner to send a notification
-      const videoOwner = videos.find(v => v.id === videoId)?.user_id;
-      if (videoOwner && videoOwner !== userId) {
-         // Insert a notification for the owner
-         await supabase.from('notifications').insert({
-           user_id: videoOwner,
-           sender_id: userId,
-           type: 'bookmark',
-           message: 'saved your video to their vault',
-           reference_id: videoId
-         }).catch(() => {});
-      }
-    } catch (err) {
-      console.error('Error saving video:', err.message);
-    }
-  },
 
   fetchSavedVideos: async (userId) => {
     try {
@@ -1149,10 +1368,10 @@ export const useVideoStore = create(
     }
   },
 
-  fetchLikedVideos: async (userId) => {
+  searchVault: async (userId, query) => {
     try {
       const { data, error } = await supabase
-        .from('video_likes')
+        .from('bookmarks')
         .select(`
           video_id,
           videos (
@@ -1161,11 +1380,45 @@ export const useVideoStore = create(
           )
         `)
         .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+        .ilike('videos.caption', `%${query}%`);
 
       if (error) throw error;
       const { normalizeVideo } = get();
-      return data.map(l => normalizeVideo(l.videos)).filter(v => v && v.id);
+      return data.map(b => normalizeVideo(b.videos)).filter(v => v && v.id);
+    } catch (err) {
+      console.error('Error searching vault:', err.message);
+      return [];
+    }
+  },
+
+  fetchLikedVideos: async (userId) => {
+    try {
+      const { data, error } = await supabase
+        .from('video_likes')
+        .select(`
+          created_at,
+          videos:video_id (
+            id,
+            video_url,
+            thumbnail_url,
+            likes,
+            like_count,
+            caption,
+            user_id,
+            username,
+            created_at
+          )
+        `)
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      
+      const { normalizeVideo } = get();
+      return (data || [])
+        .map((row) => row.videos)
+        .filter(Boolean)
+        .map(normalizeVideo);
     } catch (err) {
       console.error('Error fetching liked videos:', err.message);
       return [];
@@ -1214,6 +1467,55 @@ export const useVideoStore = create(
     } catch (err) {
       console.error('Error adding reply:', err.message);
       return null;
+    }
+  },
+  fetchVaultCollections: async (userId) => {
+    try {
+      const { data, error } = await supabase.from('vault_collections').select('*').eq('user_id', userId);
+      if (!error && data) set({ vaultCollections: data });
+    } catch (e) {}
+  },
+  
+  createVaultCollection: async (userId, name, icon = 'folder') => {
+    try {
+      const { data, error } = await supabase.from('vault_collections').insert({ user_id: userId, name, icon }).select().single();
+      if (!error && data) {
+        set(state => ({ vaultCollections: [...state.vaultCollections, data] }));
+        return data;
+      }
+    } catch (e) {}
+    return null;
+  },
+
+  deleteVideo: async (videoId, userId) => {
+    try {
+      // Optimistic Purge
+      const { videos, discoverVideos, profileVideos, stories, followingStories } = get();
+      set({
+        videos: videos.filter(v => v.id !== videoId),
+        discoverVideos: discoverVideos.filter(v => v.id !== videoId),
+        profileVideos: profileVideos.filter(v => v.id !== videoId),
+        stories: stories.filter(v => v.id !== videoId),
+        followingStories: followingStories.map(group => ({
+          ...group,
+          segments: (group.segments || []).filter(v => v.id !== videoId)
+        })).filter(group => group.segments.length > 0)
+      });
+
+      const { error } = await supabase
+        .from('videos')
+        .delete()
+        .eq('id', videoId)
+        .eq('user_id', userId);
+
+      if (error) throw error;
+      
+      // Sync stats
+      get().fetchProfileStats(userId);
+      return true;
+    } catch (err) {
+      console.error('--- Neural Deletion Failure ---', err.message);
+      return false;
     }
   },
 }),

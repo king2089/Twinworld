@@ -1,8 +1,19 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, Dimensions, Image, TextInput, Alert, ActivityIndicator, Animated, ScrollView, Platform } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, Dimensions, Image, TextInput, Alert, ActivityIndicator, ScrollView, Platform, Animated as RNAnimated } from 'react-native';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming, 
+  withDelay, 
+  withRepeat, 
+  withSequence, 
+  withSpring,
+  interpolate,
+  useDerivedValue
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
+import { Ionicons, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as AuthSession from 'expo-auth-session';
 import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
@@ -10,10 +21,113 @@ import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
 import { appleMusicService } from '../services/appleMusicService';
+import { NeuralBlur } from '../components/NeuralBlur';
 
 const { width, height } = Dimensions.get('window');
 
+const AtmosphericPulse = () => {
+  const pulse = useSharedValue(0);
+
+  useEffect(() => {
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 4000 }),
+        withTiming(0, { duration: 4000 })
+      ),
+      -1,
+      true
+    );
+  }, []);
+
+  const auraStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(pulse.value, [0, 1], [0.05, 0.15]),
+    transform: [{ scale: interpolate(pulse.value, [0, 1], [1, 1.2]) }],
+  }));
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, auraStyle]}>
+      <LinearGradient 
+        colors={['#00CCFF', 'transparent', '#FF3399']} 
+        style={StyleSheet.absoluteFill}
+      />
+    </Animated.View>
+  );
+};
+
+const TutorialCard = ({ children, index, colors, onPress }) => {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(30);
+
+  useEffect(() => {
+    opacity.value = withDelay(index * 200, withTiming(1, { duration: 800 }));
+    translateY.value = withDelay(index * 200, withSpring(0, { damping: 12 }));
+  }, []);
+
+  const cardStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  return (
+    <Animated.View style={cardStyle}>
+      <TouchableOpacity onPress={onPress} activeOpacity={0.8}>
+        <LinearGradient colors={colors} style={styles.tutorialCard}>
+          {children}
+          <View style={styles.moreInfoIndicator}>
+            <Ionicons name="information-circle-outline" size={18} color="rgba(255,255,255,0.4)" />
+          </View>
+        </LinearGradient>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+};
+
+const NeuralAssetCard = () => {
+  return (
+    <View style={styles.graphicCardWrapper}>
+      <LinearGradient 
+        colors={['#7B2FFF', '#FF3399', '#00CCFF']} 
+        start={{x: 0, y: 0}} 
+        end={{x: 1, y: 1}} 
+        style={styles.graphicCard}
+      >
+        <View style={styles.graphicCardOverlay}>
+          <View style={styles.graphicCardHeader}>
+            <Text style={styles.graphicCardTitle}>TWIN WORLD</Text>
+            <MaterialCommunityIcons name="integrated-circuit-chip" size={24} color="#FFE600" />
+          </View>
+          <View style={styles.graphicCardBody}>
+            <Text style={styles.graphicCardNumber}>**** **** **** 2026</Text>
+            <Text style={styles.graphicCardLabel}>NEURAL CREATOR NODE</Text>
+          </View>
+          <View style={styles.graphicCardFooter}>
+            <Text style={styles.graphicCardStatus}>ACTIVE FREQUENCY</Text>
+            <View style={styles.graphicCardPulse} />
+          </View>
+        </View>
+      </LinearGradient>
+      
+      {/* Sentient Aura Graphics */}
+      <View style={styles.auraGraphicsNode}>
+        <LinearGradient 
+          colors={['#00CCFF', 'transparent']} 
+          style={styles.auraRing} 
+          start={{x: 0, y: 0}} 
+          end={{x: 1, y: 1}} 
+        />
+        <LinearGradient 
+          colors={['#FF3399', 'transparent']} 
+          style={[styles.auraRing, { transform: [{ rotate: '180deg' }] }]} 
+          start={{x: 0, y: 0}} 
+          end={{x: 1, y: 1}} 
+        />
+      </View>
+    </View>
+  );
+};
+
 const OnboardingScreen = ({ navigation }) => {
+  const user = useAuthStore(state => state.user);
   const [step, setStep] = useState(1);
   const [image, setImage] = useState(null);
   const [bio, setBio] = useState('');
@@ -24,8 +138,55 @@ const OnboardingScreen = ({ navigation }) => {
   const [isCreator, setIsCreator] = useState(false);
   const [creatorType, setCreatorType] = useState('');
   const [isBlogger, setIsBlogger] = useState(false);
-  const [bloggerModeActive, setBloggerModeActive] = useState(false);
+  const [languages, setLanguages] = useState([]);
+  const stepAnim = useSharedValue(0);
   const [loading, setLoading] = useState(false);
+  const [selectedInfo, setSelectedInfo] = useState(null);
+
+  const MONETIZATION_INFO = {
+    radio: {
+      title: "Radio Payouts",
+      body: "Artists receive 0.05 TW-Tokens per unique frequency play. Earnings are siphoned directly to your Neural Wallet every 24 hours.",
+      icon: "radio",
+      color: "#FF3399",
+      family: "Ionicons"
+    },
+    gifting: {
+      title: "Fan Gifting",
+      body: "Fans can manifest gifts ranging from 1 to 10,000 Tokens. Platform commission is locked at a creator-first 5%.",
+      icon: "cash",
+      color: "#FFE600",
+      family: "MaterialCommunityIcons"
+    },
+    synergy: {
+      title: "Blogger Synergy",
+      body: "Synergy nodes allow bloggers to claim up to 15% of an artist's payout share by driving unique traffic frequencies.",
+      icon: "sync",
+      color: "#00CCFF",
+      family: "Ionicons"
+    },
+    market: {
+      title: "Asset Market",
+      body: "Trade digital manifestations with a 10% secondary market royalty secured for the original creator node.",
+      icon: "storefront",
+      color: "#FFCC00",
+      family: "MaterialCommunityIcons"
+    },
+    analytics: {
+      title: "Neural Analytics",
+      body: "Access deep-frequency data on your audience reach and synergistic engagement directly from your profile dashboard.",
+      icon: "stats-chart",
+      color: "#00FFCC",
+      family: "Ionicons"
+    },
+    vault: {
+      title: "Digital Vault",
+      body: "Securely store and trade your encrypted AI manifestations and lens presets directly from your profile vault.",
+      icon: "shield-checkmark",
+      color: "#7B2FFF",
+      family: "Ionicons"
+    }
+  };
   const handleAppleMusicSync = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     navigation.navigate('AppleMusicLink', { onboarding: true });
@@ -39,7 +200,7 @@ const OnboardingScreen = ({ navigation }) => {
         return;
       }
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.5,
@@ -77,39 +238,61 @@ const OnboardingScreen = ({ navigation }) => {
         finalAvatarUrl = await uploadImage(image);
       }
 
+      const profileData = { 
+        id: user.id,
+        bio,
+        gender,
+        avatar_url: finalAvatarUrl,
+        is_artist: isArtist,
+        artist_mode_active: isArtist,
+        artist_type: artistType || null,
+        artist_bio: artistBio,
+        is_creator: isCreator,
+        creator_mode_active: isCreator,
+        creator_account_type: creatorType || null,
+        is_blogger: isBlogger,
+        blogger_mode_active: isBlogger,
+        languages: languages,
+        onboarded_at: new Date(),
+        updated_at: new Date(),
+      };
+
       const { error } = await supabase
         .from('profiles')
-        .upsert({ 
-          id: user.id,
-          bio,
-          gender,
-          avatar_url: finalAvatarUrl,
-          is_artist: isArtist,
-          artist_mode_active: isArtist,
-          artist_type: artistType || null,
-          artist_bio: artistBio,
-          is_creator: isCreator,
-          creator_mode_active: isCreator,
-          creator_account_type: creatorType || null,
-          is_blogger: isBlogger,
-          blogger_mode_active: isBlogger,
-          updated_at: new Date(),
-        });
+        .upsert(profileData);
+
+      if (error) {
+        // Fallback for schema cache delay (onboarded_at)
+        if (error.code === 'PGRST204') {
+          delete profileData.onboarded_at;
+          const { error: retryError } = await supabase.from('profiles').upsert(profileData);
+          if (retryError) throw retryError;
+        } else {
+          throw error;
+        }
+      }
 
       if (error) throw error;
       useAuthStore.getState().setOnboarded(true);
-      Alert.alert('Identity Synchronized', 'Welcome to the Twin World dimension. 🌌');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
       console.error('Onboarding Sync Error:', error);
-      // Silence non-critical permission drifts for MFA during initial entry
       if (error.message?.includes('has_verified_mfa') || error.message?.includes('permission denied')) {
-        console.warn('[Neural Gate] Bypassing non-critical permission drift for session entry.');
         useAuthStore.getState().setOnboarded(true);
         return;
       }
-      Alert.alert('Sync Error', error.message || 'The neural link is unstable. Please try again.');
+      Alert.alert('Sync Error', 'Neural link unstable. Please retry.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const nextStep = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (step === 8) {
+      handleFinish();
+    } else {
+      setStep(prev => prev + 1);
     }
   };
 
@@ -238,20 +421,191 @@ const OnboardingScreen = ({ navigation }) => {
         </View>
       </View>
       <Text style={styles.agreementText}>By entering, you agree to the Twin World Synergy Protocols and Community Standards.</Text>
-      <TouchableOpacity style={styles.finishButton} onPress={handleFinish} disabled={loading}>
-        {loading ? <ActivityIndicator color="#000" /> : (
-          <><Text style={styles.finishButtonText}>Enter Dimension</Text><Ionicons name="enter" size={24} color="#000" /></>
-        )}
+      <TouchableOpacity style={styles.finishButton} onPress={nextStep}>
+        <Text style={styles.finishButtonText}>Finalize Protocol</Text>
+        <Ionicons name="arrow-forward" size={24} color="#fff" />
       </TouchableOpacity>
     </View>
   );
 
+  const renderStep7 = () => (
+    <View style={styles.content}>
+      <Text style={styles.title}>Mastery Protocol</Text>
+      <Text style={styles.subtitle}>How to Manifest & Monetize</Text>
+      
+      <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
+        <View style={styles.tutorialNode}>
+          <NeuralAssetCard />
+          
+          <TutorialCard index={0} colors={['rgba(255, 51, 153, 0.1)', 'rgba(123, 47, 255, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.radio); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
+            <View style={styles.tutorialIconNode}>
+              <Ionicons name="radio" size={32} color="#FF3399" />
+            </View>
+            <View style={styles.tutorialTextNode}>
+              <Text style={styles.tutorialTitle}>Radio Payouts</Text>
+              <Text style={styles.tutorialBody}>Artists earn revenue on every unique frequency play. Broadcast your tracks to the global radio network.</Text>
+            </View>
+          </TutorialCard>
+
+          <TutorialCard index={1} colors={['rgba(0, 204, 255, 0.1)', 'rgba(255, 51, 153, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.gifting); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
+            <View style={styles.tutorialIconNode}>
+              <MaterialCommunityIcons name="cash" size={32} color="#FFE600" />
+            </View>
+            <View style={styles.tutorialTextNode}>
+              <Text style={styles.tutorialTitle}>Fan Gifting</Text>
+              <Text style={styles.tutorialBody}>Fans send real-time tokens and gifts to your feed. Monetize your creative manifestations instantly.</Text>
+            </View>
+          </TutorialCard>
+
+          <TutorialCard index={2} colors={['rgba(123, 47, 255, 0.1)', 'rgba(0, 204, 255, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.synergy); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
+            <View style={styles.tutorialIconNode}>
+              <Ionicons name="sync" size={32} color="#00CCFF" />
+            </View>
+            <View style={styles.tutorialTextNode}>
+              <Text style={styles.tutorialTitle}>Blogger Synergy</Text>
+              <Text style={styles.tutorialBody}>Curate the world's best content. Share views with artists and collect your synergistic payout share.</Text>
+            </View>
+          </TutorialCard>
+
+          <TutorialCard index={3} colors={['rgba(255, 230, 0, 0.1)', 'rgba(255, 51, 153, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.market); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
+            <View style={styles.tutorialIconNode}>
+              <MaterialCommunityIcons name="storefront" size={32} color="#FFCC00" />
+            </View>
+            <View style={styles.tutorialTextNode}>
+              <Text style={styles.tutorialTitle}>Asset Market</Text>
+              <Text style={styles.tutorialBody}>Trade premium AI Self identities and sentient lens configurations in the global Asset Market.</Text>
+            </View>
+          </TutorialCard>
+
+          <TutorialCard index={4} colors={['rgba(0, 255, 204, 0.1)', 'rgba(0, 204, 255, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.analytics); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
+            <View style={styles.tutorialIconNode}>
+              <Ionicons name="stats-chart" size={32} color="#00FFCC" />
+            </View>
+            <View style={styles.tutorialTextNode}>
+              <Text style={styles.tutorialTitle}>Neural Analytics</Text>
+              <Text style={styles.tutorialBody}>Monitor your audience reach and synergistic engagement growth directly from your profile.</Text>
+            </View>
+          </TutorialCard>
+
+          <TutorialCard index={5} colors={['rgba(123, 47, 255, 0.1)', 'rgba(255, 51, 153, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.vault); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
+            <View style={styles.tutorialIconNode}>
+              <Ionicons name="shield-checkmark" size={32} color="#7B2FFF" />
+            </View>
+            <View style={styles.tutorialTextNode}>
+              <Text style={styles.tutorialTitle}>Digital Vault</Text>
+              <Text style={styles.tutorialBody}>Securely store and trade your encrypted AI manifestations and lens presets in your profile vault.</Text>
+            </View>
+          </TutorialCard>
+        </View>
+      </ScrollView>
+
+      {selectedInfo && (
+        <View style={styles.infoModalOverlay}>
+          <NeuralBlur intensity={80} tint="dark" style={styles.infoModal}>
+            <LinearGradient colors={[selectedInfo.color + '20', 'transparent']} style={styles.infoModalGradient}>
+               <View style={styles.infoModalHeader}>
+                  {selectedInfo.family === 'MaterialCommunityIcons' ? (
+                    <MaterialCommunityIcons name={selectedInfo.icon} size={40} color={selectedInfo.color} />
+                  ) : (
+                    <Ionicons name={selectedInfo.icon} size={40} color={selectedInfo.color} />
+                  )}
+                  <TouchableOpacity onPress={() => setSelectedInfo(null)} style={styles.infoModalClose}>
+                    <Ionicons name="close" size={24} color="#fff" />
+                  </TouchableOpacity>
+               </View>
+               <Text style={styles.infoModalTitle}>{selectedInfo.title}</Text>
+               <Text style={styles.infoModalBody}>{selectedInfo.body}</Text>
+               <TouchableOpacity 
+                 style={[styles.infoModalButton, { backgroundColor: selectedInfo.color }]} 
+                 onPress={() => setSelectedInfo(null)}
+               >
+                 <Text style={styles.infoModalButtonText}>Acknowledged</Text>
+               </TouchableOpacity>
+            </LinearGradient>
+          </NeuralBlur>
+        </View>
+      )}
+
+      <TouchableOpacity style={[styles.finishButton, { marginTop: 20 }]} onPress={nextStep}>
+        <Text style={styles.finishButtonText}>Manifest Mastery</Text>
+        <Ionicons name="arrow-forward" size={24} color="#fff" />
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderStep8 = () => {
+    const availableLanguages = [
+      { id: 'en', label: 'English', flag: '🇺🇸' },
+      { id: 'es', label: 'Español', flag: '🇪🇸' },
+      { id: 'fr', label: 'Français', flag: '🇫🇷' },
+      { id: 'de', label: 'Deutsch', flag: '🇩🇪' },
+      { id: 'it', label: 'Italiano', flag: '🇮🇹' },
+      { id: 'pt', label: 'Português', flag: '🇧🇷' },
+      { id: 'ja', label: '日本語', flag: '🇯🇵' },
+      { id: 'ko', label: '한국어', flag: '🇰🇷' },
+      { id: 'zh', label: '中文', flag: '🇨🇳' },
+      { id: 'ar', label: 'العربية', flag: '🇸🇦' },
+    ];
+
+    const toggleLanguage = (langId) => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setLanguages(prev => 
+        prev.includes(langId) 
+          ? prev.filter(l => l !== langId) 
+          : [...prev, langId]
+      );
+    };
+
+    return (
+      <View style={styles.content}>
+        <Text style={styles.title}>Neural Translation</Text>
+        <Text style={styles.subtitle}>Select the languages you manifest in</Text>
+        
+        <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }} contentContainerStyle={{ paddingBottom: 20 }}>
+          <View style={styles.languageGrid}>
+            {availableLanguages.map((lang) => {
+              const isSelected = languages.includes(lang.id);
+              return (
+                <TouchableOpacity 
+                  key={lang.id}
+                  style={[styles.languagePill, isSelected && { backgroundColor: '#00CCFF', borderColor: '#00CCFF' }]}
+                  onPress={() => toggleLanguage(lang.id)}
+                >
+                  <Text style={styles.languageFlag}>{lang.flag}</Text>
+                  <Text style={[styles.languageLabel, isSelected && { color: '#000' }]}>{lang.label}</Text>
+                  {isSelected && <Ionicons name="checkmark-circle" size={16} color="#000" />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </ScrollView>
+
+        <TouchableOpacity style={styles.finishButton} onPress={handleFinish} disabled={loading}>
+          {loading ? <ActivityIndicator color="#fff" /> : (
+            <>
+              <Text style={styles.finishButtonText}>Begin Your Journey</Text>
+              <Ionicons name="sparkles" size={24} color="#fff" />
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
   return (
-    <LinearGradient colors={['#0f0f0f', '#000']} style={styles.container}>
+    <LinearGradient colors={['#050816', '#0a0a0a']} style={styles.container}>
+      <AtmosphericPulse />
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
-          <View style={styles.progressContainer}><View style={[styles.progressBar, { width: `${(step / 6) * 100}%` }]} /></View>
-          <Text style={styles.stepText}>Neural Sync: Step {step} of 6</Text>
+          <View style={styles.progressContainer}>
+            <LinearGradient 
+              colors={['#00CCFF', '#FF3399']} 
+              start={{x: 0, y: 0}} 
+              end={{x: 1, y: 0}} 
+              style={[styles.progressBar, { width: `${(step / 8) * 100}%` }]} 
+            />
+          </View>
+          <Text style={styles.stepText}>NEURAL SYNC: PHASE {step} OF 8</Text>
         </View>
         {step === 1 && renderStep1()}
         {step === 2 && renderStep2()}
@@ -259,6 +613,8 @@ const OnboardingScreen = ({ navigation }) => {
         {step === 4 && renderStep4()}
         {step === 5 && renderStep5()}
         {step === 6 && renderStep6()}
+        {step === 7 && renderStep7()}
+        {step === 8 && renderStep8()}
       </SafeAreaView>
     </LinearGradient>
   );
@@ -269,43 +625,77 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1 },
   header: { paddingHorizontal: 20, paddingTop: 20 },
   progressContainer: { height: 4, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 2, marginBottom: 10 },
-  progressBar: { height: '100%', backgroundColor: '#FF3399', borderRadius: 2 },
-  stepText: { color: 'rgba(255,255,255,0.5)', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  content: { flex: 1, paddingHorizontal: 30, paddingTop: 50, alignItems: 'center' },
-  title: { color: '#fff', fontSize: 28, fontWeight: '900', textAlign: 'center' },
-  subtitle: { color: 'rgba(255,255,255,0.5)', fontSize: 14, marginTop: 10, textAlign: 'center', marginBottom: 40 },
-  imageContainer: { width: 180, height: 180, borderRadius: 90, justifyContent: 'center', alignItems: 'center', marginBottom: 60 },
-  imagePlaceholder: { width: '100%', height: '100%', borderRadius: 90, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: 'rgba(255,255,255,0.1)', borderStyle: 'dashed' },
+  progressBar: { height: '100%', borderRadius: 2 },
+  stepText: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 2, textAlign: 'center' },
+  content: { flex: 1, paddingHorizontal: 30, paddingTop: 30, alignItems: 'center' },
+  title: { color: '#fff', fontSize: 32, fontWeight: '900', textAlign: 'center', letterSpacing: -1 },
+  subtitle: { color: 'rgba(255,255,255,0.5)', fontSize: 14, marginTop: 8, textAlign: 'center', marginBottom: 30 },
+  imageContainer: { width: 180, height: 180, borderRadius: 90, justifyContent: 'center', alignItems: 'center', marginBottom: 40 },
+  imagePlaceholder: { width: '100%', height: '100%', borderRadius: 90, justifyContent: 'center', alignItems: 'center', borderWeight: 2, borderColor: 'rgba(255,255,255,0.1)', borderStyle: 'dashed', backgroundColor: 'rgba(255,255,255,0.02)' },
   profileImage: { width: '100%', height: '100%', borderRadius: 90 },
-  imageGlow: { position: 'absolute', width: '110%', height: '110%', borderRadius: 100, backgroundColor: '#FF3399', opacity: 0.1, shadowColor: '#FF3399', shadowRadius: 30 },
-  uploadText: { color: '#FF3399', fontSize: 12, fontWeight: 'bold', marginTop: 10 },
-  bioContainer: { width: '100%', backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 20, padding: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', marginBottom: 40 },
-  bioInput: { color: '#fff', fontSize: 16, height: 120, textAlignVertical: 'top' },
+  imageGlow: { position: 'absolute', width: '120%', height: '120%', borderRadius: 100, backgroundColor: '#00CCFF', opacity: 0.15 },
+  uploadText: { color: '#00CCFF', fontSize: 12, fontWeight: 'bold', marginTop: 10 },
+  bioContainer: { width: '100%', backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 24, padding: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', marginBottom: 30 },
+  bioInput: { color: '#fff', fontSize: 16, height: 100, textAlignVertical: 'top' },
   charCount: { color: 'rgba(255,255,255,0.3)', fontSize: 10, textAlign: 'right', marginTop: 10 },
-  genderContainer: { width: '100%', gap: 15, marginBottom: 40 },
-  genderButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', padding: 18, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)', gap: 15 },
+  genderContainer: { width: '100%', gap: 12, marginBottom: 30 },
+  genderButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.03)', padding: 18, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)', gap: 15 },
   genderButtonActive: { backgroundColor: '#00CCFF', borderColor: '#00CCFF' },
   genderText: { color: 'rgba(255,255,255,0.7)', fontSize: 16, fontWeight: '700' },
   genderTextActive: { color: '#000' },
-  appleIconCircle: { width: 120, height: 120, borderRadius: 60, backgroundColor: 'rgba(255, 45, 85, 0.1)', justifyContent: 'center', alignItems: 'center', marginBottom: 30, borderWidth: 1, borderColor: 'rgba(255, 45, 85, 0.3)' },
-  descriptionText: { color: 'rgba(255,255,255,0.5)', fontSize: 14, textAlign: 'center', lineHeight: 22, marginBottom: 40 },
-  artistToggleContainer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', width: '100%', backgroundColor: 'rgba(255,255,255,0.05)', padding: 20, borderRadius: 20, marginBottom: 15 },
+  appleIconCircle: { width: 100, height: 100, borderRadius: 50, backgroundColor: 'rgba(255, 45, 85, 0.1)', justifyContent: 'center', alignItems: 'center', marginBottom: 20, borderWidth: 1, borderColor: 'rgba(255, 45, 85, 0.3)' },
+  descriptionText: { color: 'rgba(255,255,255,0.5)', fontSize: 14, textAlign: 'center', lineHeight: 22, marginBottom: 30, paddingHorizontal: 10 },
+  artistToggleContainer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', width: '100%', backgroundColor: 'rgba(255,255,255,0.03)', padding: 20, borderRadius: 24, marginBottom: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
   artistToggleLabel: { color: '#fff', fontSize: 16, fontWeight: '800' },
   miniSwitch: { width: 44, height: 26, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.1)', padding: 2 },
   miniSwitchKnob: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff' },
-  nextButton: { backgroundColor: '#fff', width: '100%', height: 56, borderRadius: 15, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 30 },
-  nextButtonText: { color: '#000', fontSize: 16, fontWeight: 'bold', marginRight: 10 },
-  finishButton: { backgroundColor: '#FF3399', width: '100%', height: 60, borderRadius: 15, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginBottom: 20 },
-  finishButtonText: { color: '#fff', fontSize: 18, fontWeight: 'bold', marginRight: 10 },
+  nextButton: { backgroundColor: '#fff', width: '100%', height: 60, borderRadius: 20, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 20, shadowColor: '#00CCFF', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 10 },
+  nextButtonText: { color: '#000', fontSize: 16, fontWeight: '900', marginRight: 10 },
+  finishButton: { backgroundColor: '#FF3399', width: '100%', height: 64, borderRadius: 20, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginBottom: 20, shadowColor: '#FF3399', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.4, shadowRadius: 15 },
+  finishButtonText: { color: '#fff', fontSize: 18, fontWeight: '900', marginRight: 12 },
   skipButton: { padding: 15 },
-  skipText: { color: 'rgba(255,255,255,0.4)', fontSize: 12 },
-  backButton: { padding: 15 },
-  backText: { color: 'rgba(255,255,255,0.4)', fontSize: 12 },
-  creatorInfoCard: { width: '100%', marginBottom: 30 },
-  uiBriefInfo: { backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 24, padding: 25, gap: 20 },
+  skipText: { color: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: '600' },
+  creatorInfoCard: { width: '100%', marginBottom: 20 },
+  uiBriefInfo: { backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 28, padding: 25, gap: 18, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 15 },
   infoText: { color: 'rgba(255,255,255,0.7)', fontSize: 14, fontWeight: '600', flex: 1 },
-  agreementText: { color: 'rgba(255,255,255,0.3)', fontSize: 11, textAlign: 'center', lineHeight: 18, marginBottom: 30 },
+  agreementText: { color: 'rgba(255,255,255,0.3)', fontSize: 11, textAlign: 'center', lineHeight: 18, marginBottom: 20 },
+  
+  tutorialNode: { width: '100%', gap: 15 },
+  tutorialCard: { borderRadius: 24, padding: 20, flexDirection: 'row', alignItems: 'center', gap: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  tutorialIconNode: { width: 56, height: 56, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.3)', justifyContent: 'center', alignItems: 'center' },
+  tutorialTextNode: { flex: 1 },
+  tutorialTitle: { color: '#fff', fontSize: 18, fontWeight: '900', marginBottom: 4 },
+  tutorialBody: { color: 'rgba(255,255,255,0.6)', fontSize: 13, lineHeight: 18 },
+  moreInfoIndicator: { position: 'absolute', top: 15, right: 15 },
+
+  graphicCard: { width: '100%', height: 180, borderRadius: 28, overflow: 'hidden', elevation: 10, shadowColor: '#FF3399', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.3, shadowRadius: 20 },
+  graphicCardWrapper: { width: '100%', marginBottom: 30 },
+  auraGraphicsNode: { position: 'absolute', width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center', zIndex: -1, opacity: 0.5 },
+  auraRing: { position: 'absolute', width: 220, height: 220, borderRadius: 110, opacity: 0.3 },
+  graphicCardOverlay: { flex: 1, padding: 25, justifyContent: 'space-between', backgroundColor: 'rgba(0,0,0,0.1)' },
+  graphicCardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  graphicCardTitle: { color: '#fff', fontSize: 18, fontWeight: '900', letterSpacing: 2 },
+  graphicCardBody: { gap: 4 },
+  graphicCardNumber: { color: '#fff', fontSize: 20, fontWeight: '700', letterSpacing: 4 },
+  graphicCardLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  graphicCardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  graphicCardStatus: { color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '900' },
+  graphicCardPulse: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#00FFCC', shadowColor: '#00FFCC', shadowRadius: 10, shadowOpacity: 0.8 },
+
+  infoModalOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 9999, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', alignItems: 'center', padding: 30 },
+  infoModal: { width: '100%', borderRadius: 32, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' },
+  infoModalGradient: { padding: 30, gap: 20 },
+  infoModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  infoModalClose: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
+  infoModalTitle: { color: '#fff', fontSize: 28, fontWeight: '900', letterSpacing: -0.5 },
+  infoModalBody: { color: 'rgba(255,255,255,0.7)', fontSize: 16, lineHeight: 24, fontWeight: '500' },
+  infoModalButton: { height: 60, borderRadius: 20, justifyContent: 'center', alignItems: 'center', marginTop: 10 },
+  infoModalButtonText: { color: '#000', fontSize: 16, fontWeight: '900' },
+  languageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center', width: '100%', marginTop: 10 },
+  languagePill: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.03)', paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', gap: 10, minWidth: '45%' },
+  languageFlag: { fontSize: 20 },
+  languageLabel: { color: '#fff', fontSize: 14, fontWeight: '700' },
 });
 
 export default OnboardingScreen;

@@ -1,55 +1,153 @@
-/**
- * Agora Neural Service Configuration
- * Powering Real-Time Video (RTC) and Signaling (Chat)
- */
+import { View } from 'react-native';
+import { AGORA_CONFIG } from '../config/agoraConfig';
 
-export const AGORA_CONFIG = {
-  APP_ID: '8c6c218d5ea643f9b0514cf1f689f887',
-  APP_KEY: '411373151#200027785',
-  ORG_NAME: '411373151',
-  APP_NAME: '200027785',
-  REST_API: 'a41.chat.agora.io',
-  WS_ADDRESS: 'msync-api-41.chat.agora.io'
-};
-
-// Placeholder for future Agora Chat initialization
-export const initializeAgoraChat = async (userId) => {
-  console.log('--- Initializing Agora Signaling Bridge ---');
-  // Logic for Agora Chat SDK initialization will go here
-};
-
-/**
- * Neural Token Fetcher
- * Fetches an RTC/RTM token from the dimensional backend.
- * Returns empty string for 'APP ID ONLY' authentication mode.
- */
-export const fetchAgoraToken = async (channelName, uid, role = 'publisher') => {
-  try {
-    // Dimensional Path: If you have a token server, implement the fetch here
-    // const response = await fetch(`${YOUR_TOKEN_SERVER}/rtc/${channelName}/${role}/uid/${uid}`);
-    // const data = await response.json();
-    // return data.rtcToken;
+// Safe dynamic import — react-native-agora v4.x uses named exports, not Agora.default
+let createAgoraRtcEngine, RtcSurfaceView, ChannelProfileType, ClientRoleType, VideoMirrorModeType, VideoSourceType;
+try {
+  const Agora = require('react-native-agora');
+  createAgoraRtcEngine = Agora.createAgoraRtcEngine
+    || Agora.default?.createAgoraRtcEngine
+    || Agora.default
+    || null;
     
-    return ''; // Return empty for Dev Mode (App ID only)
+  RtcSurfaceView = Agora.RtcSurfaceView || null;
+  ChannelProfileType = Agora.ChannelProfileType || {};
+  ClientRoleType = Agora.ClientRoleType || {};
+  VideoMirrorModeType = Agora.VideoMirrorModeType || {};
+  VideoSourceType = Agora.VideoSourceType || {};
+} catch (e) {
+  console.warn('[AgoraService] SDK not linked — service running in stub mode.');
+}
+
+// Defensive RtcSurfaceView stub to prevent render-time prototype crashes
+const SafeRtcSurfaceView = (props) => {
+  if (RtcSurfaceView) return <RtcSurfaceView {...props} />;
+  return <View style={[props.style, { backgroundColor: '#111', justifyContent: 'center', alignItems: 'center' }]} />;
+};
+
+/**
+ * Agora Neural Service: Real-Time Communication
+ * Powering high-fidelity broadcasting and social interactions.
+ */
+
+class AgoraService {
+  constructor() {
+    this.engine = null;
+    this.isInitialized = false;
+  }
+
+  initialize(appId = AGORA_CONFIG.APP_ID) {
+    if (this.isInitialized) return;
+    if (!createAgoraRtcEngine || typeof createAgoraRtcEngine !== 'function') {
+      console.warn('[AgoraService] No valid engine factory — stub mode active.');
+      return;
+    }
+    try {
+      this.engine = createAgoraRtcEngine();
+      if (!this.engine) {
+        console.warn('[AgoraService] Engine factory returned null/undefined — stub mode active.');
+        return;
+      }
+      this.engine.initialize({ appId });
+      this.engine.enableVideo();
+      this.engine.enableAudio();
+      this.engine.setChannelProfile(ChannelProfileType.ChannelProfileLiveBroadcasting);
+      this.isInitialized = true;
+      console.log('[Agora] RTC Engine Manifested (v4.x).');
+    } catch (e) {
+      console.error('[Agora] Initialization Failure:', e);
+      this.engine = null;
+      this.isInitialized = false;
+    }
+  }
+
+  setupVideo() {
+    if (!this.engine) return;
+    this.engine.setVideoEncoderConfiguration({
+      dimensions: { width: 720, height: 1280 },
+      frameRate: 30,
+      bitrate: 2000,
+    });
+    this.engine.startPreview();
+  }
+
+  joinBroadcast(channelName, uid, token = '', isBroadcaster = true) {
+    if (!this.engine) this.initialize();
+    try {
+      if (isBroadcaster) {
+        this.setupVideo();
+      }
+      this.engine.setClientRole(
+        isBroadcaster ? ClientRoleType.ClientRoleBroadcaster : ClientRoleType.ClientRoleAudience
+      );
+      this.engine.joinChannel(token, channelName, uid, {});
+      console.log(`[Agora] Joined Channel: ${channelName} as ${isBroadcaster ? 'Broadcaster' : 'Audience'}`);
+    } catch (e) {
+      console.error('[Agora] Join Failure:', e);
+    }
+  }
+
+  leaveChannel() {
+    if (this.engine) {
+      this.engine.stopPreview();
+      this.engine.leaveChannel();
+      console.log('[Agora] Channel Departed.');
+    }
+  }
+
+  release() {
+    if (this.engine) {
+      this.engine.release();
+      this.engine = null;
+      this.isInitialized = false;
+      console.log('[Agora] Engine Released.');
+    }
+  }
+}
+
+export const agoraService = new AgoraService();
+export { 
+  AGORA_CONFIG, 
+  SafeRtcSurfaceView as RtcSurfaceView,
+  ChannelProfileType,
+  ClientRoleType,
+  VideoMirrorModeType,
+  VideoSourceType
+};
+
+/**
+ * Neural Token Fetcher: Retrieves a temporary RTC token for secure channel access.
+ * In production, this should call your backend token server.
+ * For now, it returns null (which allows Agora to use App ID mode for dev/testing).
+ */
+export const fetchAgoraToken = async (channelName, uid) => {
+  try {
+    // TODO: Replace with your production token server endpoint
+    // const response = await fetch(`https://your-token-server/rtc/${channelName}/publisher/uid/${uid}`);
+    // const data = await response.json();
+    // return data.token;
+    
+    // Development mode: Use null token (App ID authentication)
+    console.log(`[Agora] Token Fetch: Channel=${channelName}, UID=${uid} (Dev Mode - No Token)`);
+    return null;
   } catch (e) {
-    console.error('[AgoraService] Token Manifest Failure:', e);
-    return '';
+    console.warn('[Agora] Token Fetch Failed, using null token:', e?.message);
+    return null;
   }
 };
 
 /**
- * Dimensional Connection Audit
- * Diagnoses Agora Neural Link status.
+ * Neural Connection Auditor: Logs and handles Agora error codes.
  */
 export const auditAgoraConnection = (errorCode) => {
-  const diagnostics = {
-    101: 'Invalid App ID. Check AGORA_CONFIG.',
-    110: 'Connection Timeout. Verify network or disable Token requirement in Agora Console.',
-    119: 'Token Expired or Invalid.',
-    120: 'Channel name is invalid.'
+  const errorMap = {
+    1: 'Failed to leave channel',
+    2: 'Invalid argument',
+    3: 'SDK not ready',
+    17: 'Join channel failed',
+    110: 'Token expired',
+    111: 'Invalid token',
   };
-  
-  const message = diagnostics[errorCode] || `Unknown Neural Exception: ${errorCode}`;
-  console.warn(`[AgoraAudit] ${message}`);
-  return message;
+  const message = errorMap[errorCode] || `Unknown error: ${errorCode}`;
+  console.warn(`[Agora] Neural Connection Audit: ${message}`);
 };

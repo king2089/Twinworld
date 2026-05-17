@@ -1,96 +1,208 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, StyleSheet, Image, Animated, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect, useRef, memo } from 'react';
+import { View, StyleSheet, Animated } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { useIsFocused } from '@react-navigation/native';
+import { supabase } from '../utils/supabase';
 
-const ProfileVideoPreview = ({ videoUrl, thumbnailUrl, style }) => {
-  const [isReady, setIsReady] = useState(false);
-  const [shouldInit, setShouldInit] = useState(false);
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+async function getStorageUrl(supabase, bucket, path, isPublic = false) {
+  if (!path) return null;
+  if (path.startsWith('http')) return path;
 
-  // Staggered Neural Initialization to prevent memory spikes
+  if (isPublic) {
+    const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+    return data?.publicUrl ?? null;
+  }
+
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .createSignedUrl(path, 60 * 60); // 1 hour
+
+  if (error) {
+    console.log('createSignedUrl error:', error.message);
+    return null;
+  }
+
+  return data?.signedUrl ?? null;
+}
+
+/**
+ * ProfileVideoPreview - A stabilized, high-performance video preview node.
+ * Uses a grace-period strategy to prevent player disposal glitching during scrolling.
+ */
+const ProfileVideoPreview = ({ videoUrl, thumbnailUrl, style, isVisible = true }) => {
+  const isFocused = useIsFocused();
+  const [thumbnailLoaded, setThumbnailLoaded] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  const [shouldWarmup, setShouldWarmup] = useState(false);
+  
+  const [resolvedVideoUrl, setResolvedVideoUrl] = useState(null);
+  const [resolvedThumbnailUrl, setResolvedThumbnailUrl] = useState(null);
+
+  // Start thumbnail visible by default
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const pulseAnim = useRef(new Animated.Value(0.5)).current;
+
+  console.log('videoUrl prop =', videoUrl);
+  console.log('thumbnailUrl prop =', thumbnailUrl);
+
   useEffect(() => {
-    const timer = setTimeout(() => setShouldInit(true), 500 + Math.random() * 1000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const player = useVideoPlayer(shouldInit ? videoUrl : null, (player) => {
-    player.loop = true;
-    player.muted = true;
-    player.play();
-  });
-
-  // Neural Monitoring of Player Status
-  useEffect(() => {
-    if (!shouldInit || !player) return;
-
-    // Force-Reveal Watchdog (3.5s)
-    const watchdog = setTimeout(() => {
-      if (!isReady) {
-        setIsReady(true);
+    let isMounted = true;
+    const resolveUrls = async () => {
+      const vUrl = await getStorageUrl(supabase, 'videos', videoUrl, false);
+      const tUrl = await getStorageUrl(supabase, 'thumbnails', thumbnailUrl, true);
+      if (isMounted) {
+        setResolvedVideoUrl(vUrl);
+        setResolvedThumbnailUrl(tUrl);
+        console.log('resolved videoUrl =>', vUrl);
+        console.log('resolved thumbnailUrl =>', tUrl);
       }
-    }, 3500);
+    };
+    resolveUrls();
+    return () => { isMounted = false; };
+  }, [videoUrl, thumbnailUrl]);
 
-    // Proactive check on mount - Handle object or string based on SDK version
-    const currentStatus = (player && typeof player.status === 'object') ? player.status?.status : (player ? player.status : null);
-    if (currentStatus === 'readyToPlay' || currentStatus === 'playing') {
-      setIsReady(true);
+  // Neural Warmup Sentinel: Reduced delay (300ms) with Grace Period (2000ms)
+  useEffect(() => {
+    let timer;
+    let graceTimer;
+
+    if (isFocused && isVisible) {
+      if (!resolvedVideoUrl) console.log(`[Diagnostic] ProfileVideoPreview: Missing resolvedVideoUrl for thumbnail ${resolvedThumbnailUrl}`);
+      if (!resolvedThumbnailUrl) console.log('[Diagnostic] ProfileVideoPreview: Missing resolvedThumbnailUrl');
+
+      timer = setTimeout(() => {
+        setShouldWarmup(true);
+      }, 300);
+    } else {
+      clearTimeout(timer);
+      graceTimer = setTimeout(() => {
+        setShouldWarmup(false);
+        setVideoReady(false);
+      }, 2000);
     }
 
-    const statusSub = player.addListener('statusChange', (payload) => {
-      // payload is usually { status, oldStatus, error }
-      const newStatus = typeof payload === 'object' ? payload.status : payload;
-      console.log('--- Video Status Update ---', newStatus);
-      if (newStatus === 'readyToPlay' || newStatus === 'playing') {
-        setIsReady(true);
-      }
-    });
-
-    const errorSub = player.addListener('error', (error) => {
-      console.warn('--- Video Neural Error ---', error);
-      setIsReady(true); // Reveal thumbnail on error
-    });
-
-    player.play();
-
     return () => {
-      clearTimeout(watchdog);
-      statusSub.remove();
-      errorSub.remove();
+      clearTimeout(timer);
+      clearTimeout(graceTimer);
     };
-  }, [player, isReady]);
+  }, [isFocused, isVisible, resolvedVideoUrl, resolvedThumbnailUrl]);
+
+  // Initialize Neural Video Player (Lazy)
+  const player = useVideoPlayer(shouldWarmup ? resolvedVideoUrl : null, (p) => {
+    p.loop = true;
+    p.muted = true;
+    p.stayActiveInBackground = false;
+    if (isFocused && isVisible) p.play();
+  });
+
+  // Focus Synchronization
+  useEffect(() => {
+    if (isFocused && isVisible && player && shouldWarmup) {
+      player.play();
+    } else if (player) {
+      player.pause();
+    }
+  }, [isFocused, isVisible, player, shouldWarmup]);
 
   useEffect(() => {
-    if (isReady) {
+    if (!player) return;
+    
+    const s1 = player.addListener('statusChange', (status) => {
+      console.log('[Diagnostic] Video status:', status);
+      if (status === 'readyToPlay') {
+        setVideoReady(true);
+      }
+    });
+    
+    const s2 = player.addListener('playingChange', (isPlaying) => {
+      if (isPlaying) setVideoReady(true);
+    });
+
+    if (player.status === 'readyToPlay' || player.playing) {
+      setVideoReady(true);
+    }
+    
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, [player]);
+
+  // Reset state when recycled with a new video
+  useEffect(() => {
+    setThumbnailLoaded(false);
+    setVideoReady(false);
+    setShouldWarmup(false);
+    fadeAnim.setValue(1); // keep thumbnail visible until video is ready
+  }, [resolvedVideoUrl, resolvedThumbnailUrl, fadeAnim]);
+
+  // Thumbnail cross-fade out when video is ready
+  useEffect(() => {
+    if (videoReady) {
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 400,
+        useNativeDriver: true,
+      }).start();
+    } else if (thumbnailLoaded) {
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 800,
+        duration: 400,
         useNativeDriver: true,
       }).start();
     }
-  }, [isReady]);
+  }, [thumbnailLoaded, videoReady, fadeAnim]);
+
+  // Skeleton Pulse
+  useEffect(() => {
+    const anim = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, { toValue: 1, duration: 1000, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 0.5, duration: 1000, useNativeDriver: true }),
+      ])
+    );
+    anim.start();
+    return () => anim.stop();
+  }, [pulseAnim]);
 
   return (
     <View style={[styles.container, style]}>
-      {/* Permanent Thumbnail Layer (until fade completes) */}
-      <Image 
-        source={{ uri: thumbnailUrl }} 
-        style={[StyleSheet.absoluteFill, styles.thumbnail]} 
-        blurRadius={isReady ? 0 : 5}
-      />
+      {/* Dynamic Video Layer (Bottom Layer) */}
+      {shouldWarmup && !!resolvedVideoUrl && (
+        <View style={[StyleSheet.absoluteFill, { zIndex: 0 }]}>
+          <VideoView
+            player={player}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            nativeControls={false}
+            fullscreenOptions={{ enabled: false }}
+            allowsPictureInPicture={false}
+            onError={(e) => console.log('[Diagnostic] VideoView error:', e)}
+          />
+        </View>
+      )}
 
-      {/* Looping Video Preview Layer */}
-      <Animated.View style={[StyleSheet.absoluteFill, { opacity: fadeAnim, zIndex: 2 }]}>
-        <VideoView
-          player={player}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          nativeControls={false}
+      {/* Static thumbnail layer */}
+      {!!resolvedThumbnailUrl && (
+        <Animated.Image
+          source={{ uri: resolvedThumbnailUrl }}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.thumbnail,
+            { opacity: fadeAnim, zIndex: 1 },
+          ]}
+          onLoad={() => setThumbnailLoaded(true)}
+          onError={(e) => {
+            console.log('[Diagnostic] Thumbnail load error:', e?.nativeEvent);
+            setThumbnailLoaded(false);
+          }}
         />
-      </Animated.View>
+      )}
 
-      {!isReady && (
-        <View style={styles.loaderContainer}>
-          <ActivityIndicator size="small" color="rgba(255,255,255,0.3)" />
+      {/* Loading Sentinel */}
+      {(!thumbnailLoaded && !videoReady) && (
+        <View style={[styles.loaderContainer, { zIndex: 2 }]}>
+          <Animated.View style={[styles.skeletonPulse, { opacity: pulseAnim }]} />
         </View>
       )}
     </View>
@@ -99,9 +211,10 @@ const ProfileVideoPreview = ({ videoUrl, thumbnailUrl, style }) => {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#000',
+    backgroundColor: '#050505',
     overflow: 'hidden',
     position: 'relative',
+    borderRadius: 2,
   },
   thumbnail: {
     resizeMode: 'cover',
@@ -110,8 +223,13 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.1)',
-  }
+    backgroundColor: '#111',
+  },
+  skeletonPulse: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#1a1a1a',
+  },
 });
 
-export default ProfileVideoPreview;
+export default memo(ProfileVideoPreview);

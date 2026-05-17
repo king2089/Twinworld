@@ -137,9 +137,13 @@ const MusicPickerScreen = ({ navigation }) => {
 
     return () => {
       setGlobalPause(false);
-      // Feature 6: Hardened Audio Lifecycle
-      if (audioPlayer) {
-        audioPlayer.pause();
+      // Feature 6: Hardened Audio Lifecycle (Guard against native shared object loss)
+      try {
+        if (audioPlayer && typeof audioPlayer.pause === 'function') {
+          audioPlayer.pause();
+        }
+      } catch (e) {
+        console.log('[MusicPicker] Safe cleanup: Audio player already released.');
       }
     };
   }, [audioPlayer]);
@@ -149,21 +153,25 @@ const MusicPickerScreen = ({ navigation }) => {
   }, [selectedCategory]);
 
   useEffect(() => {
-    if (playingTrack) {
-      audioPlayer.play();
-      Animated.spring(playerAnim, {
-        toValue: 0,
-        tension: 40,
-        friction: 8,
-        useNativeDriver: true,
-      }).start();
-    } else {
-      audioPlayer.pause();
-      Animated.timing(playerAnim, {
-        toValue: 200,
-        duration: 400,
-        useNativeDriver: true,
-      }).start();
+    try {
+      if (playingTrack) {
+        audioPlayer.play();
+        Animated.spring(playerAnim, {
+          toValue: 0,
+          tension: 40,
+          friction: 8,
+          useNativeDriver: true,
+        }).start();
+      } else {
+        audioPlayer.pause();
+        Animated.timing(playerAnim, {
+          toValue: 200,
+          duration: 400,
+          useNativeDriver: true,
+        }).start();
+      }
+    } catch (e) {
+      console.warn('[MusicPicker] Audio command failed (likely native object loss):', e.message);
     }
   }, [playingTrack]);
 

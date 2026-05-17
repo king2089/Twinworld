@@ -1,7 +1,7 @@
-import * as FileSystem from 'expo-file-system';
+import { Directory, File, cacheDirectory } from 'expo-file-system';
 import { Crypto } from 'expo-crypto';
 
-const CACHE_DIR = `${FileSystem.cacheDirectory}video_manifests/`;
+const CACHE_DIR_PATH = `${cacheDirectory}video_manifests/`;
 const MAX_CACHE_SIZE = 500 * 1024 * 1024; // 500MB
 
 /**
@@ -10,13 +10,13 @@ const MAX_CACHE_SIZE = 500 * 1024 * 1024; // 500MB
  */
 class MediaCache {
   constructor() {
+    this.cacheDir = new Directory(CACHE_DIR_PATH);
     this.init();
   }
 
   async init() {
-    const info = await FileSystem.getInfoAsync(CACHE_DIR);
-    if (!info.exists) {
-      await FileSystem.makeDirectoryAsync(CACHE_DIR, { intermediates: true });
+    if (!this.cacheDir.exists) {
+      await this.cacheDir.create();
     }
   }
 
@@ -40,10 +40,10 @@ class MediaCache {
   async getCachedUri(url) {
     if (!url) return null;
     const filename = await this.getFilename(url);
-    const localUri = `${CACHE_DIR}${filename}`;
+    const localUri = `${CACHE_DIR_PATH}${filename}`;
+    const file = new File(localUri);
     
-    const info = await FileSystem.getInfoAsync(localUri);
-    if (info.exists) {
+    if (file.exists) {
       // Touch the file to update last access time (simulated by filesystem)
       return localUri;
     }
@@ -59,22 +59,14 @@ class MediaCache {
   async prefetch(url) {
     if (!url) return;
     const filename = await this.getFilename(url);
-    const localUri = `${CACHE_DIR}${filename}`;
+    const localUri = `${CACHE_DIR_PATH}${filename}`;
+    const file = new File(localUri);
     
-    const info = await FileSystem.getInfoAsync(localUri);
-    if (info.exists) return;
+    if (file.exists) return;
 
     try {
-      // Background download
-      const downloadResumable = FileSystem.createDownloadResumable(
-        url,
-        localUri,
-        {},
-        (downloadProgress) => {
-          // Progress can be tracked if needed
-        }
-      );
-      await downloadResumable.downloadAsync();
+      // Modern File download API
+      await file.downloadAsync(url);
       this.enforceCacheLimit();
     } catch (e) {
       console.warn('[Neural Cache] Prefetch failed:', e);
@@ -86,13 +78,15 @@ class MediaCache {
    */
   async enforceCacheLimit() {
     try {
-      const files = await FileSystem.readDirectoryAsync(CACHE_DIR);
+      const files = await this.cacheDir.list();
       let totalSize = 0;
+      
       const fileInfos = await Promise.all(
-        files.map(async (f) => {
-          const info = await FileSystem.getInfoAsync(`${CACHE_DIR}${f}`);
+        files.map(async (fileName) => {
+          const file = new File(`${CACHE_DIR_PATH}${fileName}`);
+          const info = await file.info();
           totalSize += info.size;
-          return { name: f, size: info.size, modificationTime: info.modificationTime };
+          return { name: fileName, size: info.size, modificationTime: info.modificationTime, file };
         })
       );
 
@@ -102,7 +96,7 @@ class MediaCache {
         
         while (totalSize > MAX_CACHE_SIZE && fileInfos.length > 0) {
           const oldest = fileInfos.shift();
-          await FileSystem.deleteAsync(`${CACHE_DIR}${oldest.name}`);
+          await oldest.file.delete();
           totalSize -= oldest.size;
           console.log(`[Neural Cache] Purged oldest vibe: ${oldest.name}`);
         }
@@ -116,7 +110,9 @@ class MediaCache {
    * Clears the entire video cache.
    */
   async clearCache() {
-    await FileSystem.deleteAsync(CACHE_DIR, { idling: true });
+    if (this.cacheDir.exists) {
+      await this.cacheDir.delete();
+    }
     await this.init();
   }
 }

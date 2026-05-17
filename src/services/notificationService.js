@@ -7,7 +7,8 @@ import Constants from 'expo-constants';
 // Configure how notifications should be handled when the app is running
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: true,
   }),
@@ -101,7 +102,11 @@ const notificationService = {
           sound: true,
           color: '#FF3399',
         },
-        trigger: { seconds },
+        trigger: { 
+          type: 'timeInterval',
+          seconds: seconds,
+          repeats: false
+        },
       });
     } catch (error) {
       console.error('[Neural Link] Scheduling Failed:', error);
@@ -136,26 +141,77 @@ const notificationService = {
     }
   },
 
-  // Feature 1: Trigger remote push notification for calls
+  // Feature 1: Trigger remote push notification for calls/messages
   async sendPushNotification(receiverId, title, body, data = {}, actorId = null) {
     try {
       console.log(`[Neural Link] Sending Push Notification to ${receiverId}: ${title}`);
       
-      // Map actorId to both actor_id and sender_id for RLS parity
+      // Neural Identity Safeguard: Resolve actorId from session if null
+      let finalActorId = actorId;
+      if (!finalActorId) {
+        const { data: { session } } = await supabase.auth.getSession();
+        finalActorId = session?.user?.id;
+      }
+
       const { error } = await supabase.from('notifications').insert({
         user_id: receiverId,
-        actor_id: actorId,
-        sender_id: actorId, // Added for RLS parity
+        actor_id: finalActorId,
+        sender_id: finalActorId,
         type: data.type || 'message',
         message: `${title}: ${body}`,
         metadata: data,
+        video_id: data.video_id || null,
         is_read: false
       });
 
       if (error) throw error;
     } catch (error) {
       console.error('[Neural Link] Push Transmission Failed:', error);
-      throw error; // Rethrow so caller can handle UI feedback
+      throw error;
+    }
+  },
+
+  // ─── STAGE & AI FREQUENCIES ───
+
+  async sendAiCastReadyNotification(userId, castId) {
+    return this.sendPushNotification(
+      userId,
+      'AI Manifestation Complete',
+      'Your AI Cast is ready for witness. Enter Stage to view.',
+      { type: 'AI_CAST_READY', castId: castId }
+    );
+  },
+
+  async sendAiTrainingReadyNotification(userId, selfId) {
+    return this.sendPushNotification(
+      userId,
+      'Neural Identity Synthesized',
+      'Your Digital Twin is now ready for the Stage.',
+      { type: 'AI_SELF_READY', selfId: selfId }
+    );
+  },
+
+  async sendFriendCastNotification(receiverId, senderUsername, castId) {
+    return this.sendPushNotification(
+      receiverId,
+      'Collaborative Manifestation',
+      `@${senderUsername} has cast you in a new AI video!`,
+      { type: 'FRIEND_CAST', castId: castId }
+    );
+  },
+
+  // Feature: Dimensional Frequency Toggle (On/Off)
+  async toggleNotificationFrequency(userId, enabled) {
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ notifications_enabled: enabled })
+        .eq('id', userId);
+      
+      if (error) throw error;
+      console.log(`[Neural Link] Frequency Manifestation: ${enabled ? 'ACTIVE' : 'DORMANT'}`);
+    } catch (error) {
+      console.error('[Neural Link] Frequency Toggle Failed:', error);
     }
   }
 };

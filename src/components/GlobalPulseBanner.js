@@ -38,28 +38,49 @@ const GlobalPulseBanner = ({ notification, onDismiss, onAction }) => {
 
   if (!notification) return null;
 
+  const getTypeConfig = () => {
+    switch (notification.type) {
+      case 'like': return { color: '#FF3399', icon: 'heart' };
+      case 'bookmark': return { color: '#00CCFF', icon: 'bookmark' };
+      case 'comment': return { color: '#7B2FFF', icon: 'chatbubble' };
+      case 'follow': return { color: '#FFCC00', icon: 'person-add' };
+      default: return { color: '#00CCFF', icon: 'flash' };
+    }
+  };
+
+  const config = getTypeConfig();
+
+  if (!notification) return null;
+
   return (
     <Animated.View style={[styles.container, { transform: [{ translateY: slideAnim }] }]}>
       <TouchableOpacity 
         activeOpacity={0.9} 
         onPress={() => { dismiss(); onAction(notification); }}
-        style={styles.touchable}
+        style={[styles.touchable, { borderColor: config.color + '44' }]}
       >
-        <BlurView intensity={80} tint="dark" style={styles.blur}>
+        <BlurView intensity={90} tint="dark" style={styles.blur}>
           <LinearGradient
-            colors={['rgba(0,204,255,0.1)', 'rgba(255,51,153,0.1)']}
+            colors={[config.color + '15', 'transparent']}
             style={StyleSheet.absoluteFill}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
           />
           <View style={styles.content}>
             <View style={styles.left}>
-              <Image source={{ uri: notification.senderAvatar }} style={styles.avatar} />
+              <View style={styles.avatarWrapper}>
+                <Image source={{ uri: notification.senderAvatar }} style={[styles.avatar, { borderColor: config.color }]} />
+                <View style={[styles.miniIcon, { backgroundColor: config.color }]}>
+                  <Ionicons name={config.icon} size={8} color="#000" />
+                </View>
+              </View>
               <View style={styles.info}>
-                <Text style={styles.title}>{notification.senderName}</Text>
+                <Text style={[styles.title, { color: config.color }]}>{notification.senderName?.toUpperCase()}</Text>
                 <Text style={styles.message} numberOfLines={1}>{notification.content}</Text>
               </View>
             </View>
             <View style={styles.right}>
-              <Ionicons name="flash" size={18} color="#00CCFF" />
+              <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.3)" />
             </View>
           </View>
         </BlurView>
@@ -94,27 +115,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flex: 1,
   },
+  avatarWrapper: {
+    position: 'relative',
+  },
   avatar: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#00CCFF',
+    borderWidth: 1.5,
+  },
+  miniIcon: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#000',
   },
   info: {
-    marginLeft: 12,
+    marginLeft: 15,
     flex: 1,
   },
   title: {
-    color: '#fff',
-    fontSize: 14,
+    fontSize: 10,
     fontWeight: '900',
-    letterSpacing: 0.5,
+    letterSpacing: 2,
   },
   message: {
-    color: 'rgba(255,255,255,0.6)',
+    color: 'rgba(255,255,255,0.7)',
     fontSize: 12,
     marginTop: 2,
+    fontWeight: '600',
   },
   right: {
     marginLeft: 10,

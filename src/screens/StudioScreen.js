@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   View, 
   Text, 
@@ -7,254 +7,281 @@ import {
   TouchableOpacity, 
   ScrollView, 
   Image, 
-  Animated, 
   StatusBar 
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming, 
+  withSpring,
+  interpolate,
+  Extrapolate
+} from 'react-native-reanimated';
 import { useTheme } from '../hooks/useTheme';
 import { supabase } from '../utils/supabase';
 import { useAuthStore } from '../store/useAuthStore';
+import { useCreatorStore } from '../store/useCreatorStore';
+import { useVideoStore } from '../store/useVideoStore';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 
 const { width, height } = Dimensions.get('window');
 
 const StudioScreen = ({ navigation }) => {
-  const { colors, isDark } = useTheme();
-  const { user } = useAuthStore();
+  const { vibe } = useTheme();
+  const { user, profile } = useAuthStore();
   const insets = useSafeAreaInsets();
-  const [activeTab, setActiveTab] = useState('drafts');
-  const [status, setStatus] = useState({ unlocked: false, follower_count: 0, remaining: 0 });
-  const [nodes, setNodes] = useState([]);
-  const [loading, setLoading] = useState(true);
   
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(20)).current;
+  const { 
+    analyticsSummary, 
+    fetchRollupAnalytics, 
+    monetizationStats, 
+    fetchMonetizationData 
+  } = useCreatorStore();
+  const { profileVideos, fetchProfileVideos } = useVideoStore();
+
+  const [loading, setLoading] = useState(true);
+  const [aiSelves, setAiSelves] = useState([]);
+
+  const scrollY = useSharedValue(0);
+  const interfaceOpacity = useSharedValue(0);
 
   useEffect(() => {
-    fetchStatus();
-    Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
-      Animated.timing(slideAnim, { toValue: 0, duration: 600, useNativeDriver: true })
-    ]).start();
-  }, []);
+    const initStudio = async () => {
+      if (user?.id) {
+        const lastMonth = new Date();
+        lastMonth.setMonth(lastMonth.getMonth() - 1);
+        
+        await Promise.all([
+          fetchRollupAnalytics(user.id, lastMonth.toISOString(), new Date().toISOString()),
+          fetchMonetizationData(user.id),
+          fetchProfileVideos(user.id, 0),
+          fetchStudioManifest()
+        ]);
+      }
+      interfaceOpacity.value = withTiming(1, { duration: 800 });
+    };
+    initStudio();
+  }, [user?.id]);
 
-  const isOwner = user?.id === SYSTEM_SETTINGS.OWNER_ID;
+  // Dynamic Neural Frequency Calculation (Engagement Resonance)
+  const neuralFrequency = useMemo(() => {
+    if (!analyticsSummary) return 88; // Baseline sentience
+    const engagement = parseFloat(analyticsSummary.engagement_rate || 0);
+    const views = parseInt(analyticsSummary.total_views || 0);
+    // Algorithm: Base 85% + engagement bonus + scale factor
+    const score = 85 + (engagement * 1.5) + Math.min(10, views / 100000);
+    return Math.min(99.9, score).toFixed(1);
+  }, [analyticsSummary]);
 
-  const fetchStatus = async () => {
+  const fetchStudioManifest = async () => {
+    if (!user?.id) return;
     try {
-      const [statusRes, nodesRes] = await Promise.all([
-        supabase.rpc('get_neural_studio_status'),
-        supabase.rpc('get_creative_nodes_status')
-      ]);
+      const { data, error } = await supabase
+        .from('ai_selves')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false });
       
-      if (statusRes.error) throw statusRes.error;
-      if (nodesRes.error) throw nodesRes.error;
-      
-      setStatus({
-        ...statusRes.data,
-        unlocked: isOwner || statusRes.data.unlocked
-      });
-      
-      setNodes(nodesRes.data.map(node => ({
-        ...node,
-        unlocked: isOwner || node.unlocked
-      })));
+      if (!error && data) setAiSelves(data);
     } catch (err) {
-      console.error('Error fetching studio status:', err);
+      console.error('[Studio Hub] Manifest fetch failed:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const StudioCard = ({ node }) => (
-    <TouchableOpacity 
-      style={[
-        styles.studioCard, 
-        { 
-          backgroundColor: 'rgba(255,255,255,0.03)', 
-          borderColor: node.unlocked ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.05)',
-          opacity: node.unlocked ? 1 : 0.6
-        }
-      ]}
-      onPress={() => {
-        if (!node.unlocked) {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-        } else {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        }
-      }}
-    >
-      <View style={[styles.cardIconContainer, { backgroundColor: (node.unlocked ? node.color : 'rgba(255,255,255,0.1)') + '22' }]}>
-        <Ionicons name={node.unlocked ? node.icon : 'lock-closed'} size={24} color={node.unlocked ? node.color : 'rgba(255,255,255,0.4)'} />
-      </View>
-      <View style={styles.cardInfo}>
-        <Text style={[styles.cardTitle, { color: node.unlocked ? '#fff' : 'rgba(255,255,255,0.4)' }]}>{node.title}</Text>
-        <Text style={[styles.cardCount, { color: 'rgba(255,255,255,0.2)' }]}>
-          {node.unlocked ? `${node.count} ITEMS` : `LOCKED [NEEDS ${node.remaining}]`}
-        </Text>
-      </View>
-      {node.unlocked && <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.2)" />}
-    </TouchableOpacity>
+  const headerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(scrollY.value, [0, 50], [1, 0], Extrapolate.CLAMP),
+    transform: [{ translateY: interpolate(scrollY.value, [0, 50], [0, -10], Extrapolate.CLAMP) }]
+  }));
+
+  const InsightCard = ({ label, value, icon, color }) => (
+    <View style={styles.insightCard}>
+      <BlurView intensity={20} tint="dark" style={styles.insightBlur}>
+        <View style={[styles.insightIcon, { backgroundColor: color + '22' }]}>
+          <MaterialCommunityIcons name={icon} size={20} color={color} />
+        </View>
+        <Text style={styles.insightValue}>{value}</Text>
+        <Text style={styles.insightLabel}>{label}</Text>
+      </BlurView>
+    </View>
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: '#000' }]}>
+    <View style={styles.container}>
       <StatusBar barStyle="light-content" />
-      <LinearGradient
-        colors={['#0a0a0a', '#000']}
-        style={StyleSheet.absoluteFill}
-      />
+      <LinearGradient colors={['#000', '#0a0a0a']} style={StyleSheet.absoluteFill} />
+      
+      {/* Sentient Background Glow */}
+      <View style={[styles.bgGlow, { backgroundColor: '#00CCFF', top: -100, left: -100, opacity: 0.1 }]} />
+      <View style={[styles.bgGlow, { backgroundColor: '#FF3399', bottom: -100, right: -100, opacity: 0.1 }]} />
 
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.header}>
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <Animated.View style={[styles.header, headerStyle]}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>NEURAL <Text style={{ color: '#00CCFF' }}>STUDIO</Text></Text>
-          <TouchableOpacity style={styles.headerAction} onPress={() => navigation.navigate('NeuralLab')}>
-            <Ionicons name="sparkles" size={24} color="#FF3399" />
+          <View style={styles.headerTitleContainer}>
+            <Text style={styles.headerSubtitle}>CREATOR STUDIO</Text>
+            <Text style={styles.headerTitle}>HUB 2.0</Text>
+          </View>
+          <TouchableOpacity 
+            style={styles.profileBtn}
+            onPress={() => navigation.navigate('UserProfile')}
+          >
+            <Image source={{ uri: profile?.avatar_url }} style={styles.profileImg} />
+            <View style={[styles.statusDot, { backgroundColor: '#00CCFF' }]} />
           </TouchableOpacity>
-        </View>
+        </Animated.View>
 
         <Animated.ScrollView 
+          onScroll={(e) => { scrollY.value = e.nativeEvent.contentOffset.y; }}
+          scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
-          style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}
         >
-          {!status.unlocked && !loading ? (
-            <View style={styles.lockedHub}>
-              <LinearGradient
-                colors={['rgba(0, 204, 255, 0.1)', 'rgba(255, 51, 153, 0.1)']}
-                style={styles.lockedGradient}
-              />
-              <Ionicons name="lock-closed" size={48} color="#FF3399" />
-              <Text style={styles.lockedTitle}>STUDIO <Text style={{ color: '#00CCFF' }}>LOCKED</Text></Text>
-              <Text style={styles.lockedDesc}>
-                Neural Studio access requires a stronger frequency. Reach the threshold to unlock.
-              </Text>
-              
-              <View style={styles.progressContainer}>
-                <View style={styles.progressHeader}>
-                  <Text style={styles.progressText}>{status.follower_count} / {status.threshold || 10} FOLLOWERS</Text>
-                  <Text style={styles.percentText}>{Math.round((status.follower_count / (status.threshold || 10)) * 100)}%</Text>
-                </View>
-                <View style={styles.progressBarBg}>
-                  <LinearGradient 
-                    colors={['#FF3399', '#00CCFF']} 
-                    style={[styles.progressBarFill, { width: `${(status.follower_count / (status.threshold || 10)) * 100}%` }]}
-                    start={{x: 0, y: 0}}
-                    end={{x: 1, y: 1}}
-                  />
-                </View>
-                <Text style={styles.remainingText}>{status.remaining} MORE NODES REQUIRED</Text>
+          {/* NEURAL FREQUENCY DASHBOARD */}
+          <View style={styles.dashContainer}>
+            <LinearGradient 
+              colors={['#00CCFF', '#FF3399']} 
+              style={styles.dashGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+            />
+            <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
+            
+            <View style={styles.dashHeader}>
+              <View>
+                <Text style={styles.dashLabel}>NEURAL FREQUENCY</Text>
+                <Text style={styles.dashValue}>{neuralFrequency}% <Text style={styles.dashSubValue}>SYNC</Text></Text>
               </View>
-
-              <TouchableOpacity 
-                style={styles.inviteBtn}
-                onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)}
-              >
-                <Text style={styles.inviteBtnText}>AMPLIFY FREQUENCY</Text>
-              </TouchableOpacity>
+              <MaterialCommunityIcons name="sine-wave" size={42} color="#00CCFF" />
             </View>
-          ) : (
-            <>
-              {/* Quick Actions */}
-              <View style={styles.quickActions}>
-                <TouchableOpacity 
-                  style={styles.mainAction}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                    navigation.navigate('Camera');
-                  }}
-                >
-                  <LinearGradient 
-                    colors={['#FF3399', '#7B2FFF', '#00CCFF']} 
-                    style={styles.actionGradient}
-                    start={{x: 0, y: 0}}
-                    end={{x: 1, y: 1}}
-                  >
-                    <Ionicons name="add" size={32} color="#fff" />
-                    <Text style={styles.actionText}>NEW VIBE</Text>
-                  </LinearGradient>
-                </TouchableOpacity>
+            <View style={styles.insightsGrid}>
+              <InsightCard 
+                label="TOTAL VIEWS" 
+                value={analyticsSummary?.total_views ? (parseInt(analyticsSummary.total_views) / 1000).toFixed(1) + 'K' : '0'} 
+                icon="eye-outline" 
+                color="#00CCFF" 
+              />
+              <InsightCard 
+                label="AI CASTS" 
+                value={aiSelves.length} 
+                icon="auto-fix" 
+                color="#FF3399" 
+              />
+              <InsightCard 
+                label="EARNINGS" 
+                value={monetizationStats?.total_earned ? `$${parseFloat(monetizationStats.total_earned).toFixed(1)}` : '$0'} 
+                icon="currency-usd" 
+                color="#00FFCC" 
+              />
+            </View>
+          </View>
 
-                <TouchableOpacity 
-                  style={[styles.mainAction, { marginTop: 12 }]}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                    navigation.navigate('NeuralLab');
-                  }}
-                >
-                  <BlurView intensity={20} tint="dark" style={styles.actionGradient}>
-                    <Ionicons name="sparkles-outline" size={32} color="#00CCFF" />
-                    <Text style={[styles.actionText, { color: '#00CCFF' }]}>NEURAL LAB (AI)</Text>
-                  </BlurView>
-                </TouchableOpacity>
-              </View>
+          {/* IDENTITY HUB: AI SELVES */}
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>MY NEURAL IDENTITIES</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('AISelfCreator')}>
+              <Text style={styles.sectionAction}>CREATE NEW</Text>
+            </TouchableOpacity>
+          </View>
+          
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.selvesScroll}>
+            <TouchableOpacity 
+              style={styles.addSelfBtn}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                navigation.navigate('AISelfCreator');
+              }}
+            >
+              <BlurView intensity={20} tint="dark" style={styles.addSelfBlur}>
+                <Ionicons name="add" size={32} color="#fff" />
+              </BlurView>
+              <Text style={styles.selfLabel}>MANIFEST</Text>
+            </TouchableOpacity>
 
-              {/* Neural Lens Selector */}
-              <Text style={styles.sectionHeader}>NEURAL LENS EFFECTS</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.lensScroll}>
-                {[
-                  { id: 'ethereal', label: 'ETHEREAL', color: '#00CCFF', icon: 'cloud-outline' },
-                  { id: 'cyber', label: 'CYBER PULSE', color: '#FF3399', icon: 'flash-outline' },
-                  { id: 'bloom', name: 'BLOOM', color: '#FFD700', icon: 'flower-outline' },
-                  { id: 'void', name: 'VOID', color: '#7B2FFF', icon: 'moon-outline' },
-                ].map((lens) => (
-                  <TouchableOpacity 
-                    key={lens.id} 
-                    style={[styles.lensPill, { borderColor: lens.color + '44', backgroundColor: lens.color + '11' }]}
-                    onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)}
-                  >
-                    <Ionicons name={lens.icon} size={18} color={lens.color} />
-                    <Text style={[styles.lensLabel, { color: lens.color }]}>{lens.label || lens.name}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              <Text style={styles.sectionHeader}>CREATIVE NODES</Text>
-              {nodes.map((node, index) => (
-                <StudioCard key={node.id || `node-${index}`} node={node} />
-              ))}
-
-              <Text style={[styles.sectionHeader, { marginTop: 32 }]}>RECENT ACTIVITY</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.recentScroll}>
-                {[1, 2, 3].map((i) => (
-                  <TouchableOpacity key={i} style={styles.recentItem}>
-                    <View style={styles.recentThumbContainer}>
-                      <Image source={{ uri: 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/twin_placeholder.png' }} style={styles.recentThumb} />
-                      <BlurView intensity={20} tint="dark" style={styles.recentOverlay}>
-                        <Ionicons name="play" size={16} color="#fff" />
-                      </BlurView>
-                    </View>
-                    <Text style={styles.recentLabel}>DRAFT_{i}42</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-
-              {/* Neural Palette */}
-              <View style={[styles.paletteCard, { backgroundColor: 'rgba(123, 47, 255, 0.05)', borderColor: 'rgba(123, 47, 255, 0.1)' }]}>
-                <View style={styles.paletteHeader}>
-                  <Ionicons name="color-palette-outline" size={20} color="#7B2FFF" />
-                  <Text style={styles.paletteTitle}>NEURAL PALETTE</Text>
+            {aiSelves.map((self) => (
+              <View key={self.id} style={styles.selfNode}>
+                <View style={styles.selfAvatarContainer}>
+                  <Image source={require('../../assets/twinai.webp')} style={styles.selfAvatar} />
+                  <View style={[styles.selfStatus, { backgroundColor: self.status === 'ready' ? '#00FFCC' : '#FFE600' }]} />
                 </View>
-                <Text style={styles.paletteDesc}>Synchronize your visual signature across the network.</Text>
-                <TouchableOpacity style={[styles.paletteBtn, { backgroundColor: '#7B2FFF' }]}>
-                  <Text style={styles.paletteBtnText}>CALIBRATE STYLE</Text>
-                </TouchableOpacity>
+                <Text style={styles.selfLabel} numberOfLines={1}>{self.name || 'AI Self'}</Text>
               </View>
-              
-              <View style={styles.versionManifest}>
-                <Text style={styles.versionText}>STUDIO NODE V{SOFTWARE_VERSION.version}</Text>
-                <View style={[styles.versionDot, { backgroundColor: '#00CCFF' }]} />
+            ))}
+          </ScrollView>
+
+          {/* CREATIVE NODES */}
+          <Text style={styles.sectionTitle}>CREATIVE NODES</Text>
+          <View style={styles.nodesGrid}>
+            {[
+              { id: 'stage', label: 'THE STAGE', icon: 'movie-open-play', color: '#FF3399', screen: 'Stage' },
+              { id: 'lab', label: 'NEURAL LAB', icon: 'flask-outline', color: '#00CCFF', screen: 'NeuralLab' },
+              { id: 'assets', label: 'ASSET VAULT', icon: 'folder-outline', color: '#FFE600', screen: 'Wallet' },
+              { id: 'monetize', label: 'REVENUE', icon: 'bank-outline', color: '#00FFCC', screen: 'Wallet' }
+            ].map(node => (
+              <TouchableOpacity 
+                key={node.id} 
+                style={styles.nodeItem}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  navigation.navigate(node.screen);
+                }}
+              >
+                <BlurView intensity={20} tint="dark" style={styles.nodeBlur}>
+                  <MaterialCommunityIcons name={node.icon} size={28} color={node.color} />
+                  <Text style={[styles.nodeLabel, { color: node.color }]}>{node.label}</Text>
+                </BlurView>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* RECENT CASTS */}
+          <Text style={styles.sectionTitle}>RECENT CASTS</Text>
+          <View style={styles.recentCasts}>
+            {profileVideos.slice(0, 3).map(video => (
+              <TouchableOpacity 
+                key={video.id} 
+                style={styles.castItem}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  navigation.navigate('VideoDetail', { videoId: video.id, initialVideos: profileVideos });
+                }}
+              >
+                <Image 
+                  source={{ uri: video.thumbnail_url || video.thumbnail }} 
+                  style={styles.castThumb} 
+                />
+                <View style={styles.castInfo}>
+                  <Text style={styles.castTitle} numberOfLines={1}>{video.caption?.toUpperCase() || 'UNTITLED_MANIFEST'}</Text>
+                  <Text style={styles.castMeta}>
+                    Processed {new Date(video.created_at).toLocaleDateString()} • {video.views >= 1000 ? (video.views/1000).toFixed(1) + 'K' : video.views} Views
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="rgba(255,255,255,0.3)" />
+              </TouchableOpacity>
+            ))}
+            {profileVideos.length === 0 && !loading && (
+              <View style={styles.emptyCasts}>
+                <MaterialCommunityIcons name="movie-open-outline" size={32} color="rgba(255,255,255,0.1)" />
+                <Text style={styles.emptyText}>NO NEURAL CASTS RECORDED</Text>
               </View>
-            </>
-          )}
+            )}
+          </View>
+
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>NEURAL STUDIO HUB V{SOFTWARE_VERSION.version}</Text>
+            <View style={[styles.footerDot, { backgroundColor: '#00CCFF' }]} />
+            <Text style={styles.footerStatus}>STABLE REALITY ACTIVE</Text>
+          </View>
+
         </Animated.ScrollView>
       </SafeAreaView>
     </View>
@@ -262,274 +289,78 @@ const StudioScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    height: 60,
-  },
-  backBtn: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitle: {
-    fontSize: 14,
-    fontWeight: '900',
-    letterSpacing: 3,
-    color: '#fff',
-  },
-  headerAction: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  scrollContent: {
-    padding: 20,
-    paddingBottom: 100,
-  },
-  quickActions: {
-    marginBottom: 32,
-  },
-  mainAction: {
-    height: 140,
-    borderRadius: 24,
-    overflow: 'hidden',
-  },
-  actionGradient: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-  },
-  actionText: {
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 2,
-    color: '#fff',
-  },
-  sectionHeader: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1.5,
-    color: 'rgba(255,255,255,0.4)',
-    marginBottom: 16,
-  },
-  studioCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    borderRadius: 20,
-    borderWidth: 1,
-    marginBottom: 12,
-  },
-  cardIconContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  lensScroll: {
-    marginBottom: 32,
-    marginHorizontal: -20,
-    paddingHorizontal: 20,
-  },
-  lensPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
+  container: { flex: 1, backgroundColor: '#000' },
+  bgGlow: { position: 'absolute', width: 300, height: 300, borderRadius: 150, blurRadius: 100 },
+  safeArea: { flex: 1 },
+  header: { 
+    flexDirection: 'row', 
+    justifyContent: 'space-between', 
+    alignItems: 'center', 
+    paddingHorizontal: 20, 
     paddingVertical: 10,
-    borderRadius: 20,
+    zIndex: 10 
+  },
+  backBtn: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  headerTitleContainer: { alignItems: 'center' },
+  headerSubtitle: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
+  headerTitle: { color: '#fff', fontSize: 18, fontWeight: '900', letterSpacing: 4 },
+  profileBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: '#00CCFF', padding: 2 },
+  profileImg: { width: '100%', height: '100%', borderRadius: 20 },
+  statusDot: { position: 'absolute', bottom: 0, right: 0, width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: '#000' },
+  
+  scrollContent: { padding: 20, paddingBottom: 100 },
+  
+  dashContainer: { 
+    borderRadius: 32, 
+    overflow: 'hidden', 
+    padding: 24, 
+    marginBottom: 32,
     borderWidth: 1,
-    marginRight: 10,
-    gap: 8,
+    borderColor: 'rgba(255,255,255,0.1)'
   },
-  lensLabel: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  cardInfo: {
-    flex: 1,
-    marginLeft: 16,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  cardCount: {
-    fontSize: 10,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  recentScroll: {
-    marginHorizontal: -20,
-    paddingHorizontal: 20,
-  },
-  recentItem: {
-    marginRight: 16,
-    width: 100,
-  },
-  recentThumbContainer: {
-    width: 100,
-    height: 140,
-    borderRadius: 16,
-    overflow: 'hidden',
-    backgroundColor: '#111',
-    marginBottom: 8,
-    position: 'relative',
-  },
-  recentThumb: {
-    width: '100%',
-    height: '100%',
-  },
-  recentOverlay: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  recentLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.6)',
-    textAlign: 'center',
-  },
-  paletteCard: {
-    marginTop: 40,
-    padding: 24,
-    borderRadius: 24,
-    borderWidth: 1,
-  },
-  paletteHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-  },
-  paletteTitle: {
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 2,
-    color: '#7B2FFF',
-  },
-  paletteDesc: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.6)',
-    lineHeight: 20,
-    marginBottom: 20,
-  },
-  paletteBtn: {
-    height: 48,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  paletteBtnText: {
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 1,
-    color: '#fff',
-  },
-  lockedHub: {
-    padding: 32,
-    borderRadius: 32,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    alignItems: 'center',
-    overflow: 'hidden',
-    marginTop: 20,
-  },
-  lockedGradient: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  lockedTitle: {
-    fontSize: 20,
-    fontWeight: '900',
-    letterSpacing: 4,
-    color: '#fff',
-    marginTop: 24,
-    marginBottom: 12,
-  },
-  lockedDesc: {
-    fontSize: 14,
-    color: 'rgba(255,255,255,0.6)',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 40,
-  },
-  progressContainer: {
-    width: '100%',
-    marginBottom: 40,
-  },
-  progressHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  progressText: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1,
-    color: '#fff',
-  },
-  percentText: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: '#00CCFF',
-  },
-  progressBarBg: {
-    height: 6,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 3,
-    overflow: 'hidden',
-    marginBottom: 12,
-  },
-  progressBarFill: {
-    height: '100%',
-    borderRadius: 3,
-  },
-  remainingText: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 1.5,
-    color: 'rgba(255,255,255,0.4)',
-    textAlign: 'center',
-  },
-  inviteBtn: {
-    width: '100%',
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  inviteBtnText: {
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 2,
-    color: '#fff',
-  },
-  versionManifest: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 40, opacity: 0.3 },
-  versionText: { color: '#fff', fontSize: 7, fontWeight: '900', letterSpacing: 2 },
-  versionDot: { width: 3, height: 3, borderRadius: 1.5 },
+  dashGradient: { ...StyleSheet.absoluteFillObject },
+  dashHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  dashLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: '900', letterSpacing: 2 },
+  dashValue: { color: '#fff', fontSize: 32, fontWeight: '900' },
+  dashSubValue: { color: '#00CCFF', fontSize: 14 },
+  insightsGrid: { flexDirection: 'row', gap: 12 },
+  insightCard: { flex: 1, height: 100, borderRadius: 20, overflow: 'hidden' },
+  insightBlur: { flex: 1, padding: 12, justifyContent: 'center' },
+  insightIcon: { width: 32, height: 32, borderRadius: 10, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  insightValue: { color: '#fff', fontSize: 16, fontWeight: '900' },
+  insightLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 8, fontWeight: '800' },
+
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
+  sectionTitle: { color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: '900', letterSpacing: 2, marginBottom: 15 },
+  sectionAction: { color: '#00CCFF', fontSize: 11, fontWeight: '900' },
+
+  selvesScroll: { marginHorizontal: -20, paddingHorizontal: 20, marginBottom: 32 },
+  addSelfBtn: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  addSelfBlur: { width: 60, height: 60, borderRadius: 30, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(255,255,255,0.3)' },
+  selfNode: { width: 80, alignItems: 'center', gap: 8 },
+  selfAvatarContainer: { width: 60, height: 60, borderRadius: 30, borderWidth: 2, borderColor: '#FF3399', padding: 2 },
+  selfAvatar: { width: '100%', height: '100%', borderRadius: 30 },
+  selfStatus: { position: 'absolute', bottom: 0, right: 0, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: '#000' },
+  selfLabel: { color: '#fff', fontSize: 10, fontWeight: '900', textAlign: 'center' },
+
+  nodesGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 32 },
+  nodeItem: { width: (width - 52) / 2, height: 100, borderRadius: 24, overflow: 'hidden' },
+  nodeBlur: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  nodeLabel: { fontSize: 12, fontWeight: '900', letterSpacing: 1 },
+
+  recentCasts: { gap: 12, marginBottom: 40 },
+  castItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 20, padding: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  castThumb: { width: 60, height: 80, borderRadius: 12, backgroundColor: '#111' },
+  castInfo: { flex: 1, marginLeft: 15 },
+  castTitle: { color: '#fff', fontSize: 13, fontWeight: '900', letterSpacing: 1 },
+  castMeta: { color: 'rgba(255,255,255,0.4)', fontSize: 9, fontWeight: '800', marginTop: 4 },
+  emptyCasts: { padding: 40, alignItems: 'center', gap: 10 },
+  emptyText: { color: 'rgba(255,255,255,0.15)', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
+
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: 0.3, paddingVertical: 20 },
+  footerText: { color: '#fff', fontSize: 8, fontWeight: '900', letterSpacing: 2 },
+  footerDot: { width: 4, height: 4, borderRadius: 2 },
+  footerStatus: { color: '#fff', fontSize: 8, fontWeight: '800' }
 });
 
 export default StudioScreen;

@@ -9,8 +9,8 @@ import { getRuntimeConfig } from '../services/runtimeConfig';
 const withTimeout = (promise, ms = 20000) =>
   Promise.race([
     promise,
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Update check timed out')), ms)
+    new Promise((resolve) =>
+      setTimeout(() => resolve({ error: new Error('Update check timed out') }), ms)
     ),
   ]);
 
@@ -130,7 +130,8 @@ export function useQuantumSync(profile) {
       const { data, error } = await withTimeout(rpcPromise, 30000);
 
       if (error) {
-        if (error.message?.includes('timeout')) {
+        const errMsg = error.message?.toLowerCase() || '';
+        if (errMsg.includes('timeout') || errMsg.includes('timed out')) {
           console.warn('[QuantumSync] Neural link latent: Registry Audit timed out after 30s. Dimension may be unstable.');
         } else {
           throw error;

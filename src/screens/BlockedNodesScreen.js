@@ -22,8 +22,11 @@ import { supabase } from '../utils/supabase';
 const BlockedNodesScreen = ({ navigation }) => {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
-  const { user } = useAuthStore();
-  const { blockedUserIds, fetchBlocks, unblockUser, loading: blocksLoading } = useBlockStore();
+  const user = useAuthStore(state => state?.user);
+  const blockedUserIds = useBlockStore(state => state?.blockedUserIds ?? []);
+  const fetchBlocks = useBlockStore(state => state?.fetchBlocks);
+  const unblockUser = useBlockStore(state => state?.unblockUser);
+  const blocksLoading = useBlockStore(state => state?.loading ?? false);
   const [blockedProfiles, setBlockedProfiles] = useState([]);
   const [fetchingProfiles, setFetchingProfiles] = useState(false);
 

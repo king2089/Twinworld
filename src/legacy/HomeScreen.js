@@ -16,10 +16,77 @@ import { useQuantumSync } from '../updates/useQuantumSync';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 
+const PortalManifestation = ({ active }) => {
+  const scale = useRef(new Animated.Value(0)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  const rotate = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (active) {
+      Animated.parallel([
+        Animated.spring(scale, { toValue: 1.5, friction: 8, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 400, useNativeDriver: true }),
+        Animated.loop(
+          Animated.timing(rotate, { toValue: 1, duration: 1500, useNativeDriver: true })
+        )
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.timing(scale, { toValue: 0, duration: 300, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true })
+      ]).start();
+    }
+  }, [active]);
+
+  if (!active) return null;
+
+  const rotation = rotate.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg']
+  });
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { zIndex: 9999, opacity }]} pointerEvents="none">
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: 0.5 }]} />
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <Animated.View style={[styles.portalRing, { transform: [{ scale }, { rotate: rotation }] }]}>
+          <LinearGradient
+            colors={['#00CCFF', '#FF3399', '#7B2FFF']}
+            style={StyleSheet.absoluteFill}
+          />
+          <BlurView intensity={30} tint="dark" style={styles.portalInner} />
+        </Animated.View>
+        <Animated.View style={[styles.portalCore, { 
+          transform: [
+            { scale: scale.interpolate({ inputRange: [0, 1.5], outputRange: [0, 0.8] }) }, 
+            { rotate: rotate.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-360deg'] }) }
+          ] 
+        }]}>
+           <LinearGradient
+            colors={['#FF3399', '#7B2FFF', '#00CCFF']}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+      </View>
+    </Animated.View>
+  );
+};
+
 const HomeScreen = ({ navigation }) => {
   const { colors } = useTheme();
-  const { videos, discoverVideos, fetchVideos, fetchDiscoverVideos, loading, setGlobalPause } = useVideoStore();
-  const { user, signOut } = useAuthStore();
+  const videos = useVideoStore(state => state?.videos ?? []);
+  const discoverVideos = useVideoStore(state => state?.discoverVideos ?? []);
+  const fetchVideos = useVideoStore(state => state?.fetchVideos);
+  const fetchDiscoverVideos = useVideoStore(state => state?.fetchDiscoverVideos);
+  const loading = useVideoStore(state => state?.loading ?? false);
+  const liveStreams = useVideoStore(state => state?.liveStreams ?? []);
+  const liveLoading = useVideoStore(state => state?.liveLoading ?? false);
+  const fetchLiveStreams = useVideoStore(state => state?.fetchLiveStreams);
+  const setGlobalPause = useVideoStore(state => state?.setGlobalPause);
+  const portalActive = useVideoStore(state => state?.portalActive);
+  
+  const user = useAuthStore(state => state?.user);
+  const signOut = useAuthStore(state => state?.signOut);
   const [feedType, setFeedType] = useState('foryou');
   const [menuVisible, setMenuVisible] = useState(false);
   const insets = useSafeAreaInsets();
@@ -44,7 +111,9 @@ const HomeScreen = ({ navigation }) => {
   useEffect(() => {
     if (feedType === 'discovery') {
       fetchDiscoverVideos();
-    } else if (feedType !== 'live') {
+    } else if (feedType === 'live') {
+      fetchLiveStreams();
+    } else {
       fetchVideos(feedType, user?.id);
     }
   }, [feedType]);
@@ -61,7 +130,7 @@ const HomeScreen = ({ navigation }) => {
     ]).start();
 
     Animated.spring(tabIndicatorAnim, {
-      toValue: type === 'live' ? 0 : type === 'following' ? 1 : type === 'foryou' ? 2 : 3,
+      toValue: type === 'live' ? 0 : type === 'following' ? 1 : 2,
       useNativeDriver: true,
       friction: 8,
       tension: 60
@@ -69,8 +138,8 @@ const HomeScreen = ({ navigation }) => {
   };
 
   const indicatorTranslateX = tabIndicatorAnim.interpolate({
-    inputRange: [0, 1, 2, 3],
-    outputRange: [-110, -35, 35, 110],
+    inputRange: [0, 1, 2],
+    outputRange: [-75, 0, 75],
   });
 
   return (
@@ -121,17 +190,6 @@ const HomeScreen = ({ navigation }) => {
               </Text>
             </TouchableOpacity>
 
-            <View style={styles.navSeparator} />
-
-            <TouchableOpacity onPress={() => handleFeedTypeChange('discovery')}>
-              <Text style={[
-                styles.navText,
-                feedType === 'discovery' ? { color: '#00CCFF' } : styles.navTextInactive
-              ]}>
-                EXPLORE
-              </Text>
-            </TouchableOpacity>
-
             <Animated.View
               style={[
                 styles.tabIndicator,
@@ -171,31 +229,36 @@ const HomeScreen = ({ navigation }) => {
 
       <Animated.View style={{ flex: 1, transform: [{ scale: feedScale }] }}>
         <ForYouFeed
-          videos={feedType === 'live' ? [] : feedType === 'discovery' ? discoverVideos : videos}
-          loading={loading}
+          videos={feedType === 'live' ? liveStreams : feedType === 'discovery' ? discoverVideos : videos}
+          loading={feedType === 'live' ? liveLoading : loading}
+          activeTab={feedType}
           navigation={navigation}
           source={feedType === 'live' ? 'feed_live' : feedType === 'foryou' ? 'feed_for_you' : feedType === 'following' ? 'feed_following' : 'feed_discovery'}
-          emptyTitle={feedType === 'live' ? "No active broadcasts" : "Feed is empty"}
-          emptySubtitle={feedType === 'live' ? "Start a live dimension to broadcast to the grid! 📡" : "Be the first to post a vibe! 🍀"}
+          emptyTitle={feedType === 'live' ? "Dimensional Silence" : "Feed is empty"}
+          emptySubtitle={feedType === 'live' ? "No active signals detected in this frequency. Be the first to manifest." : "Be the first to post a vibe! 🍀"}
           onRefresh={() => {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             if (feedType === 'discovery') {
               fetchDiscoverVideos();
+            } else if (feedType === 'live') {
+              fetchLiveStreams();
             } else {
               fetchVideos(feedType, user?.id);
             }
           }}
           onEndReached={() => {
-            if (!loading && feedType !== 'live') {
-              if (feedType === 'discovery') {
-                fetchDiscoverVideos();
-              } else {
-                fetchVideos(feedType, user?.id);
-              }
+            if (feedType === 'discovery') {
+              if (!discoverLoading) fetchDiscoverVideos();
+            } else if (feedType === 'live') {
+              if (!liveLoading) fetchLiveStreams();
+            } else {
+              if (!loading) fetchVideos(feedType, user?.id);
             }
           }}
         />
       </Animated.View>
+
+      <PortalManifestation active={portalActive} />
 
       <CommandCenter 
         visible={menuVisible} 
@@ -296,7 +359,28 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.5,
     flex: 1,
-  }
+  },
+  portalRing: {
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  portalInner: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  portalCore: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    overflow: 'hidden',
+    opacity: 0.8,
+  },
 });
 
 export default HomeScreen;

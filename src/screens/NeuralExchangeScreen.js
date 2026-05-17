@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   View, 
   Text, 
@@ -6,11 +6,15 @@ import {
   TouchableOpacity, 
   TextInput, 
   FlatList, 
-  Animated, 
   ActivityIndicator,
   Dimensions,
   Alert
 } from 'react-native';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming 
+} from 'react-native-reanimated';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
@@ -21,6 +25,7 @@ import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../store/useAuthStore';
 import { exchangeService } from '../services/exchangeService';
 import { usePerformance } from '../hooks/usePerformance';
+import { useWalletStore } from '../store/useWalletStore';
 
 const { width } = Dimensions.get('window');
 
@@ -31,16 +36,41 @@ const NeuralExchangeScreen = ({ navigation }) => {
   
   const [searchQuery, setSearchQuery] = useState('');
   const [nodes, setNodes] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [isFetchingNodes, setIsFetchingNodes] = useState(false);
   const [selectedNode, setSelectedNode] = useState(null);
   const [amount, setAmount] = useState('');
   const [transmitting, setTransmitting] = useState(false);
+  const [activeTab, setActiveTab] = useState('sync'); // 'sync' or 'market'
+  const [marketAssets, setMarketAssets] = useState([
+    { id: '1', name: 'Prismatic Aura', type: 'Filter', icon: 'auto-fix', color: '#00CCFF', description: 'Next-gen holographic light distortion' },
+    { id: '2', name: 'Neural Sparkle', type: 'Sticker', icon: 'sparkles', color: '#FF3399', description: 'Interactive sentient particles' },
+    { id: '3', name: 'Renegade Vibe', type: 'AI_Personality', icon: 'lightning-bolt', color: '#7B2FFF', description: 'Custom sentient AI frequencies' },
+    { id: '4', name: 'Sentry Shield', type: 'Security', icon: 'shield-lock', color: '#FFD700', description: 'Advanced fraud protection layer' },
+    { id: '5', name: 'Cosmic Pulse', type: 'Haptic', icon: 'vibrate', color: '#00FF99', description: 'Deep-tissue spatial resonance' },
+    { id: '6', name: 'Dimensional Flip', type: 'Transition', icon: 'layers', color: '#FF8800', description: 'Seamless Z-Fold depth shifts' },
+  ]);
   
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const opacity = useSharedValue(0);
 
   useEffect(() => {
-    Animated.timing(fadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }).start();
-  }, []);
+    opacity.value = withTiming(1, { duration: 800 });
+    if (activeTab === 'market') {
+      fetchAssetPrices();
+    }
+  }, [activeTab]);
+
+  const animatedContentStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value
+  }));
+
+  const fetchAssetPrices = async () => {
+    const { calculateAssetValue } = useWalletStore.getState();
+    const updatedAssets = await Promise.all(marketAssets.map(async (asset) => {
+      const price = await calculateAssetValue(user?.id, asset.type);
+      return { ...asset, price };
+    }));
+    setMarketAssets(updatedAssets);
+  };
 
   const handleSearch = async (text) => {
     setSearchQuery(text);
@@ -48,10 +78,10 @@ const NeuralExchangeScreen = ({ navigation }) => {
       setNodes([]);
       return;
     }
-    setLoading(true);
+    setIsFetchingNodes(true);
     const results = await exchangeService.findNodes(text);
     setNodes(results.filter(n => n.id !== user?.id));
-    setLoading(false);
+    setIsFetchingNodes(false);
   };
 
   const handleTransmit = async () => {
@@ -131,74 +161,138 @@ const NeuralExchangeScreen = ({ navigation }) => {
           <View style={{ width: 40 }} />
         </View>
 
-        <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
-          <Text style={styles.sectionTitle}>FIND NEURAL NODE</Text>
-          <View style={styles.searchContainer}>
-            <Ionicons name="search" size={20} color="rgba(255,255,255,0.3)" style={styles.searchIcon} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search by username..."
-              placeholderTextColor="rgba(255,255,255,0.3)"
-              value={searchQuery}
-              onChangeText={handleSearch}
-            />
-          </View>
+        <View style={styles.tabSwitcher}>
+          <TouchableOpacity 
+            style={[styles.tabBtn, activeTab === 'sync' && { borderBottomColor: vibe.primary }]} 
+            onPress={() => { setActiveTab('sync'); Haptics.selectionAsync(); }}
+          >
+            <Text style={[styles.tabText, activeTab === 'sync' && { color: vibe.primary }]}>NODE SYNC</Text>
+          </TouchableOpacity>
+          <TouchableOpacity 
+            style={[styles.tabBtn, activeTab === 'market' && { borderBottomColor: '#FFD700' }]} 
+            onPress={() => { setActiveTab('market'); Haptics.selectionAsync(); }}
+          >
+            <Text style={[styles.tabText, activeTab === 'market' && { color: '#FFD700' }]}>ASSET MARKET</Text>
+          </TouchableOpacity>
+        </View>
 
-          {loading ? (
-            <ActivityIndicator color={vibe.primary} style={{ marginTop: 20 }} />
-          ) : (
-            <FlatList
-              data={nodes}
-              renderItem={renderNode}
-              keyExtractor={item => item.id}
-              style={styles.nodeList}
-              ListEmptyComponent={() => searchQuery.length > 1 ? (
-                <Text style={styles.emptyText}>No nodes found in this dimension.</Text>
-              ) : null}
-            />
-          )}
-
-          {selectedNode && (
-            <BlurView intensity={showEffects ? 40 : 15} tint="dark" style={styles.transferCard}>
-              <View style={styles.transferHeader}>
-                <MaterialCommunityIcons name="molecule" size={32} color={vibe.primary} />
-                <Text style={styles.transferTitle}>ASSET TRANSMISSION</Text>
-              </View>
-              
-              <View style={styles.amountInputContainer}>
-                <Text style={styles.currencySymbol}>$</Text>
+        <Animated.View style={[styles.content, animatedContentStyle]}>
+          {activeTab === 'sync' ? (
+            <>
+              <Text style={styles.sectionTitle}>FIND NEURAL NODE</Text>
+              <View style={styles.searchContainer}>
+                <Ionicons name="search" size={20} color="rgba(255,255,255,0.3)" style={styles.searchIcon} />
                 <TextInput
-                  style={styles.amountInput}
-                  keyboardType="numeric"
-                  placeholder="0.00"
-                  placeholderTextColor="rgba(255,255,255,0.2)"
-                  value={amount}
-                  onChangeText={setAmount}
+                  style={styles.searchInput}
+                  placeholder="Search by username..."
+                  placeholderTextColor="rgba(255,255,255,0.3)"
+                  value={searchQuery}
+                  onChangeText={handleSearch}
                 />
               </View>
 
-              <Text style={styles.targetLabel}>TARGET: {selectedNode.username}</Text>
+              {isFetchingNodes ? (
+                <ActivityIndicator color={vibe.primary} style={{ marginTop: 20 }} />
+              ) : (
+                <FlatList
+                  data={nodes}
+                  renderItem={renderNode}
+                  keyExtractor={item => item.id}
+                  style={styles.nodeList}
+                  ListEmptyComponent={() => searchQuery.length > 1 ? (
+                    <Text style={styles.emptyText}>No nodes found in this dimension.</Text>
+                  ) : null}
+                />
+              )}
 
-              <TouchableOpacity 
-                style={styles.transmitBtn} 
-                onPress={handleTransmit}
-                disabled={transmitting}
-              >
-                <LinearGradient
-                  colors={[vibe.primary, vibe.secondary || '#FF3399']}
-                  style={styles.transmitGradient}
-                >
-                  {transmitting ? (
-                    <ActivityIndicator color="#000" />
-                  ) : (
-                    <>
-                      <Text style={styles.transmitText}>INITIATE TRANSMISSION</Text>
-                      <Ionicons name="flash" size={18} color="#000" />
-                    </>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
-            </BlurView>
+              {selectedNode && (
+                <BlurView intensity={showEffects ? 40 : 15} tint="dark" style={styles.transferCard}>
+                  <View style={styles.transferHeader}>
+                    <MaterialCommunityIcons name="molecule" size={32} color={vibe.primary} />
+                    <Text style={styles.transferTitle}>ASSET TRANSMISSION</Text>
+                  </View>
+                  
+                  <View style={styles.amountInputContainer}>
+                    <Text style={styles.currencySymbol}>$</Text>
+                    <TextInput
+                      style={styles.amountInput}
+                      keyboardType="numeric"
+                      placeholder="0.00"
+                      placeholderTextColor="rgba(255,255,255,0.2)"
+                      value={amount}
+                      onChangeText={setAmount}
+                    />
+                  </View>
+
+                  <Text style={styles.targetLabel}>TARGET: {selectedNode.username}</Text>
+
+                  <TouchableOpacity 
+                    style={styles.transmitBtn} 
+                    onPress={handleTransmit}
+                    disabled={transmitting}
+                  >
+                    <LinearGradient
+                      colors={[vibe.primary, vibe.secondary || '#FF3399']}
+                      style={styles.transmitGradient}
+                    >
+                      {transmitting ? (
+                        <ActivityIndicator color="#000" />
+                      ) : (
+                        <>
+                          <Text style={styles.transmitText}>INITIATE TRANSMISSION</Text>
+                          <Ionicons name="flash" size={18} color="#000" />
+                        </>
+                      )}
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </BlurView>
+              )}
+            </>
+          ) : (
+            <View style={styles.flex}>
+              <View style={styles.marketHeader}>
+                <Text style={styles.sectionTitle}>DYNAMIC ASSET MARKET</Text>
+                <View style={styles.riskTelemetry}>
+                   <Text style={styles.riskLabel}>RISK: {useWalletStore.getState().riskLevel}/10</Text>
+                   <View style={[styles.riskDot, { backgroundColor: useWalletStore.getState().riskLevel > 5 ? '#FF3399' : '#00FF99' }]} />
+                </View>
+              </View>
+              <FlatList
+                data={marketAssets}
+                numColumns={2}
+                keyExtractor={item => item.id}
+                columnWrapperStyle={{ gap: 15 }}
+                contentContainerStyle={{ paddingBottom: 100 }}
+                renderItem={({ item }) => (
+                  <TouchableOpacity style={[styles.assetCard, { borderColor: item.color + '33' }]}>
+                    <BlurView intensity={30} tint="dark" style={styles.assetBlur}>
+                      <View style={[styles.assetIcon, { backgroundColor: item.color + '15' }]}>
+                        <MaterialCommunityIcons name={item.icon} size={36} color={item.color} />
+                      </View>
+                      <Text style={styles.assetName}>{item.name}</Text>
+                      <Text style={styles.assetType}>{item.type}</Text>
+                      
+                      <View style={styles.priceRow}>
+                        <MaterialCommunityIcons name="molecule" size={16} color="#FFD700" />
+                        <Text style={styles.priceValue}>{item.price ? item.price.toLocaleString() : '...'}</Text>
+                      </View>
+
+                      <Text style={styles.assetDesc} numberOfLines={2}>{item.description}</Text>
+                      
+                      <TouchableOpacity 
+                        style={[styles.buyBtn, { backgroundColor: item.color }]}
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+                          Alert.alert('ACQUIRE ASSET', `Manifest ${item.name} for ${item.price} Twin Coins?`);
+                        }}
+                      >
+                         <Text style={styles.buyText}>ACQUIRE</Text>
+                      </TouchableOpacity>
+                    </BlurView>
+                  </TouchableOpacity>
+                )}
+              />
+            </View>
           )}
         </Animated.View>
       </SafeAreaView>
@@ -251,7 +345,25 @@ const styles = StyleSheet.create({
   targetLabel: { color: 'rgba(255,255,255,0.4)', textAlign: 'center', fontSize: 10, fontWeight: '900', letterSpacing: 1, marginBottom: 24 },
   transmitBtn: { borderRadius: 25, overflow: 'hidden', height: 60 },
   transmitGradient: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
-  transmitText: { color: '#000', fontSize: 12, fontWeight: '900', letterSpacing: 2 }
+  transmitText: { color: '#000', fontSize: 12, fontWeight: '900', letterSpacing: 2 },
+  tabSwitcher: { flexDirection: 'row', paddingHorizontal: 20, marginBottom: 20, gap: 30 },
+  tabBtn: { paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  tabText: { fontSize: 10, fontWeight: '900', letterSpacing: 2, color: 'rgba(255,255,255,0.4)' },
+  flex: { flex: 1 },
+  assetCard: { flex: 1, marginBottom: 15, borderRadius: 24, overflow: 'hidden', borderWidth: 1 },
+  assetBlur: { padding: 16, alignItems: 'center' },
+  assetIcon: { width: 64, height: 64, borderRadius: 20, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
+  assetName: { color: '#fff', fontSize: 14, fontWeight: '800', textAlign: 'center', marginBottom: 4 },
+  assetType: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '700', letterSpacing: 1, marginBottom: 12 },
+  priceRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 16 },
+  priceValue: { color: '#FFD700', fontSize: 16, fontWeight: '900' },
+  buyBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 14, width: '100%', alignItems: 'center' },
+  buyText: { color: '#000', fontSize: 11, fontWeight: '900', letterSpacing: 1.5 },
+  marketHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
+  riskTelemetry: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.05)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 },
+  riskLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  riskDot: { width: 6, height: 6, borderRadius: 3 },
+  assetDesc: { color: 'rgba(255,255,255,0.3)', fontSize: 9, textAlign: 'center', marginBottom: 15, paddingHorizontal: 5 }
 });
 
 export default NeuralExchangeScreen;

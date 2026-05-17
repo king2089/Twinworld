@@ -22,11 +22,10 @@ import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Audio } from 'expo-av';
+import { useAudioPlayer } from 'expo-audio';
 import { useChatStore } from '../store/useChatStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTheme } from '../hooks/useTheme';
-import { useCallStore } from '../store/useCallStore';
 import { twinAIService } from '../services/twinAIService';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -47,7 +46,6 @@ const ChatThreadScreen = ({ route, navigation }) => {
     addReaction,
     deleteMessage
   } = useChatStore();
-  const { initiateCall } = useCallStore();
   
   const [inputText, setInputText] = useState('');
   const [isOtherUserTyping, setIsOtherUserTyping] = useState(false);
@@ -59,8 +57,8 @@ const ChatThreadScreen = ({ route, navigation }) => {
   
   const flatListRef = useRef(null);
   const typingPulse = useRef(new Animated.Value(0.4)).current;
-  const sendSound = useRef(new Audio.Sound());
-  const receiveSound = useRef(new Audio.Sound());
+  const sendPlayer = useAudioPlayer();
+  const receivePlayer = useAudioPlayer();
 
   useEffect(() => {
     loadSounds();
@@ -109,24 +107,31 @@ const ChatThreadScreen = ({ route, navigation }) => {
   const loadSounds = async () => {
     try {
       // Placeholder: In a real app, use specific short UI sounds
-      // await sendSound.current.loadAsync(require('../assets/send.mp3'));
-      // await receiveSound.current.loadAsync(require('../assets/receive.mp3'));
+      // sendPlayer.replace(require('../assets/send.mp3'));
+      // receivePlayer.replace(require('../assets/receive.mp3'));
     } catch (e) {}
   };
 
   const unloadSounds = async () => {
-    try {
-      await sendSound.current.unloadAsync();
-      await receiveSound.current.unloadAsync();
-    } catch (e) {}
+    // expo-audio handles cleanup automatically via the hook
   };
 
   const playSendSound = async () => {
-    try { await sendSound.current.replayAsync(); } catch (e) {}
+    try { 
+      if (sendPlayer.src) {
+        sendPlayer.seekTo(0);
+        sendPlayer.play(); 
+      }
+    } catch (e) {}
   };
 
   const playReceiveSound = async () => {
-    try { await receiveSound.current.replayAsync(); } catch (e) {}
+    try { 
+      if (receivePlayer.src) {
+        receivePlayer.seekTo(0);
+        receivePlayer.play(); 
+      }
+    } catch (e) {}
   };
 
   useEffect(() => {
@@ -167,7 +172,7 @@ const ChatThreadScreen = ({ route, navigation }) => {
           <View style={styles.avatarSpace}>
             {showAvatar && (
               <Image 
-                source={otherUser.isSupport ? require('../assets/twinworldlogo.png') : { uri: otherUser.avatar }} 
+                source={otherUser?.isSupport ? require('../assets/twinworldlogo.png') : { uri: otherUser?.avatar }} 
                 style={styles.smallAvatar} 
               />
             )}
@@ -282,13 +287,13 @@ const ChatThreadScreen = ({ route, navigation }) => {
           <View style={styles.headerCore}>
             <LinearGradient colors={['#00CCFF', '#FF3399']} style={styles.headerAvatarAura}>
               <Image 
-                source={otherUser.isSupport ? require('../assets/twinworldlogo.png') : { uri: otherUser.avatar }} 
+                source={otherUser?.isSupport ? require('../assets/twinworldlogo.png') : { uri: otherUser?.avatar }} 
                 style={styles.headerAvatar} 
               />
             </LinearGradient>
             <View style={styles.headerInfo}>
               <View style={styles.nameRow}>
-                <Text style={styles.headerName}>{otherUser.username || otherUser.user}</Text>
+                <Text style={styles.headerName}>{otherUser?.username || otherUser?.user || 'Twin Node'}</Text>
                 <View style={styles.statusDot} />
               </View>
               <Text style={styles.headerStatus}>NEURAL LINK ACTIVE</Text>
@@ -299,11 +304,21 @@ const ChatThreadScreen = ({ route, navigation }) => {
             <TouchableOpacity style={styles.headerIconBtn} onPress={() => setShowMediaPortal(true)}>
               <Ionicons name="images-outline" size={20} color="rgba(255,255,255,0.6)" />
             </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={styles.callBtnSmall}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                navigation.navigate('VideoCall', { otherUser, mode: 'audio' });
+              }}
+            >
+              <Ionicons name="call" size={18} color="rgba(255,255,255,0.6)" />
+            </TouchableOpacity>
+
             <TouchableOpacity 
               style={styles.callBtn}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                initiateCall(user, otherUser.id, 'video');
                 navigation.navigate('VideoCall', { otherUser });
               }}
             >
@@ -457,8 +472,18 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
     marginTop: 2,
   },
-  headerActions: { flexDirection: 'row', alignItems: 'center' },
-  headerIconBtn: { marginRight: 15 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  headerIconBtn: { padding: 4 },
+  callBtnSmall: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
   callBtn: {
     width: 38,
     height: 38,

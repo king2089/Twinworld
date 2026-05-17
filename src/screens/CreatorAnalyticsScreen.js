@@ -69,10 +69,17 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
   const { width, height } = useWindowDimensions();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
-  const { user } = useAuthStore();
-  const { profileVideos, fetchProfileVideos, loading: videosLoading } = useVideoStore();
-  const { deepAnalytics, fetchDeepAnalytics, refreshAnalyticsRollup, loading: analyticsLoading } = useCreatorStore();
-  const { notifications, fetchNotifications, subscribeToNotifications } = useNotificationStore();
+  const user = useAuthStore(state => state?.user);
+  const profileVideos = useVideoStore(state => state?.profileVideos ?? []);
+  const fetchProfileVideos = useVideoStore(state => state?.fetchProfileVideos);
+  const videosLoading = useVideoStore(state => state?.loading ?? false);
+  const deepAnalytics = useCreatorStore(state => state?.deepAnalytics ?? { liveFeed: [], dailyGrowth: [], globalReach: [], contentVelocity: [], communityHealth: [], dailyDeep: [], topFans: [], activeVideos: [] });
+  const fetchDeepAnalytics = useCreatorStore(state => state?.fetchDeepAnalytics);
+  const refreshAnalyticsRollup = useCreatorStore(state => state?.refreshAnalyticsRollup);
+  const analyticsLoading = useCreatorStore(state => state?.loading ?? false);
+  const notifications = useNotificationStore(state => state?.notifications ?? []);
+  const fetchNotifications = useNotificationStore(state => state?.fetchNotifications);
+  const subscribeToNotifications = useNotificationStore(state => state?.subscribeToNotifications);
   const [dateRange, setDateRange] = useState('7D');
 
   const scrollY = useRef(new Animated.Value(0)).current;

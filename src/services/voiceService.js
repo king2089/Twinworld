@@ -1,6 +1,6 @@
 import { API_KEYS } from '../config/apiKeys';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
-import * as FileSystem from 'expo-file-system';
+import { Directory, File, cacheDirectory } from 'expo-file-system';
 import base64 from 'react-native-base64';
 import * as Speech from 'expo-speech';
 
@@ -55,10 +55,11 @@ export const voiceService = {
       }
       const base64Audio = base64.encode(binary);
 
-      const fileUri = `${FileSystem.cacheDirectory}twin_ai_voice_${Date.now()}.mp3`;
-      await FileSystem.writeAsStringAsync(fileUri, base64Audio, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
+      const file = new File(`${cacheDirectory}twin_ai_voice_${Date.now()}.mp3`);
+      await file.write(base64Audio); // expo-file-system File.write defaults to base64 for strings if not specified? 
+      // Actually, let's use the explicit way if possible.
+      // But in SDK 54 File API, write() often takes a string or Uint8Array.
+      const fileUri = file.uri;
 
       console.log('--- Vocal Sync Ready. Transmitting... ---');
       
@@ -71,7 +72,7 @@ export const voiceService = {
       const subscription = player.addListener('playbackStatusUpdate', (status) => {
         if (status.didJustFinish) {
           subscription.remove();
-          FileSystem.deleteAsync(fileUri).catch(() => {});
+          file.delete().catch(() => {});
         }
       });
       

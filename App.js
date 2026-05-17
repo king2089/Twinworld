@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, StatusBar } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { View, StyleSheet, StatusBar, Platform } from 'react-native';
+import { Directory, File, cacheDirectory } from 'expo-file-system';
+import * as Notifications from 'expo-notifications';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Linking from 'expo-linking';
 import { useFonts, Inter_400Regular, Inter_700Bold } from '@expo-google-fonts/inter';
 import { Outfit_600SemiBold, Outfit_700Bold } from '@expo-google-fonts/outfit';
 import { useAuthStore } from './src/store/useAuthStore';
@@ -9,19 +12,18 @@ import { useThemeStore } from './src/store/useThemeStore';
 import { notificationService } from './src/services/notificationService';
 import RootNavigator from './src/gates/RootNavigator';
 import NeuralHandshake from './src/components/NeuralHandshake';
-import GlobalPulseBanner from './src/components/GlobalPulseBanner';
-import * as Linking from 'expo-linking';
 import { supabase } from './src/utils/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import { getRuntimeConfig } from './src/services/runtimeConfig';
 import { appleMusicService } from './src/services/appleMusicService';
+import { useNeuralStore } from './src/store/useNeuralStore';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 // Keep the splash screen visible
 SplashScreen.preventAutoHideAsync();
 
 const LINKING_CONFIG = {
-  prefixes: ['twinworld://', 'https://twinworld.app', 'https://twinmobile.tech'],
+  prefixes: ['twinworld://', 'https://twinmobile.tech', 'https://twinworld.app'],
   config: {
     screens: {
       MainTabs: {
@@ -42,16 +44,17 @@ const LINKING_CONFIG = {
   },
 };
 
+const navigationRef = createNavigationContainerRef();
+
 export default function App() {
   const { initializeTheme, setVibeColor } = useThemeStore();
-  const profile = useAuthStore(state => state.profile);
-  const authLoading = useAuthStore(state => state.loading);
-  const isSyncingVersion = useAuthStore(state => state.isSyncingVersion);
-  const initializeAuth = useAuthStore(state => state.initialize);
+  const profile = useAuthStore(state => state?.profile);
+  const authLoading = useAuthStore(state => state?.loading ?? true);
+  const isSyncingVersion = useAuthStore(state => state?.isSyncingVersion ?? false);
+  const initializeAuth = useAuthStore(state => state?.initialize);
   
   const [handshakeVisible, setHandshakeVisible] = useState(false);
   const [referrerName, setReferrerName] = useState('');
-  const [activeNotification, setActiveNotification] = useState(null);
   
   const [fontsLoaded] = useFonts({
     Inter_400Regular,
@@ -60,11 +63,71 @@ export default function App() {
     Outfit_700Bold,
   });
 
+  const url = Linking.useURL();
+
+  useEffect(() => {
+    if (url) {
+      const { hostname, path, queryParams } = Linking.parse(url);
+      console.log('[Neural Link] Intercepted Frequency:', { hostname, path, queryParams });
+      
+      if (queryParams?.ref) {
+        resolveReferrer(queryParams.ref);
+      }
+    }
+  }, [url]);
+
+  const resolveReferrer = async (userId) => {
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('username')
+        .eq('id', userId)
+        .single();
+      
+      if (data?.username) {
+        setReferrerName(data.username);
+        setHandshakeVisible(true);
+        // Persist for signup
+        useAuthStore.getState().setReferrer?.(userId);
+      }
+    } catch (e) {
+      console.warn('[Neural Link] Referrer resolution failed:', e.message);
+    }
+  };
+
   useEffect(() => {
     const setupApp = async () => {
       try {
         await initializeTheme();
         await initializeAuth();
+        await useNeuralStore.getState().initializeHardwareParity();
+        
+        // Phase 5.3: Kinetic Vault Cleanup
+        try {
+          const dirUri = typeof cacheDirectory === 'string' ? cacheDirectory : cacheDirectory?.uri || '';
+          if (dirUri) {
+            const kineticVault = new Directory(dirUri);
+            if (kineticVault.exists) {
+              const files = await kineticVault.list();
+              let count = 0;
+              for (const f of files) {
+                const name = typeof f === 'string' ? f : (f.name || '');
+                if (name && (name.includes('Camera') || name.endsWith('.mp4') || name.endsWith('.tmp'))) {
+                  if (typeof f === 'string') {
+                    const fragment = new File(`${dirUri}${dirUri.endsWith('/') ? '' : '/'}${name}`);
+                    if (fragment.exists) await fragment.delete();
+                  } else {
+                    if (f.delete) await f.delete();
+                  }
+                  count++;
+                }
+              }
+            }
+          }
+        } catch (cleanupErr) {
+          console.warn('[KineticVault] Cleanup Drift:', cleanupErr.message || cleanupErr);
+        }
+
         const user = useAuthStore.getState().user;
         if (user?.id) {
           const config = await getRuntimeConfig(user.id);
@@ -79,7 +142,10 @@ export default function App() {
 
   useEffect(() => {
     if (profile?.id) {
-      console.log('[Neural Pulse] Subscribing to pulses for:', profile.id);
+      console.log('[Neural Pulse] Initializing Dimensional Sync for:', profile.id);
+      
+      // We keep the channel for background data sync if needed, 
+      // but we no longer trigger in-app UI banners here.
       const channel = supabase
         .channel(`global-pulses-${profile.id}`)
         .on('postgres_changes', { 
@@ -87,25 +153,21 @@ export default function App() {
           schema: 'public', 
           table: 'messages',
           filter: `receiver_id=eq.${profile.id}`
-        }, async (payload) => {
-          console.log('[Neural Pulse] Intercepted incoming manifestation:', payload.new.id);
-          const { data: sender } = await supabase
-            .from('profiles')
-            .select('username, avatar_url')
-            .eq('id', payload.new.sender_id)
-            .single();
-
-          setActiveNotification({
-            id: payload.new.id,
-            senderName: sender?.username || 'Twin Node',
-            senderAvatar: sender?.avatar_url || 'https://i.pravatar.cc/150',
-            content: payload.new.content,
-            sender_id: payload.new.sender_id
-          });
+        }, (payload) => {
+          console.log('[Neural Pulse] Syncing incoming manifestation:', payload.new.id);
+          // Data sync logic can go here without showing UI
         })
-        .subscribe((status) => {
-          console.log('[Neural Pulse] Connection Status:', status);
-        });
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${profile.id}`
+        }, (payload) => {
+          console.log('[Neural Activity] Syncing interaction:', payload.new.type);
+          // Data sync logic can go here without showing UI
+        })
+        .subscribe();
+
       return () => {
         supabase.removeChannel(channel);
       };
@@ -113,8 +175,37 @@ export default function App() {
   }, [profile?.id]);
 
   useEffect(() => {
+    // Neural Deep Link Response Listener
+    const subscription = Notifications.addNotificationResponseReceivedListener(response => {
+      const data = response.notification.request.content.data;
+      const metadata = data?.record?.metadata || data;
+      console.log('[Neural Link] Deep Link Triggered:', metadata);
+
+      if (metadata?.video_id) {
+        if (navigationRef.isReady()) {
+          navigationRef.navigate('VideoDetail', { 
+            videoId: metadata.video_id, 
+            autoOpenComments: metadata.type === 'comment' 
+          });
+        }
+      } else if (metadata?.type === 'video_call') {
+        if (navigationRef.isReady()) {
+          navigationRef.navigate('VideoCall', {
+            otherUser: metadata.caller,
+            channelName: metadata.channelName,
+            mode: metadata.mode || 'video'
+          });
+        }
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
     async function hideSplash() {
-      if (fontsLoaded && !authLoading && !isSyncingVersion) {
+      const isStillLoading = authLoading || (typeof authLoading === 'undefined');
+      if (fontsLoaded && !isStillLoading && !isSyncingVersion) {
         await new Promise(resolve => setTimeout(resolve, 800));
         await SplashScreen.hideAsync();
       }
@@ -136,17 +227,12 @@ export default function App() {
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 0.5 }}
         />
-        <NavigationContainer linking={LINKING_CONFIG}>
+        <NavigationContainer ref={navigationRef} linking={LINKING_CONFIG}>
           <RootNavigator />
           <NeuralHandshake 
             visible={handshakeVisible} 
             referrerName={referrerName}
             onComplete={() => setHandshakeVisible(false)}
-          />
-          <GlobalPulseBanner 
-            notification={activeNotification}
-            onDismiss={() => setActiveNotification(null)}
-            onAction={(n) => console.log('Pulse Action:', n)}
           />
         </NavigationContainer>
       </View>

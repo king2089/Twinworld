@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import { neuralSecurityService } from '../services/neuralSecurityService';
 import { notificationService } from '../services/notificationService';
+import { useNeuralStore } from './useNeuralStore';
 
 const withTimeout = (promise, ms = 12000) =>
   Promise.race([
@@ -63,6 +64,7 @@ export const useAuthStore = create((set, get) => ({
     inRollout: true
   },
   setRemoteConfig: (config) => set({ remoteConfig: config }),
+  setReferrer: (userId) => set({ referralInfo: { referrerId: userId } }),
 
   initialize: async () => {
     try {
@@ -103,7 +105,12 @@ export const useAuthStore = create((set, get) => ({
         }
       }
 
-      if (userProfile) HapticEngine.updateSettings(userProfile);
+      if (userProfile) {
+        HapticEngine.updateSettings(userProfile);
+        const neuralStore = useNeuralStore.getState();
+        neuralStore.syncWithProfile(userProfile);
+        await neuralStore.syncWithCloud(session.user.id);
+      }
 
       // --- MANDATORY VERSION CHECK ---
       // Hard floor check against manifest first
@@ -187,7 +194,7 @@ export const useAuthStore = create((set, get) => ({
           onboarded = !!(profile?.bio || profile?.avatar_url);
           if (userProfile) HapticEngine.updateSettings(userProfile);
         }
-        set({ session, user: session?.user ?? null, profile: userProfile, isOnboarded: onboarded });
+        set({ session, user: session?.user ?? null, profile: userProfile, isOnboarded: onboarded, loading: false });
       } catch (e) {
         console.error('Auth state change error:', e);
       }
@@ -246,7 +253,12 @@ export const useAuthStore = create((set, get) => ({
         email,
         password,
         options: {
-          data: { username, full_name: username, is_artist: isArtist },
+          data: { 
+            username, 
+            full_name: username, 
+            is_artist: isArtist,
+            referral_id: get().referralInfo?.referrerId
+          },
         },
       });
       
@@ -307,8 +319,35 @@ export const useAuthStore = create((set, get) => ({
       'vibe_color',
       'push_token',
       'notifications_enabled',
+      'autoplay_enabled',
+      'auto_scroll_enabled',
       'apple_music_connected',
-      'apple_music_user_token'
+      'apple_music_user_token',
+      'vibe_resonance_enabled',
+      'translation_hub_active',
+      'spatial_audio_enabled',
+      'neural_translation_enabled',
+      'adaptive_normalization',
+      'cross_fade_ms',
+      'reverb_preset',
+      'music_enabled',
+      'music_volume',
+      'render_tier',
+      'ray_tracing_enabled',
+      'realistic_glow_enabled',
+      'ui_depth_enabled',
+      'spatial_ui_enabled',
+      'rendering_quality',
+      'fidelity_mode',
+      'light_up_moments',
+      'fps_limit',
+      'cinematic_mode',
+      'vibe_sync_visuals',
+      'three_d_ui_active',
+      'languages',
+      'aura_intensity_val',
+      'pulse_speed_val',
+      'dynamic_body_reflections'
     ];
     
     const safePatch = Object.fromEntries(
@@ -359,6 +398,7 @@ export const useAuthStore = create((set, get) => ({
         } else {
           set((state) => ({ profile: { ...state.profile, ...data } }));
         }
+        useNeuralStore.getState().syncWithProfile(data);
       }
       return data;
     } catch (e) {
@@ -373,6 +413,7 @@ export const useAuthStore = create((set, get) => ({
     set((state) => ({
       profile: { ...state.profile, ...data }
     }));
+    useNeuralStore.getState().syncWithProfile(data);
   },
 
   setTargetBranch: (branch) => {

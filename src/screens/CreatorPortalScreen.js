@@ -25,8 +25,14 @@ const { width } = Dimensions.get('window');
 
 const CreatorPortalScreen = ({ navigation }) => {
   const { colors, isDark } = useTheme();
-  const { user, profile } = useAuthStore();
-  const { eligibility, application, rules, loading, fetchCreatorData, applyToProgram } = useCreatorStore();
+  const user = useAuthStore(state => state?.user);
+  const profile = useAuthStore(state => state?.profile);
+  const eligibility = useCreatorStore(state => state?.eligibility);
+  const application = useCreatorStore(state => state?.application);
+  const rules = useCreatorStore(state => state?.rules ?? []);
+  const loading = useCreatorStore(state => state?.loading ?? false);
+  const fetchCreatorData = useCreatorStore(state => state?.fetchCreatorData);
+  const applyToProgram = useCreatorStore(state => state?.applyToProgram);
 
   React.useEffect(() => {
     if (user?.id) {

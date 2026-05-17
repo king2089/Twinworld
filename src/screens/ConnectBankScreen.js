@@ -124,7 +124,7 @@ const ConnectBankScreen = ({ navigation }) => {
                   style={styles.stripeLinkGradient}
                 >
                   <FontAwesome name="cc-stripe" size={24} color="#fff" />
-                  <Text style={styles.stripeLinkText}>NEURAL HANDSHAKE (STRIPE)</Text>
+                  <Text style={styles.stripeLinkText}>STRIPE LOGIN</Text>
                 </LinearGradient>
               </TouchableOpacity>
             )}

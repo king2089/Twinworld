@@ -25,7 +25,7 @@ import Animated, {
   interpolate
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BlurView } from 'expo-blur';
+import { NeuralBlur } from '../components/NeuralBlur';
 import { MaterialCommunityIcons, Feather, Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../hooks/useTheme';
@@ -148,9 +148,9 @@ const SoftwareUpdateDetailScreen = ({ route, navigation }) => {
       <Animated.View style={[styles.header, headerStyle]}>
         <SafeAreaView edges={['top']} style={styles.headerSafe}>
           <TouchableOpacity onPress={handleBack} style={styles.backButton}>
-            <BlurView intensity={20} tint="light" style={styles.iconCircle}>
+            <NeuralBlur intensity={20} tint="light" style={styles.iconCircle}>
               <Feather name="chevron-left" size={24} color="white" />
-            </BlurView>
+            </NeuralBlur>
           </TouchableOpacity>
           <Text style={styles.headerTitle}>QUANTUM MANIFEST</Text>
           <View style={{ width: 44 }} />
@@ -175,7 +175,7 @@ const SoftwareUpdateDetailScreen = ({ route, navigation }) => {
         </View>
 
         <Animated.View entering={FadeInDown.delay(400)} style={styles.manifestCard}>
-            <BlurView intensity={20} tint="dark" style={styles.manifestInner}>
+            <NeuralBlur intensity={20} tint="dark" style={styles.manifestInner}>
                 <View style={styles.sectionHeader}>
                     <MaterialCommunityIcons name="xml" size={16} color={vibe.primary} />
                     <Text style={styles.sectionLabel}>NEURAL SPECIFICATION</Text>
@@ -205,7 +205,7 @@ const SoftwareUpdateDetailScreen = ({ route, navigation }) => {
                         <Text style={styles.statValue}>ACTIVE</Text>
                     </View>
                 </View>
-            </BlurView>
+            </NeuralBlur>
         </Animated.View>
 
         {update.release_notes?.features && (
@@ -213,10 +213,10 @@ const SoftwareUpdateDetailScreen = ({ route, navigation }) => {
                 <Text style={styles.subHeader}>CORE ENHANCEMENTS</Text>
                 <View style={styles.featureGrid}>
                     {update.release_notes.features.map((feature, i) => (
-                        <BlurView key={i} intensity={10} tint="dark" style={styles.featureMiniCard}>
+                        <NeuralBlur key={i} intensity={10} tint="dark" style={styles.featureMiniCard}>
                             <MaterialCommunityIcons name={feature.icon || 'zap'} size={20} color={vibe.primary} />
                             <Text style={styles.featureMiniTitle}>{feature.title.toUpperCase()}</Text>
-                        </BlurView>
+                        </NeuralBlur>
                     ))}
                 </View>
             </Animated.View>

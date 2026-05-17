@@ -477,7 +477,10 @@ export const useCreatorStore = create((set, get) => ({
 
       const { data, error } = await supabase.functions.invoke('stripe-get-connect-link', {
         method: 'POST',
-        body: {}
+        body: {
+          refresh_url: 'https://twinmobile.tech/stripe/reauth',
+          return_url: 'https://twinmobile.tech/stripe/return'
+        }
       });
 
       if (error) {
@@ -488,6 +491,14 @@ export const useCreatorStore = create((set, get) => ({
       return { success: true, url: data.url };
     } catch (error) {
       console.error('Error fetching Stripe onboarding URL:', error);
+      if (error && error.context) {
+        try {
+          const text = await error.context.text();
+          console.error('❌ Edge Function Response Body:', text);
+        } catch (e) {
+          console.error('Failed to parse error context text:', e);
+        }
+      }
       set({ loading: false });
       return { 
         success: false, 

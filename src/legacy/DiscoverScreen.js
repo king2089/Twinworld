@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import Animated, { useSharedValue, useAnimatedStyle, withSpring, interpolate, Extrapolate } from 'react-native-reanimated';
 import { 
   View, 
   Text, 
@@ -9,7 +11,6 @@ import {
   FlatList, 
   TouchableOpacity, 
   Dimensions, 
-  Animated,
   StatusBar,
   ActivityIndicator,
   RefreshControl,
@@ -21,6 +22,7 @@ import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
+import { useVideoStore } from '../store/useVideoStore';
 import { DEFAULT_AVATAR } from '../constants/media';
 import SafeAvatar from '../components/SafeAvatar';
 import { formatNumber } from '../data/mockData';
@@ -33,18 +35,19 @@ const { width, height: windowHeight } = Dimensions.get('window');
 const DISCOVERY_EMPTY_HEIGHT = windowHeight - 200;
 const PREVIEW_HEIGHT = 450;
 const CATEGORIES = [
-  { name: 'All', icon: 'apps' },
-  { name: 'Music', icon: 'musical-notes' },
-  { name: 'Dance', icon: 'flame' },
-  { name: 'Tech', icon: 'hardware-chip' },
-  { name: 'Vibes', icon: 'color-filter' },
-  { name: 'Gaming', icon: 'controller-classic' },
-  { name: 'Art', icon: 'brush' },
+  { name: 'All', icon: 'apps', color: '#00CCFF' },
+  { name: 'Music', icon: 'music-note', color: '#FF3399' },
+  { name: 'Dance', icon: 'fire', color: '#FFD700' },
+  { name: 'Tech', icon: 'chip', color: '#00FFCC' },
+  { name: 'Vibes', icon: 'palette', color: '#7B2FFF' },
+  { name: 'Gaming', icon: 'controller-classic', color: '#FF453a' },
+  { name: 'Art', icon: 'brush', color: '#FF9500' },
 ];
 
 const TrendingPreviewCard = ({ video, navigation, isMini = false }) => {
+  const { vibe } = useTheme();
   const source = video?.uri || video?.video_url || video?.url || null;
-  const isPlaceholderUser = video?.user?.id?.includes('system');
+  const hoverValue = useSharedValue(0);
   
   const player = useVideoPlayer(source, (p) => {
     p.loop = true;
@@ -52,59 +55,74 @@ const TrendingPreviewCard = ({ video, navigation, isMini = false }) => {
     if (source) p.play();
   });
 
+  const animatedStyle = useAnimatedStyle(() => {
+    return {
+      transform: [
+        { scale: withSpring(interpolate(hoverValue.value, [0, 1], [1, 1.05])) },
+        { perspective: 1000 },
+        { rotateX: withSpring(interpolate(hoverValue.value, [0, 1], [0, -2]) + 'deg') }
+      ],
+      shadowOpacity: withSpring(interpolate(hoverValue.value, [0, 1], [0.3, 0.6])),
+    };
+  });
+
   if (!source) {
     return (
-      <View style={[styles.previewCard, isMini && styles.previewCardMini, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#1A1A2E' }]}>
+      <View style={[styles.previewCard, isMini && styles.previewCardMini, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#050510' }]}>
         <Ionicons name="videocam-off-outline" size={isMini ? 24 : 40} color="rgba(255,255,255,0.2)" />
       </View>
     );
   }
 
-    const { width } = useWindowDimensions();
-    return (
-      <TouchableOpacity 
-        activeOpacity={0.9}
-        style={[
-          styles.previewCard, 
-          isMini && styles.previewCardMini, 
-          { width: isMini ? '100%' : width }
-        ]}
-        onPress={() => navigation.navigate('MainTabs', { screen: 'Home', params: { initialVideoId: video.id } })}
-      >
-      <VideoView
-        player={player}
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-        allowsPictureInPicture={false}
-      />
-      <LinearGradient
-        colors={['transparent', 'rgba(0,0,0,0.8)']}
-        style={styles.previewGradient}
-      />
-      <View style={[styles.previewContent, isMini && styles.previewContentMini]}>
-        {!isMini && (
-          <BlurView intensity={30} tint="dark" style={[styles.trendingBadge, { borderColor: '#FF3399' }]}>
-            <LinearGradient colors={['#FF3399', '#00CCFF']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={StyleSheet.absoluteFill} />
-            <MaterialCommunityIcons name="fire" size={14} color="#fff" />
-            <Text style={styles.trendingBadgeText}>{video.trending_reason?.toUpperCase() || 'TRENDING'}</Text>
-          </BlurView>
-        )}
-        <Text style={[styles.previewTitle, isMini && styles.previewTitleMini]} numberOfLines={isMini ? 1 : 2}>
-          {video.caption}
-        </Text>
-        <View style={styles.previewFooter}>
-          <View style={styles.previewUser}>
-            <SafeAvatar uri={video?.user?.avatar_url} style={[styles.previewAvatar, isMini && styles.previewAvatarMini]} />
-            <View>
-              <Text style={[styles.previewUsername, isMini && styles.previewUsernameMini]}>{video?.user?.username}</Text>
+  const { width } = useWindowDimensions();
+  return (
+    <TouchableOpacity 
+      activeOpacity={0.9}
+      onPressIn={() => hoverValue.value = 1}
+      onPressOut={() => hoverValue.value = 0}
+      style={[
+        styles.previewCard, 
+        isMini && styles.previewCardMini, 
+        { width: isMini ? '100%' : width }
+      ]}
+      onPress={() => navigation.navigate('MainTabs', { screen: 'Home', params: { initialVideoId: video.id } })}
+    >
+      <Animated.View style={[StyleSheet.absoluteFill, animatedStyle]}>
+        <VideoView
+          player={player}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          allowsPictureInPicture={false}
+        />
+        <LinearGradient
+          colors={['transparent', 'rgba(0,0,0,0.8)']}
+          style={styles.previewGradient}
+        />
+        <View style={[styles.previewContent, isMini && styles.previewContentMini]}>
+          {!isMini && (
+            <BlurView intensity={30} tint="dark" style={[styles.trendingBadge, { borderColor: vibe.secondary }]}>
+              <LinearGradient colors={[vibe.secondary, vibe.primary]} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={StyleSheet.absoluteFill} />
+              <MaterialCommunityIcons name="fire" size={14} color="#fff" />
+              <Text style={styles.trendingBadgeText}>{video.trending_reason?.toUpperCase() || 'TRENDING'}</Text>
+            </BlurView>
+          )}
+          <Text style={[styles.previewTitle, isMini && styles.previewTitleMini]} numberOfLines={isMini ? 1 : 2}>
+            {video.caption}
+          </Text>
+          <View style={styles.previewFooter}>
+            <View style={styles.previewUser}>
+              <SafeAvatar uri={video?.user?.avatar_url} style={[styles.previewAvatar, isMini && styles.previewAvatarMini]} />
+              <View>
+                <Text style={[styles.previewUsername, isMini && styles.previewUsernameMini]}>{video?.user?.username}</Text>
+              </View>
+            </View>
+            <View style={styles.previewStats}>
+              <Ionicons name="eye" size={isMini ? 10 : 12} color="rgba(255,255,255,0.6)" />
+              <Text style={[styles.previewStatText, isMini && styles.previewStatTextMini]}>{formatNumber(video.views || 0)}</Text>
             </View>
           </View>
-          <View style={styles.previewStats}>
-            <Ionicons name="eye" size={isMini ? 10 : 12} color="rgba(255,255,255,0.6)" />
-            <Text style={[styles.previewStatText, isMini && styles.previewStatTextMini]}>{formatNumber(video.views || 0)}</Text>
-          </View>
         </View>
-      </View>
+      </Animated.View>
     </TouchableOpacity>
   );
 };
@@ -193,7 +211,7 @@ const DiscoverGridItem = ({ video, navigation }) => {
   );
 };
 
-const DiscoverScreen = ({ navigation }) => {
+const DiscoveryFeed = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const { colors, vibe } = useTheme();
   const { discoverVideos, fetchDiscoverVideos, discoverLoading, risingCreators, fetchRisingCreators } = useVideoStore();
@@ -321,7 +339,7 @@ const DiscoverScreen = ({ navigation }) => {
       <BlurView intensity={40} tint="dark" style={[styles.header, { paddingTop: insets.top + 10 }]}>
         <View style={[styles.searchContainer, { borderColor: vibe.primary + '33' }]}>
           <LinearGradient
-            colors={[vibe.primary + '11', 'transparent']}
+            colors={[vibe.primary + '22', 'transparent']}
             style={StyleSheet.absoluteFill}
             start={{x: 0, y: 0}}
             end={{x: 1, y: 1}}
@@ -329,7 +347,7 @@ const DiscoverScreen = ({ navigation }) => {
           <Ionicons name="search" size={20} color={vibe.primary} />
           <TextInput 
             placeholder="Search the Dimension..." 
-            placeholderTextColor="rgba(255,255,255,0.2)"
+            placeholderTextColor="rgba(255,255,255,0.3)"
             style={styles.searchInput}
             value={searchQuery}
             onChangeText={handleSearch}
@@ -342,8 +360,8 @@ const DiscoverScreen = ({ navigation }) => {
               setSearchQuery("Neural Vibe");
             }}
           >
-            <BlurView intensity={20} tint="dark" style={styles.sentientBtnInner}>
-               <MaterialCommunityIcons name="brain" size={18} color="#00CCFF" />
+            <BlurView intensity={20} tint="dark" style={[styles.sentientBtnInner, { borderColor: vibe.primary + '44' }]}>
+               <MaterialCommunityIcons name="brain" size={18} color={vibe.primary} />
             </BlurView>
           </TouchableOpacity>
         </View>
@@ -351,7 +369,7 @@ const DiscoverScreen = ({ navigation }) => {
         {/* Version Manifest */}
         <View style={styles.versionManifest}>
           <Text style={styles.versionText}>DISCOVERY NODE V{SOFTWARE_VERSION.version}</Text>
-          <View style={[styles.versionDot, { backgroundColor: '#00CCFF' }]} />
+          <View style={[styles.versionDot, { backgroundColor: vibe.primary }]} />
         </View>
 
         {/* Conditional Search Interface */}
@@ -367,7 +385,7 @@ const DiscoverScreen = ({ navigation }) => {
                     Haptics.selectionAsync();
                   }}
                 >
-                  <Text style={[styles.searchTabText, searchTab === tab && styles.searchTabTextActive]}>{tab}</Text>
+                  <Text style={[styles.searchTabText, searchTab === tab && { color: vibe.primary, fontWeight: '900' }]}>{tab}</Text>
                   {searchTab === tab && <View style={[styles.searchTabUnderline, { backgroundColor: vibe.primary }]} />}
                 </TouchableOpacity>
               ))}
@@ -382,15 +400,16 @@ const DiscoverScreen = ({ navigation }) => {
             >
               {CATEGORIES.map(cat => {
                 const isActive = activeCategory.name === cat.name;
+                const catColor = cat.color || vibe.primary;
                 return (
                   <TouchableOpacity 
                     key={cat.name} 
                     onPress={() => handleCategoryPress(cat)}
-                    style={styles.categoryTab}
+                    style={[styles.categoryTab, isActive && { borderColor: catColor + '88' }]}
                   >
                     {isActive ? (
                       <LinearGradient
-                        colors={['#FF3399', '#00CCFF']}
+                        colors={[catColor, vibe.secondary]}
                         style={StyleSheet.absoluteFill}
                         start={{x: 0, y: 0}}
                         end={{x: 1, y: 1}}
@@ -399,21 +418,12 @@ const DiscoverScreen = ({ navigation }) => {
                       <View style={styles.categoryTabInactive} />
                     )}
                     <View style={styles.categoryContent}>
-                      {cat.icon === 'controller-classic' ? (
-                        <MaterialCommunityIcons 
-                          name={cat.icon} 
-                          size={14} 
-                          color={isActive ? '#fff' : 'rgba(255,255,255,0.4)'} 
-                          style={{ marginRight: 6 }}
-                        />
-                      ) : (
-                        <Ionicons 
-                          name={cat.icon} 
-                          size={14} 
-                          color={isActive ? '#fff' : 'rgba(255,255,255,0.4)'} 
-                          style={{ marginRight: 6 }}
-                        />
-                      )}
+                      <MaterialCommunityIcons 
+                        name={cat.icon} 
+                        size={14} 
+                        color={isActive ? '#fff' : 'rgba(255,255,255,0.4)'} 
+                        style={{ marginRight: 6 }}
+                      />
                       <Text style={[styles.categoryText, isActive && { color: '#fff', fontWeight: 'bold' }]}>
                         {cat.name}
                       </Text>
@@ -1233,4 +1243,4 @@ const styles = StyleSheet.create({
   liveDescription: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '700', marginTop: 2 },
 });
 
-export default DiscoverScreen;
+export default DiscoveryFeed;

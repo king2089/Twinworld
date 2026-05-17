@@ -24,14 +24,12 @@ const { width } = Dimensions.get('window');
 
 const NeuralSecurityScreen = ({ navigation }) => {
   const { vibe } = useTheme();
-  const { 
-    user, 
-    profile, 
-    riskScore, 
-    requiresHandshake, 
-    handshakeChallenge, 
-    verifyHandshake 
-  } = useAuthStore();
+  const user = useAuthStore(state => state?.user);
+  const profile = useAuthStore(state => state?.profile);
+  const riskScore = useAuthStore(state => state?.riskScore ?? 0);
+  const requiresHandshake = useAuthStore(state => state?.requiresHandshake);
+  const handshakeChallenge = useAuthStore(state => state?.handshakeChallenge);
+  const verifyHandshake = useAuthStore(state => state?.verifyHandshake);
   const { showEffects } = usePerformance();
   
   const [isScanning, setIsScanning] = useState(false);

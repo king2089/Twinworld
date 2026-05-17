@@ -1,109 +1,115 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   View, 
   Text, 
   StyleSheet, 
   TouchableOpacity, 
-  Animated, 
-  Image 
+  Image,
+  Dimensions,
+  Platform
 } from 'react-native';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withSpring, 
+  withRepeat, 
+  withTiming,
+  Easing,
+  interpolate,
+  withSequence
+} from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallStore } from '../store/useCallStore';
 import { useAuthStore } from '../store/useAuthStore';
 import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useAudioPlayer } from 'expo-audio';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const IncomingCallModal = () => {
-  const { incomingCall, clearCall, declineCall } = useCallStore();
+  const { incomingCall, clearCall, declineCall, acceptCall } = useCallStore();
   const { user } = useAuthStore();
   const navigation = useNavigation();
-  const slideAnim = useRef(new Animated.Value(-300)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const insets = useSafeAreaInsets();
   
-  const ringtone = useAudioPlayer(require('../../assets/soundreality-telephone-ring-129620.mp3'));
+  const slideY = useSharedValue(-200);
+  const pulse = useSharedValue(1);
+  const opacity = useSharedValue(0);
+  const auraScale = useSharedValue(1);
 
   useEffect(() => {
-    // Feature 5: Startup Silence Guard
-    // Prevents the "telephone sound" from manifesting during cold boots.
-    try {
-      if (ringtone) {
-        ringtone.pause();
-      }
-    } catch (err) {
-      console.warn('[Call] Audio Guard bypassed: Native object not ready.');
-    }
-  }, [ringtone]);
+    let hapticInterval;
 
-  useEffect(() => {
     if (incomingCall) {
-      // Slide in
-      Animated.spring(slideAnim, {
-        toValue: 40,
-        useNativeDriver: true,
-        friction: 8
-      }).start();
-
-      // Neural Sync: Ringing manifestation
-      try {
-        if (ringtone) {
-          ringtone.loop = true;
-          ringtone.play();
-        }
-      } catch (err) {
-        console.warn('[Call] Ringtone play bypassed.');
-      }
-
-      // Start ringing haptics
-      const hapticInterval = setInterval(() => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-      }, 1000);
-
-      // Pulse animation
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1.1, duration: 1000, useNativeDriver: true }),
-          Animated.timing(pulseAnim, { toValue: 1, duration: 1000, useNativeDriver: true })
-        ])
-      ).start();
-
-      return () => {
-        clearInterval(hapticInterval);
-        try {
-          if (ringtone) ringtone.pause();
-        } catch (err) {}
-      };
-    } else {
-      // Slide out
-      Animated.timing(slideAnim, {
-        toValue: -300,
-        duration: 300,
-        useNativeDriver: true
-      }).start();
+      // Manifestation sequence
+      slideY.value = withSpring(insets.top + 10, { damping: 15, stiffness: 100 });
+      opacity.value = withTiming(1, { duration: 500 });
       
-      // Feature 5: Explicit Startup Silence
-      try {
-        if (ringtone) ringtone.pause();
-      } catch (err) {}
+      hapticInterval = setInterval(() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }, 1500);
+
+      pulse.value = withRepeat(
+        withTiming(1.05, { duration: 1000, easing: Easing.inOut(Easing.ease) }),
+        -1,
+        true
+      );
+      
+      auraScale.value = withRepeat(
+        withTiming(1.4, { duration: 2000, easing: Easing.out(Easing.quad) }),
+        -1,
+        false
+      );
+    } else {
+      slideY.value = withTiming(-200, { duration: 400, easing: Easing.in(Easing.quad) });
+      opacity.value = withTiming(0, { duration: 300 });
+      pulse.value = withTiming(1);
     }
-  }, [incomingCall, ringtone]);
+
+    return () => {
+      if (hapticInterval) clearInterval(hapticInterval);
+    };
+  }, [incomingCall, insets.top]);
+
+  const animatedContainerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: slideY.value }],
+    opacity: opacity.value,
+  }));
+
+  const animatedAvatarStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulse.value }]
+  }));
+
+  const auraStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: auraScale.value }],
+    opacity: interpolate(auraScale.value, [1, 1.4], [0.6, 0])
+  }));
 
   if (!incomingCall) return null;
 
-  const handleAccept = () => {
+  const handleAccept = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const callData = { ...incomingCall };
-    clearCall();
-    navigation.navigate('VideoCall', { 
-      otherUser: {
-        id: callData.sender_id,
-        username: callData.caller_name,
-        avatar: callData.caller_avatar
-      },
-      channelName: callData.channel_name
-    });
+    
+    // Smooth exit before navigation
+    slideY.value = withTiming(-200, { duration: 300 });
+    opacity.value = withTiming(0, { duration: 200 });
+    
+    setTimeout(async () => {
+      await acceptCall(user, callData.sender_id);
+      clearCall();
+      navigation.navigate('VideoCall', { 
+        otherUser: {
+          id: callData.sender_id,
+          username: callData.caller_name,
+          avatar: callData.caller_avatar
+        },
+        channelName: callData.channel_name
+      });
+    }, 300);
   };
 
   const handleDecline = () => {
@@ -113,32 +119,46 @@ const IncomingCallModal = () => {
   };
 
   return (
-    <Animated.View style={[
-      styles.container, 
-      { transform: [{ translateY: slideAnim }] }
-    ]}>
-      <BlurView intensity={95} tint="dark" style={styles.blur}>
+    <Animated.View style={[styles.container, animatedContainerStyle]}>
+      <BlurView intensity={Platform.OS === 'ios' ? 80 : 100} tint="dark" style={styles.blur}>
+        <LinearGradient
+          colors={['rgba(0,204,255,0.1)', 'transparent']}
+          style={styles.absoluteFill}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+        />
+        
         <View style={styles.content}>
-          <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-            <Image source={{ uri: incomingCall.caller_avatar }} style={styles.avatar} />
-          </Animated.View>
+          <View style={styles.avatarWrapper}>
+            <Animated.View style={[styles.aura, auraStyle]} />
+            <Animated.View style={[styles.avatarGlow, animatedAvatarStyle]}>
+              <Image 
+                source={{ uri: incomingCall.caller_avatar || 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/assets/default-avatar.png' }} 
+                style={styles.avatar} 
+              />
+            </Animated.View>
+          </View>
           
           <View style={styles.info}>
-            <Text style={styles.title}>Incoming Call</Text>
-            <Text style={styles.name}>{incomingCall.caller_name}</Text>
+            <View style={styles.badge}>
+              <View style={styles.liveDot} />
+              <Text style={styles.badgeText}>NEURAL LINK</Text>
+            </View>
+            <Text style={styles.name} numberOfLines={1}>@{incomingCall.caller_name}</Text>
+            <Text style={styles.status}>is calling...</Text>
           </View>
 
           <View style={styles.actions}>
-            <TouchableOpacity onPress={handleDecline} style={[styles.btn, styles.declineBtn]}>
-              <Ionicons name="close" size={28} color="#fff" />
+            <TouchableOpacity onPress={handleDecline} style={[styles.btn, styles.declineBtn]} activeOpacity={0.7}>
+              <Ionicons name="close" size={24} color="#fff" />
             </TouchableOpacity>
             
-            <TouchableOpacity onPress={handleAccept} style={[styles.btn, styles.acceptBtn]}>
+            <TouchableOpacity onPress={handleAccept} style={[styles.btn, styles.acceptBtn]} activeOpacity={0.7}>
               <LinearGradient
-                colors={['#34C759', '#248A3D']}
+                colors={['#00CCFF', '#0066FF']}
                 style={StyleSheet.absoluteFill}
               />
-              <Ionicons name="videocam" size={28} color="#fff" />
+              <Ionicons name="videocam" size={24} color="#fff" />
             </TouchableOpacity>
           </View>
         </View>
@@ -148,64 +168,117 @@ const IncomingCallModal = () => {
 };
 
 const styles = StyleSheet.create({
+  absoluteFill: {
+    ...StyleSheet.absoluteFillObject
+  },
   container: {
     position: 'absolute',
-    left: 20,
-    right: 20,
-    zIndex: 9999,
+    left: 12,
+    right: 12,
+    zIndex: 10000,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.5,
+        shadowRadius: 20,
+      },
+      android: {
+        elevation: 20,
+      }
+    })
   },
   blur: {
-    borderRadius: 30,
+    borderRadius: 24,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-    padding: 15,
+    borderWidth: 1.5,
+    borderColor: 'rgba(0,204,255,0.3)',
+    padding: 12,
   },
   content: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  avatar: {
+  avatarWrapper: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 64,
+    height: 64,
+  },
+  aura: {
+    position: 'absolute',
     width: 60,
     height: 60,
     borderRadius: 30,
     borderWidth: 2,
-    borderColor: '#FF3399',
+    borderColor: '#00CCFF',
+  },
+  avatarGlow: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 2,
+    borderColor: '#00CCFF',
+    backgroundColor: '#05050F',
+    overflow: 'hidden',
+  },
+  avatar: {
+    width: '100%',
+    height: '100%',
   },
   info: {
     flex: 1,
-    marginLeft: 15,
+    marginLeft: 14,
   },
-  title: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: 12,
-    fontWeight: 'bold',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#00CCFF',
+    marginRight: 6,
+  },
+  badgeText: {
+    color: '#00CCFF',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
   },
   name: {
     color: '#fff',
     fontSize: 18,
     fontWeight: 'bold',
+    fontFamily: Platform.OS === 'ios' ? 'System' : 'sans-serif-condensed',
+  },
+  status: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 13,
+    marginTop: -2,
   },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   btn: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 10,
     overflow: 'hidden',
   },
   declineBtn: {
-    backgroundColor: '#FF3B30',
+    backgroundColor: 'rgba(255, 59, 48, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 59, 48, 0.5)',
   },
   acceptBtn: {
-    backgroundColor: '#34C759',
+    backgroundColor: '#00CCFF',
   },
 });
 

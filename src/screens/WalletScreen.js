@@ -9,7 +9,10 @@ import {
   Animated, 
   StatusBar,
   ActivityIndicator,
-  Platform
+  Platform,
+  Alert,
+  Modal,
+  TextInput
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -24,7 +27,11 @@ import { usePerformance } from '../hooks/usePerformance';
 import { useAudioPlayer } from 'expo-audio';
 import { twinAIService } from '../services/twinAIService';
 import { supabase } from '../utils/supabase';
+import { useWalletStore } from '../store/useWalletStore';
 import Svg, { Path, LinearGradient as SvgGradient, Stop, Defs } from 'react-native-svg';
+import VirtualDebitCard from '../components/VirtualDebitCard';
+import SubscriptionGate from '../components/SubscriptionGate';
+import StakingModal from '../components/StakingModal';
 
 const { width } = Dimensions.get('window');
 
@@ -39,26 +46,41 @@ const remapIcon = (name) => {
 
 const WalletScreen = ({ navigation }) => {
   const { vibe } = useTheme();
-  const { user, profile, riskScore, remoteConfig } = useAuthStore();
-  const { 
-    vibeRewardsSummary, 
-    fetchVibeRewardsSummary, 
-    payoutHistory,
-    analyticsRollup,
-    fetchRollupAnalytics,
-    deepAnalytics,
-    fetchDeepAnalytics,
-    loading 
-  } = useCreatorStore();
+  const [isCardFrozen, setIsCardFrozen] = useState(false);
+  const user = useAuthStore(state => state?.user);
+  const profile = useAuthStore(state => state?.profile);
+  const riskScore = useAuthStore(state => state?.riskScore ?? 0);
+  const remoteConfig = useAuthStore(state => state?.remoteConfig);
+
+  const vibeRewardsSummary = useCreatorStore(state => state?.vibeRewardsSummary);
+  const fetchVibeRewardsSummary = useCreatorStore(state => state?.fetchVibeRewardsSummary);
+  const payoutHistory = useCreatorStore(state => state?.payoutHistory ?? []);
+  const analyticsRollup = useCreatorStore(state => state?.analyticsRollup ?? []);
+  const fetchRollupAnalytics = useCreatorStore(state => state?.fetchRollupAnalytics);
+  const deepAnalytics = useCreatorStore(state => state?.deepAnalytics);
+  const fetchDeepAnalytics = useCreatorStore(state => state?.fetchDeepAnalytics);
+  const creatorLoading = useCreatorStore(state => state?.loading ?? false);
+
+  const coins = useWalletStore(state => state?.coins ?? 0);
+  const earnings = useWalletStore(state => state?.earnings ?? 0);
+  const storyAiEarnings = useWalletStore(state => state?.storyAiEarnings ?? 0);
+  const fetchWallet = useWalletStore(state => state?.fetchWallet);
+  const transactions = useWalletStore(state => state?.transactions ?? []);
+  const stakedAssets = useWalletStore(state => state?.stakedAssets ?? []);
+  const socialCreditScore = useWalletStore(state => state?.socialCreditScore ?? 750);
+  const lockCoins = useWalletStore(state => state?.lockCoins);
+  const spendCoins = useWalletStore(state => state?.spendCoins);
+  const addEarnings = useWalletStore(state => state?.addEarnings);
+  const withdrawEarnings = useWalletStore(state => state?.withdrawEarnings);
+  const walletLoading = useWalletStore(state => state?.loading ?? false);
+  const loading = creatorLoading || walletLoading;
   const { showEffects } = usePerformance();
   
   const flags = remoteConfig?.enabledFlags || {};
   
   const [activeAssetIndex, setActiveAssetIndex] = useState(0);
   const assets = [
-    { name: 'VIBES', balance: vibeRewardsSummary?.wallet_balance || '0.00', icon: 'molecule', color: vibe.primary },
-    { name: 'TWIN CREDITS', balance: '1,250', icon: remapIcon('clover'), color: '#34C759' },
-    { name: 'LIQUID CASH', balance: '45.00', icon: 'cash', color: '#FFD700' }
+    { name: 'MONETIZED', balance: earnings.toFixed(2), icon: 'cash', color: '#00E5FF', action: 'CreatorMonetization' }
   ];
 
   const SUCCESS_HUM_URL = 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/success_hum.mp3';
@@ -74,34 +96,21 @@ const WalletScreen = ({ navigation }) => {
   const [verifying, setVerifying] = useState(false);
   const [oracleInsight, setOracleInsight] = useState(null);
   const [isOracleLoading, setIsOracleLoading] = useState(false);
+  const [swapModalVisible, setSwapModalVisible] = useState(false);
+  const [swapCoinsAmount, setSwapCoinsAmount] = useState(1000);
+  
+  const [withdrawModalVisible, setWithdrawModalVisible] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [destinationBank, setDestinationBank] = useState('Wells Fargo ending in 9948');
   
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
   const glowAnim = useRef(new Animated.Value(0)).current;
+  const updateAnim = useRef(new Animated.Value(0)).current;
+  const [showBalanceUpdate, setShowBalanceUpdate] = useState(false);
+  const [stakingVisible, setStakingVisible] = useState(false);
 
   useEffect(() => {
-    fetchVibeRewardsSummary();
-    if (user?.id) {
-      const now = new Date().toISOString();
-      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      fetchRollupAnalytics(user.id, thirtyDaysAgo, now);
-      fetchDeepAnalytics(user.id);
-    }
-    
-    // Real-time Dimensional Sync
-    const channel = supabase
-      .channel(`wallet_pulse:${user.id}`)
-      .on('postgres_changes', { 
-        event: '*', 
-        schema: 'public', 
-        table: 'wallet_transactions',
-        filter: `user_id=eq.${user.id}`
-      }, () => {
-        fetchVibeRewardsSummary();
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      })
-      .subscribe();
-
     Animated.parallel([
       Animated.timing(fadeAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
       Animated.spring(slideAnim, { toValue: 0, friction: 8, tension: 40, useNativeDriver: true }),
@@ -112,11 +121,38 @@ const WalletScreen = ({ navigation }) => {
         ])
       ).start()
     ]).start();
+  }, []);
+
+  useEffect(() => {
+    fetchVibeRewardsSummary();
+    if (!user?.id) return;
+
+    fetchWallet(user.id);
+    const now = new Date().toISOString();
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    fetchRollupAnalytics(user.id, thirtyDaysAgo, now);
+    fetchDeepAnalytics(user.id);
+    
+    // Real-time Dimensional Sync (randomized channel name to prevent collisions)
+    const channelName = `wallet_pulse:${user.id}:${Math.random().toString(36).substring(2, 10)}`;
+    const channel = supabase
+      .channel(channelName)
+      .on('postgres_changes', { 
+        event: '*', 
+        schema: 'public', 
+        table: 'wallet_transactions',
+        filter: `user_id=eq.${user.id}`
+      }, () => {
+        fetchVibeRewardsSummary();
+        fetchWallet(user.id);
+        triggerBalanceUpdate();
+      })
+      .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [user?.id]);
 
   const consultOracle = async () => {
     if (isOracleLoading) return;
@@ -135,7 +171,155 @@ const WalletScreen = ({ navigation }) => {
     }
   };
 
+  const triggerBalanceUpdate = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setShowBalanceUpdate(true);
+    Animated.sequence([
+      Animated.timing(updateAnim, { toValue: 1, duration: 400, useNativeDriver: true }),
+      Animated.delay(3000),
+      Animated.timing(updateAnim, { toValue: 0, duration: 400, useNativeDriver: true }),
+    ]).start(() => setShowBalanceUpdate(false));
+  };
+
+  const handleSwapTCtoUSD = async () => {
+    if (isCardFrozen) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert("TRANSMISSION LOCKED", "Your virtual debit card is currently frozen. Please unfreeze your card to authorize exchanges.");
+      return;
+    }
+
+    if (coins < swapCoinsAmount) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert("INSUFFICIENT BALANCE", `You need at least ${swapCoinsAmount.toLocaleString()} TC to execute this conversion.`);
+      return;
+    }
+
+    setSwapModalVisible(false);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    setVerifying(true);
+
+    try {
+      // 1. Biometric verification for secure conversion
+      const hasHardware = await LocalAuthentication.hasHardwareAsync();
+      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+
+      if (hasHardware && isEnrolled) {
+        const auth = await LocalAuthentication.authenticateAsync({
+          promptMessage: `AUTHORIZE CONVERSION OF ${swapCoinsAmount.toLocaleString()} TC`,
+          fallbackLabel: 'USE PASSCODE',
+          disableDeviceFallback: false,
+        });
+
+        if (!auth.success) {
+          setVerifying(false);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+          return;
+        }
+      }
+
+      // 2. Perform conversions atomically
+      const usdValue = swapCoinsAmount * 0.01;
+      
+      // Spend TC
+      await spendCoins(user.id, swapCoinsAmount, `Neural Conversion: ${swapCoinsAmount.toLocaleString()} TC -> $${usdValue.toFixed(2)} USD`);
+      
+      // Add USD Earnings
+      await addEarnings(user.id, usdValue, `Neural Conversion: ${swapCoinsAmount.toLocaleString()} TC -> $${usdValue.toFixed(2)} USD`);
+
+      setVerifying(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      
+      // Play dimensional hum if active
+      if (successPlayer && flags.dimensional_hum) successPlayer.play();
+      
+      Alert.alert(
+        "CONVERSION SUCCESSFUL",
+        `Successfully converted ${swapCoinsAmount.toLocaleString()} TC into $${usdValue.toFixed(2)} USD! Your balances have been dynamically synchronized.`,
+        [{ text: "EXCELLENT" }]
+      );
+      
+      triggerBalanceUpdate();
+    } catch (err) {
+      setVerifying(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert("CONVERSION FAILED", err.message || "An unexpected error occurred during manifestation.");
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (isCardFrozen) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert("TRANSMISSION LOCKED", "Your virtual debit card is currently frozen. Please unfreeze your card to authorize withdrawals.");
+      return;
+    }
+
+    const amt = parseFloat(withdrawAmount);
+    if (isNaN(amt) || amt <= 0) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert("INVALID AMOUNT", "Please enter a valid numeric amount to withdraw.");
+      return;
+    }
+    
+    if (amt > earnings) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert("INSUFFICIENT BALANCE", `You cannot withdraw more than your available balance of $${earnings.toFixed(2)}.`);
+      return;
+    }
+
+    setWithdrawModalVisible(false);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    setVerifying(true);
+
+    try {
+      const hasHardware = await LocalAuthentication.hasHardwareAsync();
+      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+
+      if (hasHardware && isEnrolled) {
+        const auth = await LocalAuthentication.authenticateAsync({
+          promptMessage: `AUTHORIZE WITHDRAWAL OF $${amt.toFixed(2)}`,
+          fallbackLabel: 'USE PASSCODE',
+          disableDeviceFallback: false,
+        });
+
+        if (!auth.success) {
+          setVerifying(false);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+          return;
+        }
+      }
+
+      await withdrawEarnings(user.id, amt);
+
+      setVerifying(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      
+      if (successPlayer && flags.dimensional_hum) successPlayer.play();
+      
+      Alert.alert(
+        "WITHDRAWAL INITIATED",
+        `Successfully initiated a withdrawal of $${amt.toFixed(2)} to ${destinationBank}. Your synced balance will reflect this transmission shortly.`,
+        [{ text: "EXCELLENT" }]
+      );
+      
+      setWithdrawAmount('');
+      triggerBalanceUpdate();
+    } catch (err) {
+      setVerifying(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert("WITHDRAWAL FAILED", err.message || "An unexpected error occurred during manifestation.");
+    }
+  };
+
   const handleTransact = async (action) => {
+    if (isCardFrozen) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert(
+        "TRANSMISSION LOCKED",
+        "Your virtual debit card is currently frozen. Please unfreeze your card to authorize transmissions.",
+        [{ text: "OK" }]
+      );
+      return;
+    }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     
     // Sentient Gating Phase 1: Biometric Identity Manifestation
@@ -183,12 +367,13 @@ const WalletScreen = ({ navigation }) => {
     if (!showEffects || !flags.sentient_graph) return null;
     
     // Generate path from real analytics rollup
+    const rollup = analyticsRollup || [];
     let pathData = "M0,40";
-    if (analyticsRollup && analyticsRollup.length > 1) {
-      const stepX = (width - 80) / (analyticsRollup.length - 1);
-      const maxVal = Math.max(...analyticsRollup.map(d => d.earnings || 1), 1);
+    if (rollup.length > 1) {
+      const stepX = (width - 80) / (rollup.length - 1);
+      const maxVal = Math.max(...rollup.map(d => d.earnings || 1), 1);
       
-      analyticsRollup.forEach((point, i) => {
+      rollup.forEach((point, i) => {
         const x = i * stepX;
         const y = 80 - ( (point.earnings || 0) / maxVal ) * 60 - 10;
         pathData += ` L${x},${y}`;
@@ -202,9 +387,9 @@ const WalletScreen = ({ navigation }) => {
         <Svg height="80" width={width - 80}>
           <Defs>
             <SvgGradient id="grad" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor={vibe.primary} stopOpacity="0.2" />
-              <Stop offset="0.5" stopColor={vibe.primary} stopOpacity="1" />
-              <Stop offset="1" stopColor={vibe.primary} stopOpacity="0.2" />
+              <Stop offset="0" stopColor="#00E5FF" stopOpacity="0.2" />
+              <Stop offset="0.5" stopColor="#00E5FF" stopOpacity="1" />
+              <Stop offset="1" stopColor="#00E5FF" stopOpacity="0.2" />
             </SvgGradient>
           </Defs>
           <Path
@@ -224,102 +409,159 @@ const WalletScreen = ({ navigation }) => {
     <View style={styles.balanceContainer}>
       {showEffects && (
         <Animated.View style={[styles.cardGlow, { 
-          backgroundColor: assets[activeAssetIndex].color,
+          backgroundColor: '#8B5CF6',
           opacity: glowAnim.interpolate({ inputRange: [0, 1], outputRange: [0.1, 0.4] }) 
         }]} />
       )}
       
       <BlurView intensity={showEffects ? 60 : 20} tint="dark" style={styles.balanceCard}>
         <LinearGradient
-          colors={[assets[activeAssetIndex].color + '33', 'transparent']}
+          colors={['rgba(139, 92, 246, 0.25)', 'rgba(59, 130, 246, 0.15)']}
           start={{x: 0, y: 0}}
           end={{x: 1, y: 1}}
           style={StyleSheet.absoluteFill}
         />
         <View style={styles.cardTop}>
           <View>
-            <Text style={styles.cardLabel}>{assets[activeAssetIndex].name} BALANCE</Text>
-            <Text style={[styles.cardBalance, { color: assets[activeAssetIndex].color }]}>${assets[activeAssetIndex].balance}</Text>
+            <Text style={styles.cardLabel}>MONETIZED WALLET BALANCE</Text>
+            <Text style={[styles.cardBalance, { color: '#00E5FF' }]}>${earnings.toFixed(2)}</Text>
           </View>
-          <View style={[styles.cardChip, { backgroundColor: assets[activeAssetIndex].color + '22' }]}>
-            <MaterialCommunityIcons name={remapIcon(assets[activeAssetIndex].icon)} size={28} color={assets[activeAssetIndex].color} />
+          <View style={[styles.cardChip, { backgroundColor: 'rgba(0, 229, 255, 0.1)' }]}>
+            <MaterialCommunityIcons name="cash" size={28} color="#00E5FF" />
           </View>
         </View>
         
         <RevenueChart />
         
         <View style={styles.cardStats}>
-          <View style={styles.cardStat}>
-            <Text style={styles.statLabel}>NEURAL REVENUE</Text>
-            <Text style={styles.statValue}>${vibeRewardsSummary?.total_rewarded || '0.00'}</Text>
-          </View>
-          <View style={[styles.statDivider, { backgroundColor: vibe.primary + '22' }]} />
-          <View style={styles.cardStat}>
-            <Text style={styles.statLabel}>SYNC STATUS</Text>
-            <Text style={[styles.statValue, { color: '#34C759' }]}>VERIFIED</Text>
-          </View>
+          <TouchableOpacity style={styles.cardStat} onPress={() => navigation.navigate('WalletHistory')}>
+            <Text style={styles.statLabel}>VIEW LEDGER</Text>
+            <Text style={styles.statValue}>{transactions.length} SYNCED</Text>
+          </TouchableOpacity>
+          <View style={[styles.statDivider, { backgroundColor: 'rgba(139, 92, 246, 0.2)' }]} />
+          <TouchableOpacity style={styles.cardStat} onPress={() => navigation.navigate('CreatorMonetization')}>
+            <Text style={styles.statLabel}>MONETIZATION</Text>
+            <Text style={[styles.statValue, { color: '#00E5FF' }]}>PORTAL</Text>
+          </TouchableOpacity>
         </View>
       </BlurView>
-      
-      <View style={styles.assetDots}>
-        {assets.map((_, i) => (
-          <TouchableOpacity 
-            key={i} 
-            onPress={() => setActiveAssetIndex(i)}
-            style={[styles.assetDot, { backgroundColor: i === activeAssetIndex ? vibe.primary : 'rgba(255,255,255,0.2)' }]} 
-          />
-        ))}
-      </View>
     </View>
   );
 
   return (
     <View style={[styles.container, { backgroundColor: '#000' }]}>
       <StatusBar barStyle="light-content" />
-      <LinearGradient colors={['#050816', '#000']} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={['#090514', '#040209']} style={StyleSheet.absoluteFill} />
 
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>{`TWIN WALLET `}<Text style={{ color: vibe.primary }}>2.0</Text></Text>
-          <TouchableOpacity style={styles.headerAction} onPress={() => fetchVibeRewardsSummary()}>
-            <Ionicons name="sync" size={20} color="#fff" />
+          <Text style={styles.headerTitle}>{`MONETIZED WALLET `}<Text style={{ color: '#00E5FF' }}>1.0</Text></Text>
+          <TouchableOpacity style={styles.headerAction} onPress={() => navigation.navigate('WealthLeaderboard')}>
+            <Ionicons name="trophy" size={20} color="#8B5CF6" />
           </TouchableOpacity>
         </View>
+
+        {showBalanceUpdate && (
+          <Animated.View style={[styles.updateToast, { opacity: updateAnim, transform: [{ translateY: updateAnim.interpolate({ inputRange: [0, 1], outputRange: [-20, 0] }) }] }]}>
+            <BlurView intensity={80} tint="light" style={styles.updateToastBlur}>
+              <LinearGradient colors={['#FF3399', '#00CCFF']} start={{x:0,y:0}} end={{x:1,y:1}} style={styles.updateToastIcon}>
+                <Ionicons name="sparkles" size={14} color="#fff" />
+              </LinearGradient>
+              <Text style={styles.updateToastText}>NEURAL BALANCE UPDATED</Text>
+            </BlurView>
+          </Animated.View>
+        )}
 
         <Animated.ScrollView 
           showsVerticalScrollIndicator={false} 
           contentContainerStyle={[styles.scrollContent, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}
         >
+          <VirtualDebitCard 
+            balance={earnings.toFixed(2)} 
+            cardHolder={profile?.username || 'NEURAL CITIZEN'} 
+            isFrozen={isCardFrozen}
+            onFreezeToggle={setIsCardFrozen}
+          />
+          
+          <TouchableOpacity 
+            style={styles.connectBankLink}
+            onPress={() => navigation.navigate('ConnectBank')}
+          >
+            <LinearGradient
+              colors={['rgba(139, 92, 246, 0.1)', 'rgba(59, 130, 246, 0.1)']}
+              start={{x: 0, y: 0}}
+              end={{x: 1, y: 0}}
+              style={styles.connectBankGradient}
+            >
+              <MaterialCommunityIcons name="bank-plus" size={18} color="#00E5FF" />
+              <Text style={styles.connectBankLinkText}>LINK EXTERNAL BANK / CARD</Text>
+              <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.3)" />
+            </LinearGradient>
+          </TouchableOpacity>
+          
+           <View style={styles.creditRow}>
+             <View style={styles.creditInfo}>
+                <Text style={styles.creditLabel}>FINANCIAL RESONANCE</Text>
+                <Text style={[styles.creditValue, { color: socialCreditScore > 750 ? '#00FF99' : '#8B5CF6' }]}>{socialCreditScore}</Text>
+             </View>
+             <View style={styles.creditBarContainer}>
+                <View style={[styles.creditBar, { width: `${(socialCreditScore / 1000) * 100}%`, backgroundColor: socialCreditScore > 750 ? '#00FF99' : '#8B5CF6' }]} />
+             </View>
+          </View>
+
           <BalanceCard />
 
           <View style={styles.actionsRow}>
             <TouchableOpacity style={styles.actionItem} onPress={() => handleTransact('CreatorMonetization')}>
               <BlurView intensity={showEffects ? 30 : 15} tint="dark" style={styles.actionBlur}>
-                <LinearGradient colors={[vibe.primary + '22', 'transparent']} style={StyleSheet.absoluteFill} />
-                <MaterialCommunityIcons name="arrow-top-right" size={24} color={vibe.primary} />
+                <LinearGradient colors={['rgba(139, 92, 246, 0.25)', 'transparent']} style={StyleSheet.absoluteFill} />
+                <MaterialCommunityIcons name="arrow-top-right" size={24} color="#00E5FF" />
                 <Text style={styles.actionText}>TRANSMIT</Text>
               </BlurView>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.actionItem} onPress={() => handleTransact('BigPayout')}>
               <BlurView intensity={20} tint="dark" style={styles.actionBlur}>
-                <LinearGradient colors={['#FFD70022', 'transparent']} style={StyleSheet.absoluteFill} />
-                <MaterialCommunityIcons name="star-face" size={24} color="#FFD700" />
+                <LinearGradient colors={['rgba(59, 130, 246, 0.25)', 'transparent']} style={StyleSheet.absoluteFill} />
+                <MaterialCommunityIcons name="star-face" size={24} color="#8B5CF6" />
                 <Text style={styles.actionText}>REWARDS</Text>
               </BlurView>
             </TouchableOpacity>
-
-            <TouchableOpacity style={styles.actionItem}>
-              <BlurView intensity={20} tint="dark" style={styles.actionBlur}>
-                <LinearGradient colors={['#34C75922', 'transparent']} style={StyleSheet.absoluteFill} />
-                <MaterialCommunityIcons name="qrcode-scan" size={24} color="#34C759" />
-                <Text style={styles.actionText}>SCAN</Text>
-              </BlurView>
-            </TouchableOpacity>
           </View>
+
+          {activeAssetIndex === 1 && (
+            <View style={styles.stakingInterface}>
+               <Text style={styles.sectionTitle}>ACTIVE STAKES</Text>
+               {stakedAssets.length > 0 ? (
+                 stakedAssets.map((stake, idx) => (
+                   <BlurView key={idx} intensity={20} tint="dark" style={styles.stakeItem}>
+                      <View style={styles.stakeInfo}>
+                         <Text style={styles.stakeAmount}>{stake.amount} COINS</Text>
+                         <Text style={styles.stakeStatus}>UNLOCKS: {new Date(stake.unlock_at).toLocaleDateString()}</Text>
+                      </View>
+                      <View style={styles.stakeYield}>
+                         <Text style={styles.yieldValue}>+{((stake.apy * 100)).toFixed(0)}% APY</Text>
+                         {new Date(stake.unlock_at) <= new Date() && stake.status === 'locked' && (
+                           <TouchableOpacity 
+                             style={[styles.claimBtn, { backgroundColor: '#8B5CF6' }]} 
+                             onPress={() => useWalletStore.getState().claimStake(user?.id, stake.id)}
+                           >
+                              <Text style={styles.claimText}>CLAIM</Text>
+                           </TouchableOpacity>
+                         )}
+                      </View>
+                   </BlurView>
+                 ))
+               ) : (
+                 <TouchableOpacity style={styles.startStakingBtn} onPress={() => setStakingVisible(true)}>
+                    <Text style={styles.startStakingText}>INITIATE NEURAL STAKE</Text>
+                 </TouchableOpacity>
+               )}
+            </View>
+          )}
 
           <View style={styles.sentinelBar}>
              <MaterialCommunityIcons name="shield-check" size={16} color="#00CCFF" />
@@ -327,13 +569,13 @@ const WalletScreen = ({ navigation }) => {
           </View>
 
           <TouchableOpacity style={styles.oracleCard} onPress={consultOracle}>
-            <LinearGradient colors={['#7B2FFF22', '#34C75922']} style={styles.oracleGradient}>
+            <LinearGradient colors={['rgba(139, 92, 246, 0.15)', 'rgba(59, 130, 246, 0.15)']} style={styles.oracleGradient}>
               <View style={styles.oracleHeader}>
-                <MaterialCommunityIcons name="crystal-ball" size={24} color={vibe.primary} />
+                <MaterialCommunityIcons name="crystal-ball" size={24} color="#00E5FF" />
                 <Text style={styles.oracleTitle}>WEALTH ORACLE INSIGHT</Text>
               </View>
               {isOracleLoading ? (
-                <ActivityIndicator color={vibe.primary} style={{ marginVertical: 10 }} />
+                <ActivityIndicator color="#8B5CF6" style={{ marginVertical: 10 }} />
               ) : (
                 <Text style={styles.oracleText}>
                   {oracleInsight || "Manifest the Oracle's wisdom to optimize your dimensional wealth."}
@@ -346,12 +588,12 @@ const WalletScreen = ({ navigation }) => {
           <View style={styles.tiersContainer}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
               <BlurView intensity={15} tint="dark" style={styles.miniTierCard}>
-                <Ionicons name="eye-outline" size={20} color={vibe.primary} />
+                <Ionicons name="eye-outline" size={20} color="#8B5CF6" />
                 <Text style={styles.tierValue}>${deepAnalytics?.growthTrend?.revenue_growth || '12.50'}</Text>
                 <Text style={styles.tierLabelMini}>RPM MANIFEST</Text>
               </BlurView>
               <BlurView intensity={15} tint="dark" style={styles.miniTierCard}>
-                <Ionicons name="flash-outline" size={20} color="#FFD700" />
+                <Ionicons name="flash-outline" size={20} color="#00E5FF" />
                 <Text style={styles.tierValue}>x{deepAnalytics?.spikeDetection ? '2.4' : '1.5'}</Text>
                 <Text style={styles.tierLabelMini}>SYNERGY BOOST</Text>
               </BlurView>
@@ -373,7 +615,7 @@ const WalletScreen = ({ navigation }) => {
                        {video.thumbnail_url ? (
                          <LinearGradient colors={['#000', 'transparent']} style={StyleSheet.absoluteFill} />
                        ) : (
-                         <View style={[styles.videoPlaceholder, { backgroundColor: vibe.primary + '11' }]} />
+                         <View style={[styles.videoPlaceholder, { backgroundColor: 'rgba(139, 92, 246, 0.11)' }]} />
                        )}
                     </View>
                     <View style={styles.videoInfo}>
@@ -392,24 +634,24 @@ const WalletScreen = ({ navigation }) => {
           <Text style={styles.sectionTitle}>TRANSMISSION HISTORY</Text>
           
           {loading && !vibeRewardsSummary ? (
-            <ActivityIndicator size="large" color={vibe.primary} style={{ marginTop: 40 }} />
+            <ActivityIndicator size="large" color="#8B5CF6" style={{ marginTop: 40 }} />
           ) : (
             <View style={styles.txList}>
               {payoutHistory.length > 0 ? (
                 payoutHistory.map((tx, index) => (
                   <BlurView key={index} intensity={15} tint="dark" style={styles.txItem}>
-                    <View style={[styles.txIcon, { backgroundColor: tx.amount > 0 ? '#34C75922' : vibe.primary + '22' }]}>
+                    <View style={[styles.txIcon, { backgroundColor: tx.amount > 0 ? '#34C75922' : 'rgba(139, 92, 246, 0.15)' }]}>
                       <MaterialCommunityIcons 
                         name={tx.amount > 0 ? "plus" : "minus"} 
                         size={20} 
-                        color={tx.amount > 0 ? "#34C759" : vibe.primary} 
+                        color={tx.amount > 0 ? "#34C759" : "#8B5CF6"} 
                       />
                     </View>
                     <View style={styles.txInfo}>
                       <Text style={styles.txTitle}>{tx.status === 'completed' ? 'Transmission Finalized' : 'Frequency Sync'}</Text>
                       <Text style={styles.txTime}>{new Date(tx.created_at).toLocaleDateString()}</Text>
                     </View>
-                    <Text style={[styles.txAmount, { color: tx.amount > 0 ? '#34C759' : vibe.primary }]}>
+                    <Text style={[styles.txAmount, { color: tx.amount > 0 ? '#34C759' : '#00E5FF' }]}>
                       {tx.amount > 0 ? '+' : ''}${Math.abs(tx.amount).toFixed(2)}
                     </Text>
                   </BlurView>
@@ -423,29 +665,207 @@ const WalletScreen = ({ navigation }) => {
             </View>
           )}
 
-          <TouchableOpacity 
-            style={styles.payoutBtn}
-            onPress={() => handleTransact('CreatorMonetization')}
-          >
-            <LinearGradient
-              colors={[vibe.primary, vibe.secondary || '#FF3399']}
-              style={styles.payoutGradient}
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity 
+              style={[styles.payoutBtn, isCardFrozen && styles.disabledPayoutBtn]}
+              onPress={() => {
+                if (isCardFrozen) {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+                  Alert.alert("TRANSMISSION LOCKED", "Your virtual debit card is currently frozen. Please unfreeze your card to authorize withdrawals.");
+                  return;
+                }
+                setWithdrawModalVisible(true);
+              }}
             >
-              <Text style={styles.payoutBtnText}>MANIFEST WITHDRAWAL</Text>
-              <Ionicons name="arrow-forward" size={18} color="#000" />
-            </LinearGradient>
-          </TouchableOpacity>
+              <LinearGradient
+                colors={isCardFrozen ? ['#333', '#222'] : ['#8B5CF6', '#3B82F6']}
+                start={{x: 0, y: 0}}
+                end={{x: 1, y: 0}}
+                style={styles.payoutGradient}
+              >
+                <Text style={[styles.payoutBtnText, isCardFrozen && { color: 'rgba(255,255,255,0.3)' }]}>
+                  {isCardFrozen ? 'WITHDRAWAL LOCKED' : 'MANIFEST WITHDRAWAL'}
+                </Text>
+                <Ionicons 
+                  name={isCardFrozen ? "lock-closed" : "arrow-forward"} 
+                  size={18} 
+                  color={isCardFrozen ? "rgba(255,255,255,0.3)" : "#000"} 
+                />
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
         </Animated.ScrollView>
       </SafeAreaView>
       
       {verifying && (
         <View style={styles.verifyingOverlay}>
           <BlurView intensity={80} tint="dark" style={styles.verifyingContent}>
-             <ActivityIndicator size="large" color={vibe.primary} />
+             <ActivityIndicator size="large" color="#8B5CF6" />
              <Text style={styles.verifyingText}>SYNCHRONIZING WITH SENTINEL...</Text>
           </BlurView>
         </View>
       )}
+
+      <StakingModal 
+        visible={stakingVisible}
+        onClose={() => setStakingVisible(false)}
+        currentCoins={coins}
+        onStake={(amt, days) => lockCoins(user?.id, amt, days)}
+      />
+
+      {/* Dynamic TC to USD Swap Modal */}
+      <Modal
+        visible={swapModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setSwapModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <BlurView intensity={Platform.OS === 'ios' ? 90 : 60} tint="dark" style={StyleSheet.absoluteFill} />
+          <View style={styles.swapContent}>
+            <MaterialCommunityIcons name="swap-horizontal" size={48} color="#00FFCC" style={{ marginBottom: 15 }} />
+            <Text style={styles.swapTitle}>NEURAL CONVERSION</Text>
+            <Text style={styles.swapSubtitle}>
+              Convert your accumulated Twin Coins into Manifested USD instantly at a 100:1 conversion rate.
+            </Text>
+
+            <Text style={styles.currentCoinsText}>
+              Available Balance: <Text style={{ color: '#8B5CF6' }}>{coins.toLocaleString()} TC</Text>
+            </Text>
+
+            <View style={styles.presetContainer}>
+              {[1000, 5000, 10000].map((amt) => (
+                <TouchableOpacity
+                  key={amt}
+                  style={[
+                    styles.presetBtn,
+                    swapCoinsAmount === amt && { borderColor: '#00FFCC', backgroundColor: 'rgba(0, 255, 204, 0.1)' }
+                  ]}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setSwapCoinsAmount(amt);
+                  }}
+                >
+                  <Text style={[styles.presetText, swapCoinsAmount === amt && { color: '#00FFCC' }]}>
+                    {amt.toLocaleString()} TC
+                  </Text>
+                  <Text style={styles.presetSubText}>
+                    ${(amt * 0.01).toFixed(2)} USD
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity 
+              style={[styles.executeSwapBtn, { backgroundColor: '#00FFCC' }]}
+              onPress={handleSwapTCtoUSD}
+            >
+              <Text style={styles.executeSwapBtnText}>EXECUTE NEURAL CONVERSION</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.cancelSwapBtn}
+              onPress={() => setSwapModalVisible(false)}
+            >
+              <Text style={styles.cancelSwapBtnText}>CANCEL</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Dynamic Payout/Withdrawal Modal */}
+      <Modal
+        visible={withdrawModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setWithdrawModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <BlurView intensity={Platform.OS === 'ios' ? 90 : 60} tint="dark" style={StyleSheet.absoluteFill} />
+          <View style={styles.swapContent}>
+            <MaterialCommunityIcons name="bank-transfer" size={48} color="#00E5FF" style={{ marginBottom: 15 }} />
+            <Text style={styles.swapTitle}>MANIFEST WITHDRAWAL</Text>
+            <Text style={styles.swapSubtitle}>
+              Initiate secure dimensional transmission to your verified financial destination.
+            </Text>
+
+            <Text style={styles.currentCoinsText}>
+              Available Balance: <Text style={{ color: '#00E5FF' }}>${earnings.toFixed(2)}</Text>
+            </Text>
+
+            <View style={styles.withdrawInputContainer}>
+              <Text style={styles.inputPrefix}>$</Text>
+              <TextInput
+                style={styles.withdrawInput}
+                placeholder="0.00"
+                placeholderTextColor="rgba(255,255,255,0.3)"
+                keyboardType="numeric"
+                value={withdrawAmount}
+                onChangeText={setWithdrawAmount}
+              />
+            </View>
+
+            <View style={styles.presetContainer}>
+              {[50, 100, 500].map((amt) => (
+                <TouchableOpacity
+                  key={amt}
+                  style={[
+                    styles.presetBtn,
+                    parseFloat(withdrawAmount) === amt && { borderColor: '#8B5CF6', backgroundColor: 'rgba(139, 92, 246, 0.1)' }
+                  ]}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setWithdrawAmount(amt.toString());
+                  }}
+                >
+                  <Text style={[styles.presetText, parseFloat(withdrawAmount) === amt && { color: '#8B5CF6' }]}>
+                    ${amt}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity
+                style={[
+                  styles.presetBtn,
+                  parseFloat(withdrawAmount) === earnings && { borderColor: '#8B5CF6', backgroundColor: 'rgba(139, 92, 246, 0.1)' }
+                ]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setWithdrawAmount(earnings.toFixed(2));
+                }}
+              >
+                <Text style={[styles.presetText, parseFloat(withdrawAmount) === earnings && { color: '#8B5CF6' }]}>
+                  MAX
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.destinationCard}>
+              <Ionicons name="card-outline" size={20} color="#00E5FF" />
+              <View style={styles.destinationInfo}>
+                <Text style={styles.destinationLabel}>DESTINATION NODE</Text>
+                <Text style={styles.destinationValue}>{destinationBank}</Text>
+              </View>
+            </View>
+
+            <TouchableOpacity 
+              style={[styles.executeSwapBtn, { backgroundColor: '#8B5CF6', shadowColor: '#8B5CF6' }]}
+              onPress={handleWithdraw}
+            >
+              <Text style={[styles.executeSwapBtnText, { color: '#fff' }]}>AUTHORIZE TRANSMISSION</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.cancelSwapBtn}
+              onPress={() => {
+                setWithdrawAmount('');
+                setWithdrawModalVisible(false);
+              }}
+            >
+              <Text style={styles.cancelSwapBtnText}>ABORT MISSION</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -562,8 +982,125 @@ const styles = StyleSheet.create({
   txAmount: { fontSize: 18, fontWeight: '900' },
   emptyState: { padding: 40, alignItems: 'center', gap: 16, opacity: 0.5 },
   emptyText: { color: '#fff', fontSize: 12, textAlign: 'center', fontWeight: '600' },
-  payoutBtn: { marginTop: 40, borderRadius: 30, overflow: 'hidden', height: 70 },
-  payoutGradient: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 },
+  buttonContainer: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 40,
+    paddingHorizontal: 4,
+    width: '100%',
+  },
+  convertBtn: {
+    flex: 1.1,
+    borderRadius: 30,
+    overflow: 'hidden',
+    height: 70,
+  },
+  convertBtnText: {
+    color: '#000',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  payoutBtn: {
+    flex: 1,
+    borderRadius: 30,
+    overflow: 'hidden',
+    height: 70,
+  },
+  disabledPayoutBtn: { opacity: 0.6 },
+  payoutGradient: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, width: '100%' },
+  
+  // Swap Modal Styles
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  swapContent: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: 'rgba(10, 12, 22, 0.95)',
+    borderRadius: 32,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.6,
+    shadowRadius: 24,
+    elevation: 12,
+  },
+  swapTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 8,
+  },
+  swapSubtitle: {
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 11,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 20,
+  },
+  currentCoinsText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 16,
+  },
+  presetContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    width: '100%',
+    marginBottom: 24,
+  },
+  presetBtn: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 16,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  presetText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  presetSubText: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 9,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  executeSwapBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 26,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  executeSwapBtnText: {
+    color: '#000',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  cancelSwapBtn: {
+    paddingVertical: 10,
+  },
+  cancelSwapBtnText: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
   payoutBtnText: { color: '#000', fontSize: 14, fontWeight: '900', letterSpacing: 2 },
   verifyingOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 1000, justifyContent: 'center', alignItems: 'center', padding: 20 },
   verifyingContent: { padding: 30, borderRadius: 30, alignItems: 'center', gap: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
@@ -644,6 +1181,209 @@ const styles = StyleSheet.create({
     color: '#34C759',
     fontSize: 14,
     fontWeight: '900'
+  },
+  updateToast: {
+    position: 'absolute',
+    top: 70,
+    left: 20,
+    right: 20,
+    zIndex: 1000,
+    alignItems: 'center'
+  },
+  updateToastBlur: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)'
+  },
+  updateToastIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  updateToastText: {
+    color: '#000',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1
+  },
+  creditRow: {
+    marginBottom: 24,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    padding: 20,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)'
+  },
+  creditInfo: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12
+  },
+  creditLabel: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 2
+  },
+  creditValue: {
+    fontSize: 20,
+    fontWeight: '900'
+  },
+  creditBarContainer: {
+    height: 6,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 3,
+    overflow: 'hidden'
+  },
+  creditBar: {
+    height: '100%',
+    borderRadius: 3
+  },
+  stakingInterface: {
+    marginBottom: 32
+  },
+  stakeItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderRadius: 24,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+    overflow: 'hidden'
+  },
+  stakeAmount: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '800'
+  },
+  stakeStatus: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+    marginTop: 4
+  },
+  stakeYield: {
+    backgroundColor: 'rgba(0, 204, 255, 0.1)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12
+  },
+  yieldValue: {
+    color: '#00CCFF',
+    fontSize: 12,
+    fontWeight: '900'
+  },
+  startStakingBtn: {
+    height: 60,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#00CCFF',
+    borderStyle: 'dashed',
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  startStakingText: {
+    color: '#00CCFF',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 2
+  },
+  claimBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    marginTop: 8
+  },
+  claimText: {
+    color: '#000',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1
+  },
+  withdrawInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    height: 70,
+    paddingHorizontal: 20,
+    marginBottom: 20,
+    width: '100%'
+  },
+  inputPrefix: {
+    color: '#00E5FF',
+    fontSize: 24,
+    fontWeight: '900',
+    marginRight: 10
+  },
+  withdrawInput: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: '900',
+    height: '100%',
+    padding: 0
+  },
+  destinationCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+    padding: 16,
+    marginBottom: 24,
+    width: '100%',
+    gap: 12
+  },
+  destinationInfo: {
+    flex: 1
+  },
+  destinationLabel: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 4
+  },
+  destinationValue: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700'
+  },
+  connectBankLink: {
+    height: 54,
+    borderRadius: 16,
+    overflow: 'hidden',
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)'
+  },
+  connectBankGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    gap: 12
+  },
+  connectBankLinkText: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2
   }
 });
 
