@@ -20,6 +20,7 @@ import HelpCenterScreen from '../screens/HelpCenterScreen';
 import HelpArticleScreen from '../screens/HelpArticleScreen';
 import LegalManifestScreen from '../screens/LegalManifestScreen';
 import VideoCallScreen from '../screens/VideoCallScreen';
+import JoinLiveScreen from '../screens/JoinLiveScreen';
 import PrivacySettingsScreen from '../screens/PrivacySettingsScreen';
 import BlockedNodesScreen from '../screens/BlockedNodesScreen';
 import FrequencyNodesScreen from '../screens/FrequencyNodesScreen';
@@ -326,6 +327,7 @@ const MainStack = () => {
         <Stack.Screen name="HelpArticle" component={HelpArticleScreen} />
         <Stack.Screen name="LegalManifest" component={LegalManifestScreen} />
         <Stack.Screen name="VideoCall" component={VideoCallScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true, gestureEnabled: false }} />
+        <Stack.Screen name="JoinLive" component={JoinLiveScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true, gestureEnabled: false }} />
         <Stack.Screen name="CreatorPortal" component={CreatorPortalScreen} />
         <Stack.Screen name="ArtistPortal" component={ArtistPortalScreen} />
         <Stack.Screen name="BigPayout" component={BigPayoutScreen} />

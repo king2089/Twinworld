@@ -376,16 +376,14 @@ const VideoItem = React.memo(({
     
     // Portal Handshake Delay for visual fidelity
     setTimeout(() => {
-      navigation.navigate('VideoCall', { 
-        channelId: video.channel_name, 
-        streamId: video.id,
-        isLive: true,
-        isHost: false 
+      navigation.navigate('JoinLive', { 
+        liveRoomId: video.id,
+        userId: user?.id
       });
       setIsJoining(false);
       setPortalActive(false);
     }, 1200); 
-  }, [isJoining, video, navigation, setPortalActive]);
+  }, [isJoining, video, navigation, setPortalActive, user]);
 
   const gazeIntensity = useSharedValue(0);
 
