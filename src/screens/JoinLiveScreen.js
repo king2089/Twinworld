@@ -87,6 +87,38 @@ export default function JoinLiveScreen({ route, navigation }) {
       setLiveData(data);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
+      // C: REAL TIME SOCKET JOIN
+      console.log(`[Realtime Socket] Connecting to websocket room: live:${liveRoomId}`);
+      const channel = supabase.channel(`live:${liveRoomId}`, {
+        config: {
+          presence: { key: `${userId}-${Date.now()}` },
+        },
+      });
+
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          console.warn("[Realtime Socket] Timeout. Bypassing socket gateway for resilient playback...");
+          resolve();
+        }, 4000);
+
+        channel.subscribe(async (status) => {
+          if (status === 'SUBSCRIBED') {
+            clearTimeout(timeout);
+            console.log("[Realtime Socket] Server confirmed viewer joined.");
+            try {
+              await channel.track({
+                user_id: userId,
+                joined_at: new Date().toISOString(),
+              });
+            } catch (_) {}
+            resolve();
+          } else if (status === 'CHANNEL_ERROR' || status === 'CLOSED') {
+            clearTimeout(timeout);
+            reject(new Error("Socket handshaking refused by the server."));
+          }
+        });
+      });
+
       // Navigate to destination VideoCall screen in AppNavigator
       navigation.replace("VideoCall", {
         channelName: data.streamUrl || `live_${liveRoomId}`,
@@ -112,6 +144,38 @@ export default function JoinLiveScreen({ route, navigation }) {
         }
 
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+        // C: REAL TIME SOCKET JOIN (FALLBACK)
+        console.log(`[Realtime Socket] Connecting to fallback websocket: live:${liveRoomId}`);
+        const fallbackChannel = supabase.channel(`live:${liveRoomId}`, {
+          config: {
+            presence: { key: `${userId}-${Date.now()}-fallback` },
+          },
+        });
+
+        await new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => {
+            console.warn("[Realtime Socket] Fallback timeout. Proceeding...");
+            resolve();
+          }, 4000);
+
+          fallbackChannel.subscribe(async (status) => {
+            if (status === 'SUBSCRIBED') {
+              clearTimeout(timeout);
+              console.log("[Realtime Socket] Fallback server confirmed viewer joined.");
+              try {
+                await fallbackChannel.track({
+                  user_id: userId,
+                  joined_at: new Date().toISOString(),
+                });
+              } catch (_) {}
+              resolve();
+            } else if (status === 'CHANNEL_ERROR' || status === 'CLOSED') {
+              clearTimeout(timeout);
+              reject(new Error("Fallback socket handshake refused."));
+            }
+          });
+        });
 
         navigation.replace("VideoCall", {
           channelName: streamData.channel_name,
