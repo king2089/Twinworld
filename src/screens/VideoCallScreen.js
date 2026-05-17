@@ -118,7 +118,7 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const VideoCallScreen = ({ route, navigation }) => {
   const { width, height } = useWindowDimensions();
-  const { otherUser, channelName: routeChannelName, mode, streamId, isLive } = route.params;
+  const { otherUser, channelName: routeChannelName, mode, streamId, isLive, viewerCount: initialViewerCount } = route.params;
   const { user, profile } = useAuthStore();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -165,7 +165,7 @@ const VideoCallScreen = ({ route, navigation }) => {
   const { spendCoins } = useWalletStore();
 
   // Presence-based viewer tracking — active only during live stream joins
-  const { connected: presenceConnected, leave: presenceLeave } = useLivePresence(
+  const { viewerCount: liveViewerCount, connected: presenceConnected, leave: presenceLeave } = useLivePresence(
     isLive ? streamId : null,
     user?.id ?? null
   );
@@ -529,23 +529,56 @@ const VideoCallScreen = ({ route, navigation }) => {
         pointerEvents="none"
       />
 
-      {/* Feature 4: Neural Sync Integrity Bar */}
-      <View style={[styles.syncBarContainer, { top: insets.top + 10 }]}>
-        <View style={styles.syncBarHeader}>
-          <Text style={styles.syncLabel}>NEURAL SYNC</Text>
-          <Animated.Text style={[styles.syncPercent, useAnimatedStyle(() => ({
-            color: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
-          }))]}>
-            {syncPercent}
-          </Animated.Text>
+      {/* Feature 4: Neural Sync Integrity Bar / Live Stream Header */}
+      {isLive ? (
+        <View style={[styles.liveHeaderContainer, { top: insets.top + 10 }]}>
+          <View style={styles.liveHeaderLeft}>
+            <TouchableOpacity onPress={handleEndCall} style={styles.liveBackBtn}>
+              <Ionicons name="arrow-back" size={24} color="#fff" />
+            </TouchableOpacity>
+            
+            <View style={styles.liveHostPill}>
+              <Image 
+                source={remoteAvatar} 
+                style={styles.liveHostAvatar} 
+                onError={(e) => console.log('VideoCall live host avatar error:', e.nativeEvent.error)}
+              />
+              <Text style={styles.liveHostName} numberOfLines={1}>
+                @{otherUser?.username || 'broadcaster'}
+              </Text>
+            </View>
+
+            <View style={styles.liveBadgeRow}>
+              <View style={styles.liveRedDot} />
+              <Ionicons name="people" size={14} color="#fff" style={{ marginRight: 4 }} />
+              <Text style={styles.liveViewerText}>{liveViewerCount || initialViewerCount || 1}</Text>
+              <Ionicons name="thumbs-up" size={14} color="#fff" style={{ marginLeft: 8, marginRight: 4 }} />
+              <Text style={styles.liveViewerText}>0</Text>
+            </View>
+          </View>
+
+          <TouchableOpacity style={styles.liveMenuBtn}>
+            <Ionicons name="ellipsis-vertical" size={22} color="#fff" />
+          </TouchableOpacity>
         </View>
-        <View style={styles.syncTrack}>
-          <Animated.View style={[styles.syncFill, useAnimatedStyle(() => ({
-            width: `${syncLevel.value * 100}%`,
-            backgroundColor: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
-          }))]} />
+      ) : (
+        <View style={[styles.syncBarContainer, { top: insets.top + 10 }]}>
+          <View style={styles.syncBarHeader}>
+            <Text style={styles.syncLabel}>NEURAL SYNC</Text>
+            <Animated.Text style={[styles.syncPercent, useAnimatedStyle(() => ({
+              color: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
+            }))]}>
+              {syncPercent}
+            </Animated.Text>
+          </View>
+          <View style={styles.syncTrack}>
+            <Animated.View style={[styles.syncFill, useAnimatedStyle(() => ({
+              width: `${syncLevel.value * 100}%`,
+              backgroundColor: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
+            }))]} />
+          </View>
         </View>
-      </View>
+      )}
 
       {/* Floating Reactions Hub (Feature 2) */}
       <View style={styles.reactionOverlay} pointerEvents="none">
@@ -558,144 +591,199 @@ const VideoCallScreen = ({ route, navigation }) => {
         ))}
       </View>
 
-      {/* Feature 3: PIP Focus Swapping */}
-      <TouchableOpacity 
-        style={[styles.pipContainer, { top: insets.top + 60 }]}
-        onPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          setIsFocusSwapped(!isFocusSwapped);
-        }}
-        activeOpacity={0.9}
-      >
-        <View style={styles.pipInner}>
-          {isFocusSwapped ? renderRemoteView() : renderLocalView()}
-          <View style={styles.pipOverlay}>
-            <Ionicons name="swap-horizontal" size={16} color="#fff" />
-          </View>
-        </View>
-      </TouchableOpacity>
+      {/* Top-Left Claim XP Capsule Button */}
+      {isLive && (
+        <TouchableOpacity style={[styles.claimXpButton, { top: insets.top + 60 }]} activeOpacity={0.8}>
+          <MaterialCommunityIcons name="crown" size={16} color="#FFD700" />
+          <Text style={styles.claimXpText}>Claim XP</Text>
+        </TouchableOpacity>
+      )}
 
-      {/* Header Info */}
-      <View style={[styles.header, { top: insets.top + 60 }]}>
-        <BlurView intensity={20} tint="dark" style={styles.headerBlur}>
-          <View style={styles.userInfo}>
-            <Text style={styles.userName}>{otherUser?.username || (isLive ? 'Live Dimension' : 'Twin Node')}</Text>
-            <View style={styles.statusRow}>
-              <View style={[styles.liveDot, { backgroundColor: isJoined ? '#34C759' : '#FF3B30' }]} />
-              <Text style={styles.duration}>
-                {callStatus === 'active' ? formatTime(callDuration) : 
-                 callStatus === 'ringing' ? 'RINGING...' : 
-                 callStatus === 'declined' ? 'DECLINED' : 
-                 callStatus === 'timeout' ? 'TIMEOUT' : 'CALIBRATING...'}
-              </Text>
+      {/* Feature 3: PIP Focus Swapping - Peer Call only */}
+      {!isLive && (
+        <TouchableOpacity 
+          style={[styles.pipContainer, { top: insets.top + 60 }]}
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            setIsFocusSwapped(!isFocusSwapped);
+          }}
+          activeOpacity={0.9}
+        >
+          <View style={styles.pipInner}>
+            {isFocusSwapped ? renderRemoteView() : renderLocalView()}
+            <View style={styles.pipOverlay}>
+              <Ionicons name="swap-horizontal" size={16} color="#fff" />
             </View>
           </View>
-        </BlurView>
-      </View>
-
-      {/* Vibe Reactions Row (Feature 2) */}
-      <View style={[styles.vibeRow, { bottom: insets.bottom + 120 }]}>
-        <TouchableOpacity 
-          style={[styles.vibeBtn, showGifts && { borderColor: '#FFD700' }]}
-          onPress={() => setShowGifts(!showGifts)}
-        >
-          <BlurView intensity={30} tint="light" style={styles.vibeBlur}>
-            <MaterialCommunityIcons name="gift" size={22} color={showGifts ? "#FFD700" : "#fff"} />
-          </BlurView>
         </TouchableOpacity>
+      )}
 
-        {['heart', 'pulse', 'sparkles', 'flame'].map((vibe) => (
-          <TouchableOpacity 
-            key={vibe} 
-            style={styles.vibeBtn}
-            onPress={() => triggerVibe(vibe)}
-          >
-            <BlurView intensity={30} tint="light" style={styles.vibeBlur}>
-              <Ionicons 
-                name={vibe === 'pulse' ? 'pulse' : vibe === 'sparkles' ? 'sparkles' : vibe === 'flame' ? 'flame' : 'heart'} 
-                size={22} 
-                color="#fff" 
-              />
-            </BlurView>
-          </TouchableOpacity>
-        ))}
+      {/* Header Info - Peer Call only */}
+      {!isLive && (
+        <View style={[styles.header, { top: insets.top + 60 }]}>
+          <BlurView intensity={20} tint="dark" style={styles.headerBlur}>
+            <View style={styles.userInfo}>
+              <Text style={styles.userName}>{otherUser?.username || 'Twin Node'}</Text>
+              <View style={styles.statusRow}>
+                <View style={[styles.liveDot, { backgroundColor: isJoined ? '#34C759' : '#FF3B30' }]} />
+                <Text style={styles.duration}>
+                  {callStatus === 'active' ? formatTime(callDuration) : 
+                   callStatus === 'ringing' ? 'RINGING...' : 
+                   callStatus === 'declined' ? 'DECLINED' : 
+                   callStatus === 'timeout' ? 'TIMEOUT' : 'CALIBRATING...'}
+                </Text>
+              </View>
+            </View>
+          </BlurView>
+        </View>
+      )}
 
-        <QuickGiftStrip 
-          visible={showGifts} 
-          onSend={handleSendGift} 
-          onClose={() => setShowGifts(false)} 
-        />
-      </View>
+      {/* Vibe / Bottom Deck Controller */}
+      {isLive ? (
+        /* High-Fidelity Bottom Live Chat Deck matching YouTube screenshot */
+        <View style={[styles.liveChatDeck, { bottom: insets.bottom + 10 }]}>
+          {/* Guidelines Box */}
+          <BlurView intensity={25} tint="dark" style={styles.guidelineBox}>
+            <Text style={styles.guidelineText}>
+              Welcome to live chat! Remember to guard your privacy and abide by our community guidelines. <Text style={styles.learnMoreText}>Learn more</Text>
+            </Text>
+          </BlurView>
 
-      {/* Controls Hub */}
-      <Animated.View style={[
-        styles.controlsContainer, 
-        useAnimatedStyle(() => ({
-          bottom: insets.bottom + 20,
-          opacity: controlsOpacity.value,
-          transform: [{ translateY: controlsY.value }]
-        }))
-      ]}>
-        <BlurView intensity={40} tint="dark" style={styles.controlsBlur}>
-          <View style={styles.controlsRow}>
-            <TouchableOpacity 
-              style={[styles.controlBtn, agoraIsVideoOff && styles.controlBtnActive]} 
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                agoraToggleVideo();
-              }}
-            >
-              <Ionicons 
-                name={agoraIsVideoOff ? "videocam-off" : "videocam"} 
-                size={26} 
-                color={agoraIsVideoOff ? "#fff" : "rgba(255,255,255,0.8)"} 
-              />
+          {/* Say Hi Capsule Row */}
+          <View style={styles.sayHiRow}>
+            <TouchableOpacity style={styles.sayHiCapsule} activeOpacity={0.8}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <MaterialCommunityIcons name="hand-wave" size={18} color="#FFD700" style={{ marginRight: 8 }} />
+                <Text style={styles.sayHiText}>Say "hi" in the live chat</Text>
+              </View>
+              <View style={styles.sayHiSendBtn}>
+                <Text style={styles.sayHiSendText}>Send</Text>
+              </View>
             </TouchableOpacity>
 
             <TouchableOpacity 
-              style={[styles.controlBtn, agoraIsMuted && styles.controlBtnActive]} 
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                agoraToggleAudio();
-              }}
+              activeOpacity={0.8}
+              onPress={() => triggerVibe('heart')}
+              style={styles.liveHeartBtn}
             >
-              <Ionicons 
-                name={agoraIsMuted ? "mic-off" : "mic"} 
-                size={26} 
-                color={agoraIsMuted ? "#fff" : "rgba(255,255,255,0.8)"} 
-              />
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.controlBtn, !agoraIsSpeakerPhone && styles.controlBtnActive]} 
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                agoraToggleSpeaker();
-              }}
-            >
-              <Ionicons name={agoraIsSpeakerPhone ? "volume-high" : "volume-mute"} size={26} color="rgba(255,255,255,0.8)" />
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.controlBtn, showSettings && styles.controlBtnActive]} 
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                setShowSettings(!showSettings);
-              }}
-            >
-              <Ionicons name="options" size={24} color={showSettings ? "#fff" : "rgba(255,255,255,0.8)"} />
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={styles.endCallBtn} 
-              onPress={handleEndCall}
-            >
-              <LinearGradient colors={['#FF3B30', '#FF3399']} style={StyleSheet.absoluteFill} />
-              <Ionicons name="call" size={28} color="#fff" />
+              <Ionicons name="heart" size={24} color="#FF2D55" />
             </TouchableOpacity>
           </View>
-        </BlurView>
-      </Animated.View>
+
+          {/* Bottom Chat Input */}
+          <TouchableOpacity style={styles.bottomInputBar} activeOpacity={0.9}>
+            <Text style={styles.bottomInputPlaceholder}>Chat...</Text>
+            <Ionicons name="happy-outline" size={20} color="rgba(255,255,255,0.6)" />
+          </TouchableOpacity>
+        </View>
+      ) : (
+        /* Standard call controls */
+        <>
+          {/* Vibe Reactions Row (Feature 2) */}
+          <View style={[styles.vibeRow, { bottom: insets.bottom + 120 }]}>
+            <TouchableOpacity 
+              style={[styles.vibeBtn, showGifts && { borderColor: '#FFD700' }]}
+              onPress={() => setShowGifts(!showGifts)}
+            >
+              <BlurView intensity={30} tint="light" style={styles.vibeBlur}>
+                <MaterialCommunityIcons name="gift" size={22} color={showGifts ? "#FFD700" : "#fff"} />
+              </BlurView>
+            </TouchableOpacity>
+
+            {['heart', 'pulse', 'sparkles', 'flame'].map((vibe) => (
+              <TouchableOpacity 
+                key={vibe} 
+                style={styles.vibeBtn}
+                onPress={() => triggerVibe(vibe)}
+              >
+                <BlurView intensity={30} tint="light" style={styles.vibeBlur}>
+                  <Ionicons 
+                    name={vibe === 'pulse' ? 'pulse' : vibe === 'sparkles' ? 'sparkles' : vibe === 'flame' ? 'flame' : 'heart'} 
+                    size={22} 
+                    color="#fff" 
+                  />
+                </BlurView>
+              </TouchableOpacity>
+            ))}
+
+            <QuickGiftStrip 
+              visible={showGifts} 
+              onSend={handleSendGift} 
+              onClose={() => setShowGifts(false)} 
+            />
+          </View>
+
+          {/* Controls Hub */}
+          <Animated.View style={[
+            styles.controlsContainer, 
+            useAnimatedStyle(() => ({
+              bottom: insets.bottom + 20,
+              opacity: controlsOpacity.value,
+              transform: [{ translateY: controlsY.value }]
+            }))
+          ]}>
+            <BlurView intensity={40} tint="dark" style={styles.controlsBlur}>
+              <View style={styles.controlsRow}>
+                <TouchableOpacity 
+                  style={[styles.controlBtn, agoraIsVideoOff && styles.controlBtnActive]} 
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    agoraToggleVideo();
+                  }}
+                >
+                  <Ionicons 
+                    name={agoraIsVideoOff ? "videocam-off" : "videocam"} 
+                    size={26} 
+                    color={agoraIsVideoOff ? "#fff" : "rgba(255,255,255,0.8)"} 
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity 
+                  style={[styles.controlBtn, agoraIsMuted && styles.controlBtnActive]} 
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    agoraToggleAudio();
+                  }}
+                >
+                  <Ionicons 
+                    name={agoraIsMuted ? "mic-off" : "mic"} 
+                    size={26} 
+                    color={agoraIsMuted ? "#fff" : "rgba(255,255,255,0.8)"} 
+                  />
+                </TouchableOpacity>
+
+                <TouchableOpacity 
+                  style={[styles.controlBtn, !agoraIsSpeakerPhone && styles.controlBtnActive]} 
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    agoraToggleSpeaker();
+                  }}
+                >
+                  <Ionicons name={agoraIsSpeakerPhone ? "volume-high" : "volume-mute"} size={26} color="rgba(255,255,255,0.8)" />
+                </TouchableOpacity>
+
+                <TouchableOpacity 
+                  style={[styles.controlBtn, showSettings && styles.controlBtnActive]} 
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    setShowSettings(!showSettings);
+                  }}
+                >
+                  <Ionicons name="options" size={24} color={showSettings ? "#fff" : "rgba(255,255,255,0.8)"} />
+                </TouchableOpacity>
+
+                <TouchableOpacity 
+                  style={styles.endCallBtn} 
+                  onPress={handleEndCall}
+                >
+                  <LinearGradient colors={['#FF3B30', '#FF3399']} style={StyleSheet.absoluteFill} />
+                  <Ionicons name="call" size={28} color="#fff" />
+                </TouchableOpacity>
+              </View>
+            </BlurView>
+          </Animated.View>
+        </>
+      )}
 
       {/* Settings Hub Modal Manifestation */}
       {showSettings && (
@@ -994,7 +1082,197 @@ const styles = StyleSheet.create({
   settingsItemText: { flex: 1, color: '#fff', fontSize: 13, fontWeight: '800', letterSpacing: 1 },
   toggleSmall: { width: 12, height: 12, borderRadius: 6 },
   closeSettingsBtn: { marginTop: 10, padding: 15, alignItems: 'center' },
-  closeSettingsText: { color: 'rgba(255,255,255,0.3)', fontSize: 11, fontWeight: '900', letterSpacing: 2 }
+  closeSettingsText: { color: 'rgba(255,255,255,0.3)', fontSize: 11, fontWeight: '900', letterSpacing: 2 },
+  
+  // High-Fidelity Live Streaming Viewer Overlay Styles (YouTube-inspired)
+  liveHeaderContainer: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 50,
+  },
+  liveHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  liveBackBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveHostPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  liveHostAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  liveHostName: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '800',
+    marginLeft: 6,
+    maxWidth: 100,
+  },
+  liveBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 0, 85, 0.85)',
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    shadowColor: '#FF2D55',
+    shadowRadius: 6,
+    shadowOpacity: 0.3,
+  },
+  liveRedDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#fff',
+    marginRight: 6,
+  },
+  liveViewerText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '900',
+    marginLeft: 2,
+  },
+  liveMenuBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  claimXpButton: {
+    position: 'absolute',
+    left: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    zIndex: 50,
+  },
+  claimXpText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '800',
+    marginLeft: 5,
+  },
+  liveChatDeck: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    zIndex: 60,
+  },
+  guidelineBox: {
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    padding: 12,
+    marginBottom: 8,
+    overflow: 'hidden',
+  },
+  guidelineText: {
+    color: 'rgba(255, 255, 255, 0.75)',
+    fontSize: 11.5,
+    lineHeight: 16.5,
+    fontWeight: '500',
+  },
+  learnMoreText: {
+    color: '#00CCFF',
+    fontWeight: '700',
+  },
+  sayHiRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 8,
+  },
+  sayHiCapsule: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 24,
+    paddingLeft: 14,
+    paddingRight: 6,
+    height: 48,
+  },
+  sayHiText: {
+    flex: 1,
+    color: 'rgba(255, 255, 255, 0.9)',
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  sayHiSendBtn: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    shadowColor: '#000',
+    shadowRadius: 4,
+    shadowOpacity: 0.15,
+  },
+  sayHiSendText: {
+    color: '#111',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  liveHeartBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomInputBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    height: 46,
+  },
+  bottomInputPlaceholder: {
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 13,
+    fontWeight: '500',
+  }
 });
 
 export default VideoCallScreen;
