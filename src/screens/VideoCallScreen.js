@@ -213,6 +213,7 @@ const VideoCallScreen = ({ route, navigation }) => {
   const [activeGiftTab, setActiveGiftTab] = useState('Classic');
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
+  const chatListRef = useRef(null);
 
   useEffect(() => {
     if (user?.id) {
@@ -977,8 +978,8 @@ const VideoCallScreen = ({ route, navigation }) => {
             style={styles.chatMessageList}
             contentContainerStyle={{ paddingBottom: 6 }}
             showsVerticalScrollIndicator={false}
-            ref={(ref) => { this.chatListRef = ref; }}
-            onContentSizeChange={() => this.chatListRef?.scrollToEnd({ animated: true })}
+            ref={chatListRef}
+            onContentSizeChange={() => chatListRef.current?.scrollToEnd({ animated: true })}
           />
 
           {/* Guidelines Box */}
