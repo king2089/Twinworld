@@ -9,6 +9,7 @@ import {
   StatusBar,
   Alert,
   Platform,
+  Modal,
   useWindowDimensions,
   ActivityIndicator,
   FlatList,
