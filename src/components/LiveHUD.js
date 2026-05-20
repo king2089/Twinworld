@@ -88,19 +88,6 @@ export function LiveHUD({
             <Ionicons name="camera-reverse" size={22} color="#00CCFF" />
           </NeuralBlur>
         </TouchableOpacity>
-
-        {['❤️', '🔥', '👏'].map((emoji) => (
-          <TouchableOpacity 
-            key={emoji}
-            style={styles.reactBtnWrapper} 
-            onPress={() => onReaction(emoji)}
-            activeOpacity={0.7}
-          >
-            <NeuralBlur intensity={30} tint="dark" style={styles.reactBtn}>
-              <Text style={styles.emojiText}>{emoji}</Text>
-            </NeuralBlur>
-          </TouchableOpacity>
-        ))}
       </View>
 
       {/* ─── CHAT FEED ─── */}

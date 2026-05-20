@@ -3,7 +3,7 @@
     "name": "Twin World",
     "slug": "twin-world",
     "scheme": "twinworld",
-    "version": "2.9.5",
+    "version": "2.9.7",
     "orientation": "default",
     "icon": "./assets/twinworld_logo_new.png",
     "userInterfaceStyle": "dark",
@@ -12,7 +12,7 @@
       "enabled": true,
       "fallbackToCacheTimeout": 30000
     },
-    "runtimeVersion": "2.9.5",
+    "runtimeVersion": "2.9.7",
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
@@ -21,10 +21,22 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.music.twinwinworld.app",
-      "buildNumber": "10",
+      "buildNumber": "11",
       "appleTeamId": "YX28KZ28AJ",
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
+        "GCSupportedGameControllers": [
+          {
+            "ProfileName": "ExtendedGamepad"
+          },
+          {
+            "ProfileName": "MicroGamepad"
+          },
+          {
+            "ProfileName": "DirectionalGamepad"
+          }
+        ],
+        "GCControllerUserIntentHandlerScheduled": true,
         "UIBackgroundModes": [
           "audio",
           "remote-notification"
@@ -34,9 +46,9 @@
         "NSPhotoLibraryUsageDescription": "Access your local kinetic vault to manifest existing media within the Twin World.",
         "NSMotionUsageDescription": "Synchronize your physical movement with the spatial 3D interaction layer.",
         "NSAppleMusicUsageDescription": "Link your Apple Music frequency to manifest synchronized audio across the neural network.",
+        "NSFaceIDUsageDescription": "Allow Twin World to use FaceID to securely authorize financial transactions and verify identity.",
         "UISupportedInterfaceOrientations": [
           "UIInterfaceOrientationPortrait",
-          "UIInterfaceOrientationPortraitUpsideDown",
           "UIInterfaceOrientationLandscapeLeft",
           "UIInterfaceOrientationLandscapeRight"
         ],
@@ -48,7 +60,8 @@
     },
     "android": {
       "package": "com.music.twinwinworld.app",
-      "versionCode": 12,
+      "hardwareAccelerated": true,
+      "versionCode": 13,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/twinworld_logo_new.png",
@@ -87,7 +100,12 @@
     "plugins": [
       "expo-notifications",
       "expo-sensors",
-      "expo-local-authentication",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow Twin World to use FaceID to securely authorize financial transactions and verify identity."
+        }
+      ],
       [
         "expo-camera",
         {
@@ -122,7 +140,8 @@
             "useFrameworks": "static"
           }
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "extra": {
       "eas": {

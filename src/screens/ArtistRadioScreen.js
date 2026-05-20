@@ -352,7 +352,7 @@ const ArtistRadioMainScreen = ({ navigation }) => {
           
           <View style={styles.liveBadge}>
              <View style={styles.liveDot} />
-             <Text style={styles.liveText}>TWIN NETWORK RADIO 24/7</Text>
+              <Text style={styles.liveText}>TWIN RADIO v2.0.0</Text>
           </View>
 
           {/* Live listener count */}

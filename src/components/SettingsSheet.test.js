@@ -1,19 +1,20 @@
  // import React, { useEffect, useRef } from 'react';
  // import { 
-  View, 
-  StyleSheet, 
-  Dimensions, 
-  Text, 
-  TouchableOpacity, 
-  Animated, 
-  ScrollView,
-  Alert,
-  Image,
-  BackHandler,
-  Platform,
-  PanResponder,
-  StatusBar
-} from 'react-native';
+// import { 
+//   View, 
+//   StyleSheet, 
+//   Dimensions, 
+//   Text, 
+//   TouchableOpacity, 
+//   Animated, 
+//   ScrollView,
+//   Alert,
+//   Image,
+//   BackHandler,
+//   Platform,
+//   PanResponder,
+//   StatusBar
+// } from 'react-native';
  // import { LinearGradient } from 'expo-linear-gradient';
  // import { BlurView } from 'expo-blur';
  // import { Ionicons } from '@expo/vector-icons';

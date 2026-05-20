@@ -50,6 +50,9 @@ const StoryViewerScreen = ({ navigation, route }) => {
   const user = useAuthStore(state => state?.user);
   const addEarnings = useWalletStore(state => state?.addEarnings);
   const shareStoryToChat = useChatStore(state => state?.shareStoryToChat);
+  const markStoryAsSeen = useVideoStore(state => state.markStoryAsSeen);
+  const fetchStoryViewers = useVideoStore(state => state.fetchStoryViewers);
+  const toggleLikeStory = useVideoStore(state => state.toggleLikeStory);
   const insets = useSafeAreaInsets();
   const { vibe } = useTheme();
   const triggerHaptic = useHapticStore.getState().trigger;

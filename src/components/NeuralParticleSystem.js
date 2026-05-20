@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useEffect } from 'react';
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { Canvas, Points, vec, Paint } from '@shopify/react-native-skia';
 import { useSharedValue, useFrameCallback } from 'react-native-reanimated';
 import { useNeuralStore } from '../store/useNeuralStore';
 import { useTheme } from '../hooks/useTheme';
+import { useIsFocused } from '@react-navigation/native';
 
 /**
  * NeuralParticleSystem - A Skia-powered high-performance rendering engine.
@@ -30,8 +31,9 @@ export const NeuralParticleSystem = ({ color, count: countOverride }) => {
   }, [count, width, height]);
 
   const points = useSharedValue(particles.map(p => vec(p.x, p.y)));
+  const isFocused = useIsFocused();
 
-  useFrameCallback(({ time }) => {
+  const frameCallback = useFrameCallback(({ time }) => {
     const t = time / 1000;
     const nextPoints = particles.map((p, i) => {
       const y = (p.y - t * p.speed * 50) % height;
@@ -39,7 +41,11 @@ export const NeuralParticleSystem = ({ color, count: countOverride }) => {
       return vec(x, y < 0 ? height + y : y);
     });
     points.value = nextPoints;
-  });
+  }, isFocused);
+
+  useEffect(() => {
+    frameCallback.setActive(isFocused);
+  }, [isFocused, frameCallback]);
 
   return (
     <Canvas style={StyleSheet.absoluteFill}>

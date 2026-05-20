@@ -7,6 +7,7 @@ export const useWalletStore = create((set, get) => ({
   coins: 0,
   earnings: 0,
   storyAiEarnings: 0,
+  hubEarnings: 0,
   adManifestCount: 0,
   transactions: [],
   neuralAssets: [], // Manifested for Phase 4
@@ -17,14 +18,17 @@ export const useWalletStore = create((set, get) => ({
   socialCreditScore: 750, // Default baseline
   autoPilotEnabled: false,
   taxReport: null,
+  twinCard: null,
 
   fetchWallet: async (userId) => {
     if (!userId) return;
     set({ loading: true });
     try {
-      const [profileRes, bloggerRes] = await Promise.all([
+      const [profileRes, bloggerRes, gamerRes, cardRes] = await Promise.all([
         supabase.from('profiles').select('coins, story_ai_earnings, ad_manifest_count').eq('id', userId).maybeSingle(),
-        supabase.from('blogger_stats').select('current_balance').eq('user_id', userId).maybeSingle()
+        supabase.from('blogger_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
+        supabase.from('gamer_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
+        supabase.from('twin_cards').select('*').eq('user_id', userId).maybeSingle()
       ]);
 
       if (profileRes.error) throw profileRes.error;
@@ -35,12 +39,15 @@ export const useWalletStore = create((set, get) => ({
       const adCountVal = profileData.ad_manifest_count || 0;
 
       const bloggerBalance = bloggerRes.data ? parseFloat(bloggerRes.data.current_balance || 0) : 0;
+      const gamerBalance = gamerRes.data ? parseFloat(gamerRes.data.current_balance || 0) : 0;
 
       set({ 
         coins: coinsVal, 
         earnings: bloggerBalance,
         storyAiEarnings: storyAiVal,
         adManifestCount: adCountVal,
+        hubEarnings: gamerBalance,
+        twinCard: cardRes.data || null,
         loading: false 
       });
       get().fetchTransactions(userId);
@@ -72,7 +79,7 @@ export const useWalletStore = create((set, get) => ({
     try {
       // 1. Fraud Sentry v2.0: Dimensional Velocity Manifestation
       const now = Date.now();
-      const recentTx = get().transactions.filter(t => t.type === 'coin_purchase' && (now - new Date(t.created_at).getTime() < 300000)); // Last 5 mins
+      const recentTx = get().transactions.filter(t => t.type === 'PURCHASE' && (now - new Date(t.created_at).getTime() < 300000)); // Last 5 mins
       
       const totalRecentAmount = recentTx.reduce((sum, t) => sum + (t.amount || 0), 0);
       const velocityRisk = (totalRecentAmount + coinAmount) / 100000; // Risk threshold $1k in 5 mins
@@ -90,10 +97,10 @@ export const useWalletStore = create((set, get) => ({
       await supabase.from('profiles').update({ coins: newCoins }).eq('id', userId);
       await supabase.from('transactions').insert({
         user_id: userId,
-        type: 'coin_purchase',
+        type: 'PURCHASE',
         amount: coinAmount,
         description: `Manifested ${coinAmount} Twin Coins`,
-        status: 'completed'
+        status: 'COMPLETED'
       });
       
       get().fetchTransactions(userId);
@@ -114,10 +121,10 @@ export const useWalletStore = create((set, get) => ({
     // 2. Log Transaction
     await supabase.from('transactions').insert({
       user_id: userId,
-      type: 'purchase',
+      type: 'PURCHASE',
       amount: amount,
       description: `Neural Coin Manifestation (${reference})`,
-      status: 'completed'
+      status: 'COMPLETED'
     });
 
     get().fetchTransactions(userId);
@@ -149,11 +156,11 @@ export const useWalletStore = create((set, get) => ({
       // 2. Log Transaction
       await supabase.from('transactions').insert({
         user_id: userId,
-        type: 'spend',
+        type: 'SPEND',
         amount: -amount,
         description: description,
         recipient_id: recipientId,
-        status: 'completed'
+        status: 'COMPLETED'
       });
 
       // 3. If recipient exists, trigger revenue share (80%)
@@ -164,10 +171,10 @@ export const useWalletStore = create((set, get) => ({
         
         await supabase.from('transactions').insert({
           user_id: recipientId,
-          type: 'revenue',
+          type: 'REWARD',
           amount: amount * 0.8,
           description: `Received ${description} from community`,
-          status: 'completed'
+          status: 'COMPLETED'
         });
       }
 
@@ -185,22 +192,16 @@ export const useWalletStore = create((set, get) => ({
     const currentEarnings = get().earnings;
     if (currentEarnings < amount) throw new Error('Insufficient earnings');
 
-    const newTotal = currentEarnings - amount;
-    set({ earnings: newTotal });
-
-    await Promise.all([
-      supabase.from('profiles').update({ earnings: newTotal }).eq('id', userId),
-      supabase.from('blogger_stats').update({ current_balance: newTotal }).eq('user_id', userId)
-    ]);
-
-    await supabase.from('transactions').insert({
-      user_id: userId,
-      type: 'withdrawal',
-      amount: -amount,
-      description: 'Earnings manifested to USD',
-      status: 'pending'
+    const { data, error } = await supabase.rpc('withdraw_blogger_earnings', {
+      p_user_id: userId,
+      p_amount: amount
     });
 
+    if (error) throw error;
+    if (!data) throw new Error('Withdrawal rejected by ledger handshake');
+
+    const newTotal = currentEarnings - amount;
+    set({ earnings: newTotal });
     get().fetchTransactions(userId);
   },
 
@@ -475,6 +476,165 @@ export const useWalletStore = create((set, get) => ({
       return !!data;
     } catch (err) {
       return false;
+    }
+  },
+
+  claimHubEarnings: async (userId) => {
+    const hubBalance = get().hubEarnings;
+    if (hubBalance <= 0) throw new Error('No Hub earnings available to claim');
+
+    set({ loading: true });
+    try {
+      const { data, error } = await supabase.rpc('claim_hub_earnings', {
+        p_user_id: userId
+      });
+
+      if (error) throw error;
+      if (!data) throw new Error('Claim rejected by ledger handshake');
+
+      const newEarningsTotal = get().earnings + hubBalance;
+      set({
+        earnings: newEarningsTotal,
+        hubEarnings: 0,
+        loading: false
+      });
+
+      get().fetchTransactions(userId);
+      return true;
+    } catch (err) {
+      set({ loading: false });
+      console.error('Claim Hub Earnings Error:', err.message);
+      throw err;
+    }
+  },
+
+  swapTwinCredits: async (userId, tcAmount, usdAmount) => {
+    set({ loading: true });
+    try {
+      const { data, error } = await supabase.rpc('execute_tc_swap', {
+        p_user_id: userId,
+        p_tc_amount: tcAmount,
+        p_usd_amount: usdAmount
+      });
+
+      if (error) throw error;
+      if (!data) throw new Error('Conversion rejected by ledger handshake');
+
+      set({
+        coins: get().coins - tcAmount,
+        earnings: get().earnings + usdAmount,
+        loading: false
+      });
+
+      get().fetchTransactions(userId);
+      return true;
+    } catch (err) {
+      set({ loading: false });
+      console.error('Swap TwinCredits Error:', err.message);
+      throw err;
+    }
+  },
+
+  withdrawTwinCredits: async (userId, tcAmount, usdAmount) => {
+    set({ loading: true });
+    try {
+      const { data, error } = await supabase.rpc('execute_tc_withdrawal', {
+        p_user_id: userId,
+        p_tc_amount: tcAmount,
+        p_usd_amount: usdAmount
+      });
+
+      if (error) throw error;
+      if (!data) throw new Error('Withdrawal rejected by ledger handshake');
+
+      set({
+        coins: get().coins - tcAmount,
+        loading: false
+      });
+
+      get().fetchTransactions(userId);
+      return true;
+    } catch (err) {
+      set({ loading: false });
+      console.error('Withdraw TwinCredits Error:', err.message);
+      throw err;
+    }
+  },
+
+  boostTwinCredits: async (userId, tcAmount) => {
+    set({ loading: true });
+    try {
+      const { data, error } = await supabase.rpc('execute_tc_boost', {
+        p_user_id: userId,
+        p_tc_amount: tcAmount
+      });
+
+      if (error) throw error;
+      if (!data) throw new Error('Boost activation rejected by ledger handshake');
+
+      set({
+        coins: get().coins - tcAmount,
+        loading: false
+      });
+
+      get().fetchTransactions(userId);
+      return true;
+    } catch (err) {
+      set({ loading: false });
+      console.error('Boost TwinCredits Error:', err.message);
+      throw err;
+    }
+  },
+
+  applyForTwinCard: async (userId, cardHolder, limit) => {
+    set({ loading: true });
+    try {
+      // Generate realistic card credentials
+      const cardNumber = '4532 ' + 
+        Math.floor(1000 + Math.random() * 9000) + ' ' + 
+        Math.floor(1000 + Math.random() * 9000) + ' ' + 
+        Math.floor(1000 + Math.random() * 9000);
+      const expirationDate = '12/' + (new Date().getFullYear() + 5 - 2000);
+      const cvv = Math.floor(100 + Math.random() * 900).toString();
+
+      const { data, error } = await supabase.from('twin_cards').insert([{
+        user_id: userId,
+        card_number: cardNumber,
+        expiration_date: expirationDate,
+        cvv: cvv,
+        card_holder: cardHolder || 'NEURAL CITIZEN',
+        card_type: 'TWINWORLD CREDIT',
+        status: 'ACTIVE',
+        is_free: false
+      }]).select().maybeSingle();
+
+      if (error) throw error;
+      set({ twinCard: data || null, loading: false });
+      return true;
+    } catch (err) {
+      set({ loading: false });
+      console.error('Apply for Twin Card Error:', err.message);
+      throw err;
+    }
+  },
+
+  toggleCardFreezeState: async (userId, cardId, isFrozen) => {
+    set({ loading: true });
+    try {
+      const status = isFrozen ? 'FROZEN' : 'ACTIVE';
+      const { data, error } = await supabase.from('twin_cards')
+        .update({ status: status })
+        .eq('id', cardId)
+        .select()
+        .maybeSingle();
+
+      if (error) throw error;
+      set({ twinCard: data || null, loading: false });
+      return true;
+    } catch (err) {
+      set({ loading: false });
+      console.error('Toggle Card Freeze Error:', err.message);
+      throw err;
     }
   }
 }));

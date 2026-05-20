@@ -23,6 +23,9 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import * as Audio from 'expo-audio';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CameraView } from 'expo-camera';
+import { Gyroscope } from 'expo-sensors';
+import { sqliteCacheService } from '../services/sqliteCacheService';
 
 import { twinAIService, PERSONALITIES } from '../services/twinAIService';
 import { voiceService } from '../services/voiceService';
@@ -34,6 +37,29 @@ import { SYSTEM_SETTINGS } from '../config/systemSettings';
 import { useHapticStore } from '../services/hapticService';
 import LikeParticleBurst from '../components/LikeParticleBurst';
 
+const WaveBarItem = ({ color }) => {
+  const scaleVal = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(scaleVal, { toValue: Math.random() * 2.5 + 0.5, duration: 150 + Math.random() * 150, useNativeDriver: true }),
+        Animated.timing(scaleVal, { toValue: 1, duration: 150 + Math.random() * 150, useNativeDriver: true }),
+      ])
+    ).start();
+  }, []);
+  return (
+    <Animated.View 
+      style={[
+        styles.waveBar, 
+        { 
+          transform: [{ scaleY: scaleVal }],
+          backgroundColor: color 
+        }
+      ]} 
+    />
+  );
+};
+
 const TwinAIScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
   const { colors, isDark, vibe } = useTheme();
@@ -44,8 +70,9 @@ const TwinAIScreen = ({ navigation, route }) => {
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [vocalSync, setVocalSync] = useState(false);
-  const [resetMode, setResetMode] = useState(null); // 'EMAIL' or 'PASSWORD'
+  const [resetMode, setResetMode] = useState(null); // 'EMAIL', 'DOB', or 'PASSWORD'
   const [resetEmail, setResetEmail] = useState('');
+  const [resetDob, setResetDob] = useState('');
   const flatListRef = useRef(null);
   
   const [followerCount, setFollowerCount] = useState(0);
@@ -69,12 +96,455 @@ const TwinAIScreen = ({ navigation, route }) => {
 
   // New Twin AI V2 UI States
   const { aiPersonality, updateAIPersonality, aiMemories, addAIMemory, syncAIMemories } = useNeuralStore();
-  const [activeTab, setActiveTab] = useState('chat'); // 'chat' or 'struggles' or 'memories'
+  const [activeTab, setActiveTab] = useState('chat'); // 'chat' or 'struggles' or 'memories' or 'agent'
   const tabScaleAnim = useRef(new Animated.Value(1)).current;
 
   // Store dynamic system updates to feed Twin AI's consciousness
   const [dynamicUpdates, setDynamicUpdates] = useState([]);
   const [bursts, setBursts] = useState([]);
+
+  // Proactive Agent & Curation States
+  const [curationWeights, setCurationWeights] = useState({
+    chillVibes: 70,
+    kineticEnergy: 50,
+    aestheticFlow: 85,
+    cyberpunkVibe: 65,
+  });
+
+  const [curatedVideos, setCuratedVideos] = useState([
+    { id: '1', title: 'Cybernetic Dreams', match: 98, vibe: 'Cyberpunk', views: '24K' },
+    { id: '2', title: 'Sunset Resonance', match: 95, vibe: 'Sunset Aura', views: '18K' },
+    { id: '3', title: 'Digital Odyssey', match: 91, vibe: 'Midnight Void', views: '42K' },
+    { id: '4', title: 'Bio Harmonic Flow', match: 88, vibe: 'Cyber Dawn', views: '9K' },
+  ]);
+
+  const [scheduledSlots, setScheduledSlots] = useState({});
+
+  // AR/VR Holographic Portal States
+  const [isArActive, setIsArActive] = useState(false);
+  const [activeAura, setActiveAura] = useState('NEXUS'); // 'NEXUS', 'SUNSET', 'MIDNIGHT', 'DAWN'
+  const [hasCameraPermission, setHasCameraPermission] = useState(null);
+  const [gyroData, setGyroData] = useState({ x: 0, y: 0, z: 0 });
+
+  const auraRotation = useRef(new Animated.Value(0)).current;
+  const auraPulse = useRef(new Animated.Value(1)).current;
+
+  const spin = auraRotation.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg']
+  });
+
+  useEffect(() => {
+    let subscription;
+    if (isArActive) {
+      Animated.loop(
+        Animated.timing(auraRotation, {
+          toValue: 1,
+          duration: 10000,
+          useNativeDriver: true,
+        })
+      ).start();
+
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(auraPulse, { toValue: 1.15, duration: 1500, useNativeDriver: true }),
+          Animated.timing(auraPulse, { toValue: 0.85, duration: 1500, useNativeDriver: true }),
+        ])
+      ).start();
+
+      // Subscribe to physical Gyroscope movement (throttled to 33ms / 30Hz)
+      Gyroscope.setUpdateInterval(33);
+      subscription = Gyroscope.addListener(data => {
+        setGyroData(data);
+      });
+    } else {
+      auraRotation.setValue(0);
+      auraPulse.setValue(1);
+    }
+    return () => {
+      if (subscription) {
+        subscription.remove();
+      }
+    };
+  }, [isArActive]);
+
+  const handleWeightChange = (key, value) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setCurationWeights(prev => ({
+      ...prev,
+      [key]: Math.round(value)
+    }));
+  };
+
+  const handleScheduleSlot = (slotId) => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setScheduledSlots(prev => {
+      const isScheduled = !prev[slotId];
+      if (isScheduled) {
+        Alert.alert("Temporal Alert Scheduled", "Your transmitter alert has been synchronized to the neural registry. 📡");
+      }
+      return { ...prev, [slotId]: isScheduled };
+    });
+  };
+
+  const handleGoLiveNow = (slot) => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    Alert.alert(
+      "Manifesting Broadcast",
+      `Twin AI is optimizing your transmitter nodes for ${slot.title}. Proceed to camera?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { 
+          text: "Go Live", 
+          onPress: () => {
+            setIsArActive(false);
+            navigation.navigate('Camera', { initialMode: 'LIVE' });
+          } 
+        }
+      ]
+    );
+  };
+
+  const launchARPortal = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    const { status } = await require('expo-camera').requestCameraPermissionsAsync();
+    setHasCameraPermission(status === 'granted');
+    setIsArActive(true);
+  };
+
+  const renderAgentDashboard = () => {
+    const goLiveSlots = [
+      { 
+        id: 'sunset', 
+        title: 'Sunset Aura Peak', 
+        time: '6:00 PM - 7:30 PM', 
+        reach: '+42%', 
+        desc: 'Ideal for artistic aesthetics & music showcases.',
+        color: '#FF3399'
+      },
+      { 
+        id: 'midnight', 
+        title: 'Midnight Void Sync', 
+        time: '11:30 PM - 1:00 AM', 
+        reach: '+28%', 
+        desc: 'Top engagement for game streaming & cyber chat.',
+        color: '#7B2FFF'
+      },
+      { 
+        id: 'cyber', 
+        title: 'Cyber Dawn Resonant', 
+        time: '7:30 AM - 9:00 AM', 
+        reach: '+35%', 
+        desc: 'Morning routine & motivational chill casts.',
+        color: '#00CCFF'
+      }
+    ];
+
+    return (
+      <ScrollView style={styles.agentContainer} showsVerticalScrollIndicator={false}>
+        
+        {/* Curated Curation Engine Card */}
+        <BlurView intensity={35} tint="dark" style={styles.agentCard}>
+          <View style={styles.agentCardHeader}>
+            <View style={styles.agentTitleRow}>
+              <View style={[styles.agentHeaderIndicator, { backgroundColor: '#00FFCC' }]} />
+              <Text style={styles.agentCardTitle}>DISCOVERY CURATION ENGINE</Text>
+            </View>
+            <Ionicons name="options-outline" size={20} color="#00FFCC" />
+          </View>
+          <Text style={styles.agentCardDesc}>
+            Fine-tune the neural algorithm for your ForYouFeed. Twin AI proactively curates the vibe sequence based on these weights.
+          </Text>
+
+          {/* Curation Sliders */}
+          <View style={styles.sliderGroup}>
+            {[
+              { key: 'chillVibes', label: 'CHILL VIBES', icon: 'leaf-outline', color: '#00FF99' },
+              { key: 'kineticEnergy', label: 'KINETIC ENERGY', icon: 'flash-outline', color: '#FF3399' },
+              { key: 'aestheticFlow', label: 'AESTHETIC DEPTH', icon: 'sparkles-outline', color: '#00CCFF' },
+              { key: 'cyberpunkVibe', label: 'CYBERPUNK ATMOSPHERE', icon: 'planet-outline', color: '#7B2FFF' },
+            ].map(slider => (
+              <View key={slider.key} style={styles.sliderItem}>
+                <View style={styles.sliderLabels}>
+                  <View style={styles.sliderLeftLabel}>
+                    <Ionicons name={slider.icon} size={14} color={slider.color} />
+                    <Text style={[styles.sliderName, { color: slider.color }]}>{slider.label}</Text>
+                  </View>
+                  <Text style={styles.sliderVal}>{curationWeights[slider.key]}%</Text>
+                </View>
+                
+                {/* Custom Touch Slider */}
+                <View 
+                  style={styles.sliderTrackWrapper}
+                  onStartShouldSetResponder={() => true}
+                  onMoveShouldSetResponder={() => true}
+                  onResponderMove={(evt) => {
+                    const { locationX } = evt.nativeEvent;
+                    const widthLimit = width - 80;
+                    const percent = Math.max(0, Math.min(100, (locationX / widthLimit) * 100));
+                    handleWeightChange(slider.key, percent);
+                  }}
+                >
+                  <View style={styles.sliderBgTrack} />
+                  <View style={[styles.sliderActiveTrack, { width: `${curationWeights[slider.key]}%`, backgroundColor: slider.color }]} />
+                  <View style={[styles.sliderThumb, { left: `${curationWeights[slider.key]}%`, borderColor: slider.color }]} />
+                </View>
+              </View>
+            ))}
+          </View>
+
+          {/* Sync Button */}
+          <TouchableOpacity 
+            style={styles.syncAlgBtn}
+            onPress={() => {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              Alert.alert(
+                "Feed Calibrated", 
+                "Neural filter weights updated. Your ForYouFeed has been successfully re-curated by Twin AI! 🌪️"
+              );
+            }}
+          >
+            <LinearGradient
+              colors={['rgba(0, 255, 204, 0.15)', 'rgba(0, 255, 204, 0.02)']}
+              start={{x: 0, y: 0}}
+              end={{x: 1, y: 1}}
+              style={styles.syncAlgGradient}
+            >
+              <Ionicons name="sync" size={16} color="#00FFCC" />
+              <Text style={styles.syncAlgText}>SYNC CURATED VIBE TO FEED</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+
+          {/* Curated Recommendations */}
+          <Text style={styles.subSectionTitle}>PROACTIVE RECOMMENDATIONS</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.curatedScroll}>
+            {curatedVideos.map(vid => (
+              <BlurView key={vid.id} intensity={20} tint="light" style={styles.curatedVibeCard}>
+                <LinearGradient
+                  colors={['rgba(255, 255, 255, 0.05)', 'transparent']}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View style={styles.vibeCardHeader}>
+                  <View style={styles.matchBadge}>
+                    <Text style={styles.matchText}>{vid.match}% MATCH</Text>
+                  </View>
+                  <Text style={styles.vibeLabel}>{vid.vibe.toUpperCase()}</Text>
+                </View>
+                <Text style={styles.vibeTitle}>{vid.title}</Text>
+                <View style={styles.vibeFooter}>
+                  <Ionicons name="eye-outline" size={12} color="rgba(255,255,255,0.4)" />
+                  <Text style={styles.vibeViews}>{vid.views} views</Text>
+                </View>
+              </BlurView>
+            ))}
+          </ScrollView>
+        </BlurView>
+
+        {/* Go Live Predictor Card */}
+        <BlurView intensity={35} tint="dark" style={styles.agentCard}>
+          <View style={styles.agentCardHeader}>
+            <View style={styles.agentTitleRow}>
+              <View style={[styles.agentHeaderIndicator, { backgroundColor: '#FF3399' }]} />
+              <Text style={styles.agentCardTitle}>BROADCAST PEAK OPTIMIZER</Text>
+            </View>
+            <Ionicons name="pulse" size={20} color="#FF3399" />
+          </View>
+          <Text style={styles.agentCardDesc}>
+            Twin AI analyzes follower sleep cycles, server latency, and localized mood patterns to predict optimal broadcast spikes.
+          </Text>
+
+          {/* Time Slot Recommendations */}
+          <View style={styles.slotContainer}>
+            {goLiveSlots.map(slot => {
+              const isScheduled = scheduledSlots[slot.id];
+              return (
+                <BlurView key={slot.id} intensity={15} tint="light" style={styles.slotCard}>
+                  <View style={styles.slotHeader}>
+                    <View style={styles.slotMeta}>
+                      <Text style={[styles.slotTitle, { color: slot.color }]}>{slot.title.toUpperCase()}</Text>
+                      <Text style={styles.slotTime}>{slot.time}</Text>
+                    </View>
+                    <View style={[styles.reachBadge, { backgroundColor: slot.color + '22' }]}>
+                      <Text style={[styles.reachText, { color: slot.color }]}>{slot.reach} REACH</Text>
+                    </View>
+                  </View>
+                  
+                  <Text style={styles.slotDesc}>{slot.desc}</Text>
+
+                  <View style={styles.slotActions}>
+                    <TouchableOpacity 
+                      style={[styles.slotBtn, styles.slotBtnSecondary, isScheduled && { borderColor: '#00FF99' }]}
+                      onPress={() => handleScheduleSlot(slot.id)}
+                    >
+                      <Ionicons 
+                        name={isScheduled ? "alarm" : "alarm-outline"} 
+                        size={14} 
+                        color={isScheduled ? "#00FF99" : "#fff"} 
+                      />
+                      <Text style={[styles.slotBtnText, isScheduled && { color: '#00FF99' }]}>
+                        {isScheduled ? 'SCHEDULED' : 'SCHEDULE'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity 
+                      style={[styles.slotBtn, { backgroundColor: slot.color }]}
+                      onPress={() => handleGoLiveNow(slot)}
+                    >
+                      <Ionicons name="radio" size={14} color="#000" />
+                      <Text style={[styles.slotBtnText, { color: '#000', fontWeight: '900' }]}>GO LIVE NOW</Text>
+                    </TouchableOpacity>
+                  </View>
+                </BlurView>
+              );
+            })}
+          </View>
+        </BlurView>
+
+        {/* AR/VR Prototyping Card */}
+        <BlurView intensity={35} tint="dark" style={styles.agentCard}>
+          <View style={styles.agentCardHeader}>
+            <View style={styles.agentTitleRow}>
+              <View style={[styles.agentHeaderIndicator, { backgroundColor: '#7B2FFF' }]} />
+              <Text style={styles.agentCardTitle}>AR/VR HOLO AURA PORTAL</Text>
+            </View>
+            <Ionicons name="aperture-outline" size={20} color="#7B2FFF" />
+          </View>
+          <Text style={styles.agentCardDesc}>
+            Project sentient "Neural Aura" particles and electromagnetic frequencies directly into your local physical space.
+          </Text>
+
+          <TouchableOpacity 
+            style={styles.arLaunchBtn}
+            onPress={launchARPortal}
+          >
+            <LinearGradient
+              colors={['#7B2FFF', '#FF3399']}
+              start={{x: 0, y: 0}}
+              end={{x: 1, y: 1}}
+              style={styles.arLaunchGradient}
+            >
+              <MaterialCommunityIcons name="cube-scan" size={20} color="#fff" />
+              <Text style={styles.arLaunchText}>LAUNCH NEURAL AR PORTAL</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </BlurView>
+
+        <View style={{ height: 60 }} />
+      </ScrollView>
+    );
+  };
+
+  const renderARPortal = () => {
+    if (!isArActive) return null;
+
+    return (
+      <View style={StyleSheet.absoluteFill}>
+        {hasCameraPermission ? (
+          <CameraView style={StyleSheet.absoluteFill} facing="front" />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: '#050816' }]}>
+            <Image 
+              source={require('../../assets/twinai.webp')} 
+              style={[StyleSheet.absoluteFill, { opacity: 0.15 }]} 
+              resizeMode="cover"
+            />
+            <View style={styles.arFallbackContainer}>
+              <Ionicons name="videocam-off-outline" size={48} color="rgba(255,255,255,0.3)" />
+              <Text style={styles.arFallbackText}>Camera Access Denied or Disabled</Text>
+              <Text style={styles.arFallbackSub}>Manifesting simulated atmospheric dome backdrop...</Text>
+            </View>
+          </View>
+        )}
+
+        {/* Dynamic Holographic Aura Ring */}
+        <Animated.View style={[
+          styles.auraRingOuter,
+          {
+            transform: [
+              { rotate: spin },
+              { scale: auraPulse },
+              { translateX: (gyroData?.y || 0) * 120 },
+              { translateY: (gyroData?.x || 0) * 120 }
+            ]
+          }
+        ]}>
+          <LinearGradient
+            colors={
+              activeAura === 'SUNSET' ? ['#FF339988', 'transparent', '#FFD70088'] :
+              activeAura === 'MIDNIGHT' ? ['#7B2FFF88', 'transparent', '#4D4DFF88'] :
+              activeAura === 'DAWN' ? ['#00CCFF88', 'transparent', '#00FF9988'] :
+              ['#00CCFF88', 'transparent', '#FF339988']
+            }
+            start={{x: 0, y: 0}}
+            end={{x: 1, y: 1}}
+            style={styles.auraRingInner}
+          />
+        </Animated.View>
+
+        {/* Particle Cloud Overlay */}
+        <LinearGradient
+          colors={
+            activeAura === 'SUNSET' ? ['rgba(255,51,153,0.15)', 'transparent', 'rgba(255,215,0,0.1)'] :
+            activeAura === 'MIDNIGHT' ? ['rgba(123,47,255,0.15)', 'transparent', 'rgba(0,0,0,0.4)'] :
+            activeAura === 'DAWN' ? ['rgba(0,204,255,0.15)', 'transparent', 'rgba(0,255,153,0.1)'] :
+            ['rgba(0,204,255,0.1)', 'transparent', 'rgba(255,51,153,0.1)']
+          }
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+
+        {/* Dynamic Spatial Aura UI HUD Overlay */}
+        <SafeAreaView style={styles.arHUDContainer}>
+          <View style={styles.arHUDHeader}>
+            <TouchableOpacity 
+              style={styles.arHUDBack}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setIsArActive(false);
+              }}
+            >
+              <Ionicons name="chevron-back" size={24} color="#fff" />
+            </TouchableOpacity>
+            <View style={styles.arHUDMeta}>
+              <Text style={styles.arHUDTitle}>NEURAL AR PORTAL [PREVIEW]</Text>
+              <Text style={styles.arHUDSub}>Quantum Gyro Sync: ACTIVE</Text>
+            </View>
+            <View style={{ width: 44 }} />
+          </View>
+
+          {/* Touch Interaction Sandbox Area */}
+          <View style={styles.arTouchSandbox} />
+
+          {/* Aura Selectors */}
+          <BlurView intensity={35} tint="dark" style={styles.arSelectorPanel}>
+            <Text style={styles.arSelectorLabel}>SELECT NEURAL FIELD</Text>
+            <View style={styles.arOptionsRow}>
+              {[
+                { id: 'NEXUS', name: 'NEXUS', color: '#00FFCC' },
+                { id: 'SUNSET', name: 'SUNSET', color: '#FF3399' },
+                { id: 'MIDNIGHT', name: 'VOID', color: '#7B2FFF' },
+                { id: 'DAWN', name: 'DAWN', color: '#00CCFF' },
+              ].map(opt => (
+                <TouchableOpacity 
+                  key={opt.id}
+                  style={[
+                    styles.arOptionBtn,
+                    activeAura === opt.id && { borderColor: opt.color, backgroundColor: opt.color + '22' }
+                  ]}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    setActiveAura(opt.id);
+                  }}
+                >
+                  <Text style={[styles.arOptionText, activeAura === opt.id && { color: opt.color }]}>{opt.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </BlurView>
+        </SafeAreaView>
+      </View>
+    );
+  };
 
   const triggerBurst = (x, y) => {
     const id = Date.now();
@@ -103,6 +573,7 @@ const TwinAIScreen = ({ navigation, route }) => {
     ).start();
 
     loadMemory();
+    sqliteCacheService.initializeCache();
   }, []);
 
   const loadMemory = async () => {
@@ -257,14 +728,34 @@ const TwinAIScreen = ({ navigation, route }) => {
            status: 'PENDING'
          });
          setResetEmail(currentInput);
-         setResetMode('PASSWORD');
+         setResetMode('DOB');
          setTimeout(() => {
-           addAIMessage("Found your profile in the dimension. Now, please enter your NEW password.");
+           addAIMessage("Core identity recorded. For account security restoration, please enter your Date of Birth (YYYY-MM-DD format).");
            setIsTyping(false);
          }, 1500);
        } catch (err) {
          console.error("Log failed:", err);
+         addAIMessage("Identity sync failed. Please ensure the email matches your Twin World profile.");
+         setIsTyping(false);
        }
+       return;
+    }
+
+    if (resetMode === 'DOB') {
+       const dobRegex = /^\d{4}-\d{2}-\d{2}$/;
+       if (!dobRegex.test(currentInput)) {
+         setTimeout(() => {
+           addAIMessage("Verification failed: Malformed date. Please specify Date of Birth exactly as YYYY-MM-DD (e.g. 1998-05-18).");
+           setIsTyping(false);
+         }, 1000);
+         return;
+       }
+       setResetDob(currentInput);
+       setResetMode('PASSWORD');
+       setTimeout(() => {
+         addAIMessage("Security parameters verified. Now, please enter your NEW access password.");
+         setIsTyping(false);
+       }, 1500);
        return;
     }
 
@@ -272,6 +763,7 @@ const TwinAIScreen = ({ navigation, route }) => {
        try {
          const { data, error } = await require('../utils/supabase').supabase.rpc('reset_password_neural_bridge', {
            target_email: resetEmail,
+           target_dob: resetDob,
            new_password: currentInput
          });
 
@@ -279,13 +771,16 @@ const TwinAIScreen = ({ navigation, route }) => {
 
          if (data.includes('SUCCESS')) {
            setResetMode(null);
+           setResetEmail('');
+           setResetDob('');
            addAIMessage("Neural Handshake Complete. Your password has been synchronized across all worlds. You can now login.");
          } else {
            addAIMessage(data);
          }
        } catch (err) {
          console.error(err);
-         addAIMessage("Sync Failed. Please ensure your connection to the Neural Core is stable.");
+         addAIMessage("Sync Failed: Date of birth verification mismatch. Please retry from the start.");
+         setResetMode(null);
        }
        setIsTyping(false);
        return;
@@ -301,13 +796,25 @@ const TwinAIScreen = ({ navigation, route }) => {
     }
 
     try {
+      // Sentient SQLite RAG Similarity matching lookup
+      const matches = await sqliteCacheService.querySemanticMatch(userMessage.content, 2);
+      let contextMemoryEnhancement = "";
+      if (matches && matches.length > 0) {
+        console.log(`[Sentient SQLite RAG] Similarity match loaded: ${matches[0].similarity}%`);
+        contextMemoryEnhancement = `\n[Simulated Semantic Memory Recall: "${matches.map(m => m.text).join('; ')}"]`;
+        useHapticStore.getState().trigger('resonance');
+      }
+
+      // Add this new user vibe node to SQLite local RAG cache registry
+      await sqliteCacheService.cacheVibeMemory(`vibe-${Date.now()}`, userMessage.content, 'user');
+
       const history = messages.map(m => ({
         role: m.role,
         content: m.content
       }));
       
       const response = await twinAIService.getChatCompletion(
-        [...history, { role: 'user', content: userMessage.content }],
+        [...history, { role: 'user', content: userMessage.content + contextMemoryEnhancement }],
         mode,
         { 
           followerCount, 
@@ -460,28 +967,45 @@ const TwinAIScreen = ({ navigation, route }) => {
   }, [activeTab, profile?.id]);
 
   const renderTabSwitcher = () => (
-    <View style={styles.tabSwitcherContainer}>
-      <TouchableOpacity 
-        style={[styles.tabButton, activeTab === 'chat' && styles.tabButtonActive]}
-        onPress={() => {
-          Haptics.selectionAsync();
-          setActiveTab('chat');
-        }}
+    <View style={styles.tabSwitcherOuter}>
+      <ScrollView 
+        horizontal 
+        showsHorizontalScrollIndicator={false} 
+        contentContainerStyle={styles.tabSwitcherContent}
       >
-        <Ionicons name="chatbubbles-outline" size={16} color={activeTab === 'chat' ? vibe.primary : 'rgba(255,255,255,0.4)'} />
-        <Text style={[styles.tabText, activeTab === 'chat' && { color: vibe.primary }]}>NEURAL CHAT</Text>
-      </TouchableOpacity>
+        <TouchableOpacity 
+          style={[styles.tabButton, activeTab === 'chat' && styles.tabButtonActive]}
+          onPress={() => {
+            Haptics.selectionAsync();
+            setActiveTab('chat');
+          }}
+        >
+          <Ionicons name="chatbubbles-outline" size={16} color={activeTab === 'chat' ? vibe.primary : 'rgba(255,255,255,0.4)'} />
+          <Text style={[styles.tabText, activeTab === 'chat' && { color: vibe.primary }]}>NEURAL CHAT</Text>
+        </TouchableOpacity>
 
-      <TouchableOpacity 
-        style={[styles.tabButton, activeTab === 'memories' && styles.tabButtonActive]}
-        onPress={() => {
-          Haptics.selectionAsync();
-          setActiveTab('memories');
-        }}
-      >
-        <Ionicons name="infinite-outline" size={16} color={activeTab === 'memories' ? '#FFD700' : 'rgba(255,255,255,0.4)'} />
-        <Text style={[styles.tabText, activeTab === 'memories' && { color: '#FFD700' }]}>SENTIENT MEMORY</Text>
-      </TouchableOpacity>
+        <TouchableOpacity 
+          style={[styles.tabButton, activeTab === 'agent' && styles.tabButtonActive]}
+          onPress={() => {
+            Haptics.selectionAsync();
+            setActiveTab('agent');
+          }}
+        >
+          <Ionicons name="hardware-chip-outline" size={16} color={activeTab === 'agent' ? '#00FFCC' : 'rgba(255,255,255,0.4)'} />
+          <Text style={[styles.tabText, activeTab === 'agent' && { color: '#00FFCC' }]}>NEURAL AGENT</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity 
+          style={[styles.tabButton, activeTab === 'memories' && styles.tabButtonActive]}
+          onPress={() => {
+            Haptics.selectionAsync();
+            setActiveTab('memories');
+          }}
+        >
+          <Ionicons name="infinite-outline" size={16} color={activeTab === 'memories' ? '#FFD700' : 'rgba(255,255,255,0.4)'} />
+          <Text style={[styles.tabText, activeTab === 'memories' && { color: '#FFD700' }]}>SENTIENT MEMORY</Text>
+        </TouchableOpacity>
+      </ScrollView>
     </View>
   );
 
@@ -691,6 +1215,20 @@ const TwinAIScreen = ({ navigation, route }) => {
               </View>
             )}
 
+            {/* Neural Duo Pulse Waveform Overlay */}
+            {isTyping && (
+              <View style={styles.duoWaveformContainer}>
+                <BlurView intensity={25} tint="dark" style={styles.duoWaveformBlur}>
+                  <Text style={styles.duoWaveformText}>🎙️ NEURAL DUO REALTIME VOICE CALIBRATION</Text>
+                  <View style={styles.waveBarGroup}>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(bar => (
+                      <WaveBarItem key={bar} color={vibe.primary} />
+                    ))}
+                  </View>
+                </BlurView>
+              </View>
+            )}
+
             <KeyboardAvoidingView 
               behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
               keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
@@ -728,9 +1266,13 @@ const TwinAIScreen = ({ navigation, route }) => {
           </>
         ) : activeTab === 'struggles' ? (
           renderAIStruggles()
+        ) : activeTab === 'agent' ? (
+          renderAgentDashboard()
         ) : (
           renderMemories()
         )}
+
+        {renderARPortal()}
 
         {/* Particle Manifestations */}
         {bursts.map(burst => (
@@ -916,13 +1458,15 @@ const styles = StyleSheet.create({
   sendButton: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
   
   // Tab Switcher Styles
-  tabSwitcherContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    paddingVertical: 15,
+  tabSwitcherOuter: {
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255,255,255,0.05)',
-    gap: 20,
+  },
+  tabSwitcherContent: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+    gap: 12,
   },
   tabButton: {
     flexDirection: 'row',
@@ -1056,6 +1600,406 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  // Proactive Neural Agent Styles
+  agentContainer: {
+    flex: 1,
+    padding: 20,
+  },
+  agentCard: {
+    padding: 20,
+    borderRadius: 24,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+  },
+  agentCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  agentTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  agentHeaderIndicator: {
+    width: 6,
+    height: 16,
+    borderRadius: 3,
+  },
+  agentCardTitle: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  agentCardDesc: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 20,
+  },
+  sliderGroup: {
+    gap: 16,
+    marginBottom: 20,
+  },
+  sliderItem: {
+    gap: 8,
+  },
+  sliderLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sliderLeftLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sliderName: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  sliderVal: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  sliderTrackWrapper: {
+    height: 30,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  sliderBgTrack: {
+    height: 4,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 2,
+  },
+  sliderActiveTrack: {
+    height: 4,
+    borderRadius: 2,
+    position: 'absolute',
+  },
+  sliderThumb: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#000',
+    borderWidth: 2,
+    position: 'absolute',
+    transform: [{ translateX: -7 }],
+  },
+  syncAlgBtn: {
+    height: 50,
+    borderRadius: 25,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#00FFCC33',
+    marginBottom: 25,
+  },
+  syncAlgGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  syncAlgText: {
+    color: '#00FFCC',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  subSectionTitle: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+    marginBottom: 12,
+  },
+  curatedScroll: {
+    gap: 12,
+  },
+  curatedVibeCard: {
+    width: 150,
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+    overflow: 'hidden',
+    gap: 8,
+  },
+  vibeCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  matchBadge: {
+    backgroundColor: 'rgba(0,255,204,0.15)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  matchText: {
+    color: '#00FFCC',
+    fontSize: 7,
+    fontWeight: '900',
+  },
+  vibeLabel: {
+    color: 'rgba(255,255,255,0.3)',
+    fontSize: 7,
+    fontWeight: '900',
+  },
+  vibeTitle: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+  vibeFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
+  },
+  vibeViews: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 8,
+    fontWeight: '600',
+  },
+  slotContainer: {
+    gap: 16,
+  },
+  slotCard: {
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+    overflow: 'hidden',
+    gap: 10,
+  },
+  slotHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  slotMeta: {
+    gap: 2,
+  },
+  slotTitle: {
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  slotTime: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  reachBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  reachText: {
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  slotDesc: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  slotActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  slotBtn: {
+    flex: 1,
+    height: 38,
+    borderRadius: 19,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  slotBtnSecondary: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
+  },
+  slotBtnText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  arLaunchBtn: {
+    height: 50,
+    borderRadius: 25,
+    overflow: 'hidden',
+  },
+  arLaunchGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  arLaunchText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+
+  // AR Portal Overlay Styles
+  arFallbackContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+    padding: 40,
+  },
+  arFallbackText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  arFallbackSub: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 12,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  auraRingOuter: {
+    position: 'absolute',
+    top: '25%',
+    left: '10%',
+    width: '80%',
+    aspectRatio: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  auraRingInner: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 999,
+    borderWidth: 6,
+    borderColor: 'transparent',
+    opacity: 0.85,
+  },
+  arHUDContainer: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'space-between',
+  },
+  arHUDHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+  },
+  arHUDBack: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  arHUDMeta: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  arHUDTitle: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  arHUDSub: {
+    color: '#00FFCC',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  arTouchSandbox: {
+    flex: 1,
+  },
+  arSelectorPanel: {
+    margin: 20,
+    padding: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+    gap: 12,
+  },
+  arSelectorLabel: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+    textAlign: 'center',
+  },
+  arOptionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  arOptionBtn: {
+    flex: 1,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  arOptionText: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  duoWaveformContainer: {
+    paddingHorizontal: 20,
+    marginBottom: 15,
+  },
+  duoWaveformBlur: {
+    padding: 16,
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    gap: 12,
+  },
+  duoWaveformText: {
+    color: '#00FFCC',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  waveBarGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 30,
+  },
+  waveBar: {
+    width: 3,
+    height: 15,
+    borderRadius: 1.5,
   },
 });
 

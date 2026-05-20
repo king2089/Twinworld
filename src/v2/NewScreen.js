@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, ImageBackground } from 'react-native';
+import React, { useEffect, useState, useMemo } from 'react';
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import Animated, { 
@@ -13,6 +13,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { Asset } from 'expo-asset';
 import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../store/useAuthStore';
 import { useQuantumSync } from '../updates/useQuantumSync';
@@ -25,9 +27,53 @@ export default function NewScreen() {
   const navigation = useNavigation();
   const { newUIEnabled } = useQuantumSync(profile);
 
+  // Instantly skip entering domain if returning/existing profile is detected
+  useEffect(() => {
+    if (profile) {
+      console.log('[NewScreen] Existing profile detected. Bypassing cinematic domain entry, routing directly to feed.');
+      navigation.replace('MainTabs');
+    }
+  }, [profile]);
+
   const pulse = useSharedValue(1);
   const rotation = useSharedValue(0);
   const isPressed = useSharedValue(false);
+  
+  const [videoFinished, setVideoFinished] = useState(false);
+  const buttonOpacity = useSharedValue(0);
+
+  // High-fidelity kinetic entry shared values
+  const logoOpacity = useSharedValue(0);
+  const logoScale = useSharedValue(0.5);
+  const textOpacity = useSharedValue(0);
+  const textTranslateY = useSharedValue(30);
+
+  // Synchronously resolve local asset number to dynamic Metro/bundle string URI
+  const resolvedVideoSource = useMemo(() => {
+    try {
+      const asset = Asset.fromModule(require('../../assets/videos/earth_zoom.mp4'));
+      console.log('[NewScreen] Resolved Earth Zoom dynamic URI:', asset.uri);
+      return asset.uri || '';
+    } catch (e) {
+      console.warn('[NewScreen] Failed to resolve video asset module:', e);
+      return '';
+    }
+  }, []);
+
+  // Initialize high-fidelity Earth Zoom cinematic player
+  const player = useVideoPlayer(resolvedVideoSource, (p) => {
+    p.loop = false;
+    p.muted = true; // Muted to bypass iOS hardware silent switch autoplay block
+    p.autoplay = true;
+  });
+
+  // Bulletproof layout-ready playback trigger
+  useEffect(() => {
+    if (player) {
+      console.log('[NewScreen] Triggering active video playback...');
+      player.play();
+    }
+  }, [player]);
 
   useEffect(() => {
     pulse.value = withRepeat(
@@ -42,10 +88,50 @@ export default function NewScreen() {
     );
   }, []);
 
+  // Cinematic progressive entrance timers linked to Earth Zoom frames
+  useEffect(() => {
+    // Stage 1: Reveal Futuristic Logo Orb (as Earth is emerging)
+    const logoDelay = setTimeout(() => {
+      logoOpacity.value = withTiming(1, { duration: 1200 });
+      logoScale.value = withSpring(1.0, { damping: 10, stiffness: 80 });
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }, 1200);
+
+    // Stage 2: Reveal Text Stack (Title & Manifesto as zoom decelerates)
+    const textDelay = setTimeout(() => {
+      textOpacity.value = withTiming(1, { duration: 1500 });
+      textTranslateY.value = withSpring(0, { damping: 12, stiffness: 70 });
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }, 2400);
+
+    return () => {
+      clearTimeout(logoDelay);
+      clearTimeout(textDelay);
+    };
+  }, []);
+
+  // Listen to video completion to trigger the immersive button reveal
+  useEffect(() => {
+    if (!player) return;
+    const subscription = player.addListener('playToEnd', () => {
+      console.log('[NewScreen] Earth Zoom finished! Fading in Action trigger.');
+      setVideoFinished(true);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    });
+    return () => subscription.remove();
+  }, [player]);
+
+  useEffect(() => {
+    if (videoFinished) {
+      buttonOpacity.value = withTiming(1, { duration: 800 });
+    }
+  }, [videoFinished]);
+
   const orbStyle = useAnimatedStyle(() => {
     return {
+      opacity: logoOpacity.value,
       transform: [
-        { scale: pulse.value },
+        { scale: logoScale.value * pulse.value },
         { rotate: `${rotation.value * 360}deg` }
       ],
       shadowOpacity: interpolate(pulse.value, [1, 1.2], [0.3, 0.8]),
@@ -62,7 +148,15 @@ export default function NewScreen() {
 
   const buttonAnimatedStyle = useAnimatedStyle(() => {
     return {
-      transform: [{ scale: withSpring(isPressed.value ? 0.96 : 1) }]
+      opacity: buttonOpacity.value,
+      transform: [{ scale: withSpring(isPressed.value ? 0.96 : (videoFinished ? 1.0 : 0.8)) }]
+    };
+  });
+
+  const textStyle = useAnimatedStyle(() => {
+    return {
+      opacity: textOpacity.value,
+      transform: [{ translateY: textTranslateY.value }]
     };
   });
 
@@ -80,17 +174,21 @@ export default function NewScreen() {
   }
 
   return (
-    <ImageBackground
-      source={require('../../assets/space-bg.jpg')}
-      style={styles.container}
-      resizeMode="cover"
-    >
+    <View style={styles.container}>
+      {/* Cinematic Earth Zoom Background Layer */}
+      <VideoView
+        player={player}
+        style={styles.videoView}
+        contentFit="cover"
+        allowsFullscreen={false}
+        showsPlaybackControls={false}
+      />
+
       <LinearGradient
-        colors={['rgba(5, 8, 22, 0.7)', 'rgba(10, 10, 37, 0.9)']}
+        colors={['rgba(5, 8, 22, 0.3)', 'rgba(10, 10, 37, 0.85)']}
         style={StyleSheet.absoluteFill}
       />
 
-      
       <Animated.View style={[styles.orbAura, { backgroundColor: vibe.primary }, auraStyle]} />
 
       <View style={styles.centerStage}>
@@ -105,31 +203,33 @@ export default function NewScreen() {
           <MaterialCommunityIcons name="atom" size={60} color="#fff" />
         </Animated.View>
 
-        <View style={styles.textStack}>
+        <Animated.View style={[styles.textStack, textStyle]}>
           <Text style={[styles.title, { color: vibe.primary }]}>TWIN WORLD</Text>
-          <Text style={styles.versionLabel}>NEURAL STABILIZED v{SOFTWARE_VERSION.version}</Text>
-          <Text style={styles.manifesto}>Synchronizing your frequency with the Neural Core. Dimension is stable and optimized.</Text>
-        </View>
+          <Text style={styles.tagline}>YOUR WORLD • YOUR VIBE</Text>
+          <Text style={styles.shareMoment}>SHARE THE MOMENT</Text>
+        </Animated.View>
       </View>
 
-      <Animated.View style={[styles.actionBtnWrapper, buttonAnimatedStyle]}>
-        <TouchableOpacity 
-          activeOpacity={1}
-          onPressIn={() => { isPressed.value = true; }}
-          onPressOut={() => { isPressed.value = false; }}
-          onPress={() => {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            navigation.replace('MainTabs');
-          }}
-          style={styles.actionBtn}
-        >
-          <BlurView intensity={20} tint="light" style={styles.btnBlur}>
-            <Text style={styles.btnText}>ENTER DIMENSION</Text>
-            <Ionicons name="chevron-forward" size={20} color="#fff" />
-          </BlurView>
-        </TouchableOpacity>
-      </Animated.View>
-    </ImageBackground>
+      {videoFinished && (
+        <Animated.View style={[styles.actionBtnWrapper, buttonAnimatedStyle]}>
+          <TouchableOpacity 
+            activeOpacity={1}
+            onPressIn={() => { isPressed.value = true; }}
+            onPressOut={() => { isPressed.value = false; }}
+            onPress={() => {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              navigation.replace('MainTabs');
+            }}
+            style={styles.actionBtn}
+          >
+            <BlurView intensity={20} tint="light" style={styles.btnBlur}>
+              <Text style={styles.btnText}>ENTER DIMENSION</Text>
+              <Ionicons name="chevron-forward" size={20} color="#fff" />
+            </BlurView>
+          </TouchableOpacity>
+        </Animated.View>
+      )}
+    </View>
   );
 }
 
@@ -139,6 +239,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  videoView: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    bottom: 0,
+    right: 0,
+    width: '100%',
+    height: '100%',
   },
   centerStage: {
     alignItems: 'center',
@@ -178,22 +287,24 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 10,
   },
-  versionLabel: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 2,
-    marginTop: 8,
+  tagline: {
+    color: 'rgba(255, 255, 255, 0.9)',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 4,
+    marginTop: 12,
     textTransform: 'uppercase',
+    textShadowColor: 'rgba(0, 204, 255, 0.5)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 8,
   },
-  manifesto: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
-    lineHeight: 18,
+  shareMoment: {
+    color: 'rgba(255, 255, 255, 0.45)',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 2,
     marginTop: 15,
-    letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
   actionBtnWrapper: {
     position: 'absolute',

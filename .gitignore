@@ -40,3 +40,8 @@ yarn-error.*
 # /ios
 # /android
 # android/*.json
+
+# scratch scripts and artifacts
+scratch/
+artifacts/
+*.cer

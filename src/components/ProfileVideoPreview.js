@@ -61,15 +61,12 @@ const ProfileVideoPreview = ({ videoUrl, thumbnailUrl, style, isVisible = true }
     return () => { isMounted = false; };
   }, [videoUrl, thumbnailUrl]);
 
-  // Neural Warmup Sentinel: Reduced delay (300ms) with Grace Period (2000ms)
+  // Neural Warmup Sentinel: Reduced delay (300ms) with Grace Period (150ms)
   useEffect(() => {
     let timer;
     let graceTimer;
 
     if (isFocused && isVisible) {
-      if (!resolvedVideoUrl) console.log(`[Diagnostic] ProfileVideoPreview: Missing resolvedVideoUrl for thumbnail ${resolvedThumbnailUrl}`);
-      if (!resolvedThumbnailUrl) console.log('[Diagnostic] ProfileVideoPreview: Missing resolvedThumbnailUrl');
-
       timer = setTimeout(() => {
         setShouldWarmup(true);
       }, 300);
@@ -78,14 +75,14 @@ const ProfileVideoPreview = ({ videoUrl, thumbnailUrl, style, isVisible = true }
       graceTimer = setTimeout(() => {
         setShouldWarmup(false);
         setVideoReady(false);
-      }, 2000);
+      }, 150);
     }
 
     return () => {
       clearTimeout(timer);
       clearTimeout(graceTimer);
     };
-  }, [isFocused, isVisible, resolvedVideoUrl, resolvedThumbnailUrl]);
+  }, [isFocused, isVisible]);
 
   // Initialize Neural Video Player (Lazy)
   const player = useVideoPlayer(shouldWarmup ? resolvedVideoUrl : null, (p) => {
@@ -134,7 +131,15 @@ const ProfileVideoPreview = ({ videoUrl, thumbnailUrl, style, isVisible = true }
     setVideoReady(false);
     setShouldWarmup(false);
     fadeAnim.setValue(1); // keep thumbnail visible until video is ready
-  }, [resolvedVideoUrl, resolvedThumbnailUrl, fadeAnim]);
+  }, [videoUrl, thumbnailUrl]);
+
+  // Clean transition to thumbnail immediately when not warming up
+  useEffect(() => {
+    if (!shouldWarmup) {
+      setVideoReady(false);
+      fadeAnim.setValue(1);
+    }
+  }, [shouldWarmup]);
 
   // Thumbnail cross-fade out when video is ready
   useEffect(() => {

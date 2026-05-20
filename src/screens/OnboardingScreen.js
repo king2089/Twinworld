@@ -252,6 +252,8 @@ const OnboardingScreen = ({ navigation }) => {
         creator_account_type: creatorType || null,
         is_blogger: isBlogger,
         blogger_mode_active: isBlogger,
+        is_gamer: false,
+        gamer_mode_active: false,
         languages: languages,
         onboarded_at: new Date(),
         updated_at: new Date(),
@@ -386,19 +388,40 @@ const OnboardingScreen = ({ navigation }) => {
       <Text style={styles.subtitle}>Define your role in the ecosystem</Text>
       <View style={styles.artistToggleContainer}>
         <Text style={styles.artistToggleLabel}>Enable Artist Mode</Text>
-        <TouchableOpacity style={[styles.miniSwitch, isArtist && { backgroundColor: '#FF3399' }]} onPress={() => setIsArtist(!isArtist)}>
+        <TouchableOpacity 
+          style={[styles.miniSwitch, isArtist && { backgroundColor: '#FF3399' }]} 
+          onPress={() => {
+            const next = !isArtist;
+            setIsArtist(next);
+            if (next) { setIsCreator(false); setIsBlogger(false); }
+          }}
+        >
           <View style={[styles.miniSwitchKnob, isArtist && { transform: [{ translateX: 18 }] }]} />
         </TouchableOpacity>
       </View>
       <View style={styles.artistToggleContainer}>
         <Text style={styles.artistToggleLabel}>Enable Creator Mode</Text>
-        <TouchableOpacity style={[styles.miniSwitch, isCreator && { backgroundColor: '#00CCFF' }]} onPress={() => setIsCreator(!isCreator)}>
+        <TouchableOpacity 
+          style={[styles.miniSwitch, isCreator && { backgroundColor: '#00CCFF' }]} 
+          onPress={() => {
+            const next = !isCreator;
+            setIsCreator(next);
+            if (next) { setIsArtist(false); setIsBlogger(false); }
+          }}
+        >
           <View style={[styles.miniSwitchKnob, isCreator && { transform: [{ translateX: 18 }] }]} />
         </TouchableOpacity>
       </View>
       <View style={styles.artistToggleContainer}>
         <Text style={styles.artistToggleLabel}>Enable Blogger Mode</Text>
-        <TouchableOpacity style={[styles.miniSwitch, isBlogger && { backgroundColor: '#FFCC00' }]} onPress={() => setIsBlogger(!isBlogger)}>
+        <TouchableOpacity 
+          style={[styles.miniSwitch, isBlogger && { backgroundColor: '#FFCC00' }]} 
+          onPress={() => {
+            const next = !isBlogger;
+            setIsBlogger(next);
+            if (next) { setIsArtist(false); setIsCreator(false); }
+          }}
+        >
           <View style={[styles.miniSwitchKnob, isBlogger && { transform: [{ translateX: 18 }] }]} />
         </TouchableOpacity>
       </View>
@@ -578,6 +601,41 @@ const OnboardingScreen = ({ navigation }) => {
               );
             })}
           </View>
+
+          {/* ─── NEXT-GEN AI STAGE & OWNER HUB PREVIEW SYSTEM ─── */}
+          <View style={styles.featurePreviewDivider} />
+          
+          <Text style={styles.featurePreviewHeader}>NEXT-GEN CORES LOADED</Text>
+          
+          <View style={styles.featurePreviewCard}>
+            <BlurView intensity={15} style={styles.featureCardBlur}>
+              <LinearGradient colors={['rgba(0, 204, 255, 0.1)', 'transparent']} style={StyleSheet.absoluteFillObject} />
+              
+              <View style={styles.featureRow}>
+                <MaterialCommunityIcons name="integrated-circuit-chip" size={20} color="#00CCFF" />
+                <View style={styles.featureTexts}>
+                  <Text style={styles.featureTitle}>Quantum Stage (Sextant V3)</Text>
+                  <Text style={styles.featureDesc}>Early access queue for cinema-grade Dreamina 3.0 & Voice Sync generation.</Text>
+                </View>
+              </View>
+
+              <View style={styles.featureRow}>
+                <MaterialCommunityIcons name="shield-check" size={20} color="#FF3399" />
+                <View style={styles.featureTexts}>
+                  <Text style={styles.featureTitle}>Role Capability Gates</Text>
+                  <Text style={styles.featureDesc}>Unlock locked creator, artist, gamer, or blogger items in Command Hub.</Text>
+                </View>
+              </View>
+
+              <View style={styles.featureRow}>
+                <MaterialCommunityIcons name="crown" size={20} color="#FFD700" />
+                <View style={styles.featureTexts}>
+                  <Text style={styles.featureTitle}>AI Sentry Follower Verification</Text>
+                  <Text style={styles.featureDesc}>2,000+ follower auto-tester check with real-time Owner Hub audit pipeline.</Text>
+                </View>
+              </View>
+            </BlurView>
+          </View>
         </ScrollView>
 
         <TouchableOpacity style={styles.finishButton} onPress={handleFinish} disabled={loading}>
@@ -696,6 +754,52 @@ const styles = StyleSheet.create({
   languagePill: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.03)', paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', gap: 10, minWidth: '45%' },
   languageFlag: { fontSize: 20 },
   languageLabel: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  featurePreviewDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    width: '100%',
+    marginVertical: 25
+  },
+  featurePreviewHeader: {
+    color: '#FFD700',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 2,
+    alignSelf: 'center',
+    marginBottom: 15
+  },
+  featurePreviewCard: {
+    width: '100%',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 215, 0, 0.2)',
+    overflow: 'hidden',
+    marginBottom: 20
+  },
+  featureCardBlur: {
+    padding: 20,
+    gap: 15
+  },
+  featureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12
+  },
+  featureTexts: {
+    flex: 1
+  },
+  featureTitle: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '800'
+  },
+  featureDesc: {
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 10,
+    fontWeight: '600',
+    lineHeight: 14,
+    marginTop: 2
+  }
 });
 
 export default OnboardingScreen;

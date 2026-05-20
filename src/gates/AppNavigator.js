@@ -21,6 +21,7 @@ import HelpArticleScreen from '../screens/HelpArticleScreen';
 import LegalManifestScreen from '../screens/LegalManifestScreen';
 import VideoCallScreen from '../screens/VideoCallScreen';
 import JoinLiveScreen from '../screens/JoinLiveScreen';
+import LiveSummaryScreen from '../screens/LiveSummaryScreen';
 import PrivacySettingsScreen from '../screens/PrivacySettingsScreen';
 import BlockedNodesScreen from '../screens/BlockedNodesScreen';
 import FrequencyNodesScreen from '../screens/FrequencyNodesScreen';
@@ -32,7 +33,6 @@ import BigPayoutScreen from '../screens/BigPayoutScreen';
 import CreatorAnalyticsScreen from '../screens/CreatorAnalyticsScreen';
 import CreatorAcademyScreen from '../screens/CreatorAcademyScreen';
 import CoursePlayerScreen from '../screens/CoursePlayerScreen';
-import NeuralLabScreen from '../screens/NeuralLabScreen';
 import BloggerDashboardScreen from '../screens/BloggerDashboardScreen';
 import NewScreen from '../v2/NewScreen';
 import FrequencyPulseScreen from '../screens/FrequencyPulseScreen';
@@ -64,12 +64,17 @@ import WalletHistoryScreen from '../screens/WalletHistoryScreen';
 import PostEditScreen from '../screens/PostEditScreen';
 import StoryAIScreen from '../screens/StoryAIScreen';
 import StageScreen from '../screens/StageScreen';
+import AIToolsScreen from '../screens/AIToolsScreen';
+import KidMeScreen from '../screens/KidMeScreen';
 import AISelfCreatorScreen from '../screens/AISelfCreatorScreen';
 import WealthLeaderboardScreen from '../screens/WealthLeaderboardScreen';
 import LikedVideosScreen from '../screens/LikedVideosScreen';
 import NodeListScreen from '../screens/NodeListScreen';
-import TwinCreditScreen from '../screens/TwinCreditScreen';
 import RadioSubmitScreen from '../screens/RadioSubmitScreen';
+import CloudGamingScreen from '../screens/CloudGamingScreen';
+import MoviePlayerScreen from '../screens/MoviePlayerScreen';
+import CloudRigWebViewScreen from '../screens/CloudRigWebViewScreen';
+import OwnerHubScreen from '../screens/OwnerHubScreen';
 
 import { useAuthStore, compareVersions } from '../store/useAuthStore';
 import { useNotificationStore } from '../store/useNotificationStore';
@@ -298,10 +303,11 @@ const dimensionalShiftInterpolator = ({ current, next, layouts }) => {
 };
 
 const MainStack = () => {
-  const { isUpToDate } = useAuthStore();
+  const { isUpToDate, profile } = useAuthStore();
   const { isDark } = useThemeStore();
   
-  const initialRoute = compareVersions(SOFTWARE_VERSION.version, "2.7.0") >= 0 ? "NewExperience" : "MainTabs";
+  // Existing users skip the cinematic and route straight to MainTabs feed
+  const initialRoute = (profile || compareVersions(SOFTWARE_VERSION.version, "2.7.0") < 0) ? "MainTabs" : "NewExperience";
 
   return (
     <View style={{ flex: 1, backgroundColor: isDark ? '#000' : '#050816' }}>
@@ -328,6 +334,7 @@ const MainStack = () => {
         <Stack.Screen name="LegalManifest" component={LegalManifestScreen} />
         <Stack.Screen name="VideoCall" component={VideoCallScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true, gestureEnabled: false }} />
         <Stack.Screen name="JoinLive" component={JoinLiveScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true, gestureEnabled: false }} />
+        <Stack.Screen name="LiveSummary" component={LiveSummaryScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true, gestureEnabled: false }} />
         <Stack.Screen name="CreatorPortal" component={CreatorPortalScreen} />
         <Stack.Screen name="ArtistPortal" component={ArtistPortalScreen} />
         <Stack.Screen name="BigPayout" component={BigPayoutScreen} />
@@ -335,7 +342,6 @@ const MainStack = () => {
         <Stack.Screen name="CreatorAcademy" component={CreatorAcademyScreen} />
         <Stack.Screen name="CreatorMonetization" component={WalletScreen} />
         <Stack.Screen name="CoursePlayer" component={CoursePlayerScreen} />
-        <Stack.Screen name="NeuralLab" component={NeuralLabScreen} />
         <Stack.Screen name="FrequencyPulse" component={FrequencyPulseScreen} />
         <Stack.Screen name="ArtistRadio" component={ArtistRadioMainScreen} />
         <Stack.Screen name="RadioSubmit" component={RadioSubmitScreen} />
@@ -372,11 +378,17 @@ const MainStack = () => {
         <Stack.Screen name="WalletHistory" component={WalletHistoryScreen} />
         <Stack.Screen name="PostEdit" component={PostEditScreen} />
         <Stack.Screen name="Stage" component={StageScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
+        <Stack.Screen name="AITools" component={AIToolsScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
         <Stack.Screen name="AISelfCreator" component={AISelfCreatorScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
+        <Stack.Screen name="KidMeAIVideo" component={KidMeScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
         <Stack.Screen name="WealthLeaderboard" component={WealthLeaderboardScreen} />
         <Stack.Screen name="LikedVideos" component={LikedVideosScreen} />
         <Stack.Screen name="NodeList" component={NodeListScreen} />
-        <Stack.Screen name="TwinCredit" component={TwinCreditScreen} />
+        <Stack.Screen name="TwinCredit" component={WalletScreen} />
+        <Stack.Screen name="CloudGaming" component={CloudGamingScreen} />
+        <Stack.Screen name="MoviePlayer" component={MoviePlayerScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
+        <Stack.Screen name="CloudRigWebView" component={CloudRigWebViewScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
+        <Stack.Screen name="OwnerHub" component={OwnerHubScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
       </Stack.Navigator>
     </View>
   );

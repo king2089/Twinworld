@@ -1,6 +1,6 @@
 import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
-import { DarkColors, LightColors } from '../utils/theme';
+import { DarkColors, LightColors, AdaptivePalettes } from '../utils/theme';
 
 export const useTheme = () => {
   const isDark = useThemeStore((state) => state.isDark);
@@ -12,12 +12,24 @@ export const useTheme = () => {
   const isArtistMode = profile?.artist_mode_active || false;
   const colors = isDark ? DarkColors : LightColors;
 
-  // Next-Gen Vibe Palette (Curated Blueish-Pinkish)
+  // Determine Time-of-Day for Adaptive Palette
+  const hour = new Date().getHours();
+  let currentPalette = AdaptivePalettes.default;
+  
+  if (hour >= 5 && hour < 10) {
+    currentPalette = AdaptivePalettes.cyberDawn;
+  } else if (hour >= 17 && hour < 20) {
+    currentPalette = AdaptivePalettes.sunsetAura;
+  } else if (hour >= 20 || hour < 5) {
+    currentPalette = AdaptivePalettes.midnightVoid;
+  }
+
+  // Next-Gen Vibe Palette (Adaptive + Configurable)
   const vibe = {
-    primary: vibeColor || (isArtistMode ? '#FF3399' : (isDark ? '#00CCFF' : '#007AFF')),
-    secondary: isArtistMode ? '#00CCFF' : (isDark ? '#FF3399' : '#FF2D55'), // More Pinkish
-    glow: isArtistMode ? '#FF3399' : '#00CCFF',
-    accent: isArtistMode ? '#00FF99' : '#00CCFF',
+    primary: vibeColor || (isArtistMode ? currentPalette.secondary : currentPalette.primary),
+    secondary: isArtistMode ? currentPalette.primary : currentPalette.secondary,
+    glow: isArtistMode ? currentPalette.secondary : currentPalette.primary,
+    accent: isArtistMode ? '#00FF99' : currentPalette.accent,
   };
   
   return {
@@ -31,3 +43,4 @@ export const useTheme = () => {
     setVibeColor: useThemeStore((state) => state.setVibeColor),
   };
 };
+

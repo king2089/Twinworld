@@ -47,7 +47,13 @@ export const useAgoraLive = (channelName, userId) => {
     // For production, consider using 'react-native-permissions' for a unified flow.
   };
 
-  const init = async (role = 1) => { // 1 = Broadcaster, 2 = Audience
+  const initWithSession = async (sessionData) => {
+    const { role: sessionRole, rtcToken } = sessionData || {};
+    const roleInt = sessionRole === 'audience' ? 2 : 1;
+    await init(roleInt, rtcToken);
+  };
+
+  const init = async (role = 1, overrideToken = null) => { // 1 = Broadcaster, 2 = Audience
     if (!createAgoraRtcEngine || typeof createAgoraRtcEngine !== 'function') {
       console.warn('[AgoraLive] No valid engine factory — activating simulation mode.');
       setIsSimulation(true);
@@ -135,8 +141,14 @@ export const useAgoraLive = (channelName, userId) => {
 
       console.log(`--- Local Node Mapping: ${userId} -> ${numericUid} ---`);
       console.log(`--- Joining Neural Channel: ${channelName} ---`);
-      const token = await fetchAgoraToken(channelName, numericUid);
-      engine.current.joinChannel(token, channelName, numericUid, {});
+      const token = overrideToken || await fetchAgoraToken(channelName, numericUid);
+      engine.current.joinChannel(token || '', channelName, numericUid, {
+        clientRoleType: role,
+        autoSubscribeAudio: true,
+        autoSubscribeVideo: true,
+        publishCameraTrack: role === 1,
+        publishMicrophoneTrack: role === 1,
+      });
       
       // Feature: Spatial Audio Foundation
       try {
@@ -287,6 +299,7 @@ export const useAgoraLive = (channelName, userId) => {
     networkQuality,
     rtcStats,
     heartbeatActive,
+    initWithSession,
     init,
     leave,
     toggleAudio,

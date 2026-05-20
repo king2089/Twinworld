@@ -31,6 +31,8 @@ import { useTheme } from '../hooks/useTheme';
 import { supabase } from '../utils/supabase';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 
+import { useAuthStore } from '../store/useAuthStore';
+
 const { width, height: windowHeight } = Dimensions.get('window');
 const DISCOVERY_EMPTY_HEIGHT = windowHeight - 200;
 const PREVIEW_HEIGHT = 450;
@@ -165,11 +167,16 @@ const DiscoverThumbnail = ({ video, navigation }) => {
   );
 };
 
-const DiscoverGridItem = ({ video, navigation }) => {
+const DiscoverGridItem = ({ video, index = 0, navigation }) => {
   const source = video?.video_url || video?.uri || video?.url || null;
-  const thumb = video?.thumbnail_url || video?.thumbnail || null;
+  const isFallbackThumb = video?.thumbnail_url?.includes('1618005182384') || video?.thumbnail?.includes('1618005182384');
+  const thumb = isFallbackThumb ? null : (video?.thumbnail_url || video?.thumbnail || null);
   
-  const player = useVideoPlayer(source, (p) => {
+  // Cap the native video players strictly to the top 6 elements visible in the viewport.
+  // Beyond index 6, fallback to a gorgeous static premium gradient to avoid ExoPlayer Out of Memory (OOM) crashes.
+  const shouldLoad = index < 6;
+
+  const player = useVideoPlayer(shouldLoad ? source : null, (p) => {
     p.muted = true;
     p.pause();
   });
@@ -187,21 +194,41 @@ const DiscoverGridItem = ({ video, navigation }) => {
   }
 
   const { width } = useWindowDimensions();
-  const itemWidth = (width - 40) / 3;
+  const itemWidth = (width - 50) / 3;
   return (
     <TouchableOpacity 
       style={[styles.gridItem, { width: itemWidth, height: itemWidth * 1.6 }]}
       onPress={() => navigation.navigate('MainTabs', { screen: 'Home', params: { initialVideoId: video.id } })}
     >
-      {thumb ? (
+      {!thumb && !shouldLoad ? (
+        <>
+          <LinearGradient 
+            colors={['#111122', '#1A1A2E']} 
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', opacity: 0.15 }}>
+            <MaterialCommunityIcons name="play-circle-outline" size={32} color="#00CCFF" />
+          </View>
+        </>
+      ) : thumb ? (
         <Image source={{ uri: thumb }} style={styles.gridImage} />
-      ) : (
+      ) : shouldLoad && player ? (
         <VideoView
           player={player}
           style={styles.gridImage}
           contentFit="cover"
           allowsPictureInPicture={false}
         />
+      ) : (
+        <>
+          <LinearGradient 
+            colors={['#111122', '#1A1A2E']} 
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', opacity: 0.15 }}>
+            <MaterialCommunityIcons name="play-circle-outline" size={32} color="#00CCFF" />
+          </View>
+        </>
       )}
       <View style={styles.gridStats}>
         <Ionicons name="eye" size={10} color="#fff" />
@@ -214,6 +241,9 @@ const DiscoverGridItem = ({ video, navigation }) => {
 const DiscoveryFeed = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const { colors, vibe } = useTheme();
+  const user = useAuthStore(state => state?.user);
+  const profile = useAuthStore(state => state?.profile);
+  const isAuthorized = profile?.username?.toLowerCase() === 'kendall' || profile?.username?.toLowerCase() === 'hoodtv' || user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
   const { discoverVideos, fetchDiscoverVideos, discoverLoading, risingCreators, fetchRisingCreators } = useVideoStore();
   const [liveCreators, setLiveCreators] = useState([]);
   const [loadingLive, setLoadingLive] = useState(false);
@@ -284,6 +314,51 @@ const DiscoveryFeed = ({ navigation }) => {
     fetchDiscoverVideos();
     fetchRisingCreators();
     fetchLiveCreators();
+
+    // Establish real-time background listener to stream new videos and update hashtags in real-time
+    const channel = supabase
+      .channel('realtime-discover-pipeline')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'videos' },
+        async (payload) => {
+          console.log('[Realtime Discover] New video insert received in background:', payload.new);
+          if (payload.new.is_published && !payload.new.is_story && !payload.new.is_quarantined) {
+            try {
+              // Fetch the author's profile details to preserve layout structure
+              const { data: profile } = await supabase
+                .from('profiles')
+                .select('id, username, avatar_url, full_name, is_artist, artist_verified')
+                .eq('id', payload.new.user_id)
+                .single();
+
+              // Prepend new video to the discoverVideos store so it manifests in real-time in the background!
+              useVideoStore.setState((state) => {
+                const normalized = state.normalizeVideo({
+                  ...payload.new,
+                  user: profile
+                });
+                
+                // Prevent duplication
+                if (state.discoverVideos.some(v => v.id === normalized.id)) {
+                  return state;
+                }
+                
+                return {
+                  discoverVideos: [normalized, ...state.discoverVideos]
+                };
+              });
+            } catch (err) {
+              console.error('[Realtime Discover] Error processing background insert:', err.message);
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const onRefresh = async () => {
@@ -376,7 +451,7 @@ const DiscoveryFeed = ({ navigation }) => {
         <>
           {searchQuery.length > 1 && (
             <View style={styles.searchTabs}>
-              {['TOP', 'USERS', 'VIBES', 'LIVE'].map(tab => (
+              {(isAuthorized ? ['TOP', 'USERS', 'VIBES', 'LIVE'] : ['TOP', 'USERS', 'VIBES']).map(tab => (
                 <TouchableOpacity 
                   key={tab} 
                   style={[styles.searchTab, searchTab === tab && styles.searchTabActive]}
@@ -494,7 +569,7 @@ const DiscoveryFeed = ({ navigation }) => {
                     <Text style={styles.sectionTitle}>VIBE NODES</Text>
                     <View style={styles.grid}>
                        {videoResults.map((v, i) => (
-                         <DiscoverGridItem key={v.id || i} video={v} navigation={navigation} />
+                         <DiscoverGridItem key={v.id || i} index={i} video={v} navigation={navigation} />
                        ))}
                     </View>
                   </View>
@@ -542,40 +617,42 @@ const DiscoveryFeed = ({ navigation }) => {
         ) : (
           <>
             {/* Live Now Section */}
-            <View style={styles.liveSection}>
-              <View style={styles.sectionHeader}>
-                <View style={styles.liveIndicator}>
-                  <View style={styles.liveDot} />
-                  <Text style={styles.liveTitle}>LIVE NOW</Text>
-                </View>
-                <TouchableOpacity>
-                  <Text style={styles.seeAllText}>SEE ALL</Text>
-                </TouchableOpacity>
-              </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.liveList}>
-                {liveCreators.map(creator => (
-                  <TouchableOpacity 
-                    key={creator.user_id || creator.id} 
-                    style={styles.liveCard}
-                    onPress={() => navigation.navigate('Camera', { simulateLive: true, creator })}
-                  >
-                    <View style={styles.livePreview}>
-                      <SafeAvatar uri={creator.avatar} style={styles.liveAvatarLarge} />
-                      <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={styles.liveGradient} />
-                      <View style={styles.liveBadge}>
-                        <Text style={styles.liveBadgeText}>LIVE</Text>
-                      </View>
-                      <View style={styles.viewerBadgeDiscover}>
-                        <Ionicons name="eye" size={10} color="#fff" />
-                        <Text style={styles.viewerCountDiscover}>{formatNumber(creator.viewers)}</Text>
-                      </View>
-                    </View>
-                    <Text style={styles.liveUsername} numberOfLines={1}>@{creator.username}</Text>
-                    <Text style={styles.liveDescription} numberOfLines={1}>{creator.title}</Text>
+            {isAuthorized && liveCreators.length > 0 && (
+              <View style={styles.liveSection}>
+                <View style={styles.sectionHeader}>
+                  <View style={styles.liveIndicator}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.liveTitle}>LIVE NOW</Text>
+                  </View>
+                  <TouchableOpacity>
+                    <Text style={styles.seeAllText}>SEE ALL</Text>
                   </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.liveList}>
+                  {liveCreators.map(creator => (
+                    <TouchableOpacity 
+                      key={creator.user_id || creator.id} 
+                      style={styles.liveCard}
+                      onPress={() => navigation.navigate('Camera', { simulateLive: true, creator })}
+                    >
+                      <View style={styles.livePreview}>
+                        <SafeAvatar uri={creator.avatar} style={styles.liveAvatarLarge} />
+                        <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={styles.liveGradient} />
+                        <View style={styles.liveBadge}>
+                          <Text style={styles.liveBadgeText}>LIVE</Text>
+                        </View>
+                        <View style={styles.viewerBadgeDiscover}>
+                          <Ionicons name="eye" size={10} color="#fff" />
+                          <Text style={styles.viewerCountDiscover}>{formatNumber(creator.viewers)}</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.liveUsername} numberOfLines={1}>@{creator.username}</Text>
+                      <Text style={styles.liveDescription} numberOfLines={1}>{creator.title}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
             {discoverVideos.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <MaterialCommunityIcons name="broadcast-off" size={64} color="rgba(255,255,255,0.1)" />
@@ -673,9 +750,11 @@ const DiscoveryFeed = ({ navigation }) => {
                     (v.user?.username && v.user.username.toLowerCase().includes(searchQuery.toLowerCase()))
                   )
                   .map((v, i) => (
-                    <DiscoverGridItem key={v.id || `grid-${i}`} video={v} navigation={navigation} />
+                    <DiscoverGridItem key={v.id || `grid-${i}`} index={i} video={v} navigation={navigation} />
                   ))}
               </View>
+              {/* Floating Tab Bar Cleansing Spacer */}
+              <View style={{ height: 120 }} />
             </View>
           </>
         )}

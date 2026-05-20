@@ -7,6 +7,7 @@ import {
   Dimensions,
   TextInput,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   ActivityIndicator,
   Alert,
@@ -31,6 +32,8 @@ import Animated, {
   useAnimatedStyle,
   withTiming,
   withSpring,
+  withRepeat,
+  withSequence,
   interpolate,
   Extrapolate,
   runOnJS
@@ -58,6 +61,42 @@ const PostEditScreen = ({ navigation, route }) => {
   const [caption, setCaption] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
   const [showVolumeMixer, setShowVolumeMixer] = useState(false);
+
+  const uploadProgress = useVideoStore(state => state?.uploadProgress || 0);
+
+  const glintAnim = useSharedValue(0);
+  const apertureRotation = useSharedValue(0);
+
+  useEffect(() => {
+    if (isSyncing) {
+      glintAnim.value = withRepeat(
+        withTiming(1, { duration: 1500 }),
+        -1,
+        false
+      );
+      apertureRotation.value = withRepeat(
+        withTiming(360, { duration: 2500 }),
+        -1,
+        false
+      );
+    } else {
+      glintAnim.value = 0;
+      apertureRotation.value = 0;
+    }
+  }, [isSyncing]);
+
+  const animatedApertureStyle = useAnimatedStyle(() => {
+    return {
+      transform: [{ rotate: `${apertureRotation.value}deg` }]
+    };
+  });
+
+  const animatedGlintStyle = useAnimatedStyle(() => {
+    const translateX = interpolate(glintAnim.value, [0, 1], [-80, 80]);
+    return {
+      transform: [{ translateX }]
+    };
+  });
 
   // Volume State
   const [originalVolume, setOriginalVolume] = useState(1.0);
@@ -112,12 +151,18 @@ const PostEditScreen = ({ navigation, route }) => {
     triggerHaptic('success');
 
     try {
-      const finalCaption = caption.trim() || (selectedMusic
+      // Auto-trim, strip non-printable ASCII control characters, and enforce max length to match new Supabase policies
+      let cleanedCaption = caption.trim().replace(/[\x00-\x1F\x7F-\x9F]/g, "");
+      if (cleanedCaption.length > 2200) {
+        cleanedCaption = cleanedCaption.substring(0, 2200);
+      }
+
+      const finalCaption = cleanedCaption || (selectedMusic
         ? `Vibe synced with ${selectedMusic.title} 🍀`
         : `New Vibe manifested 🍀`);
 
       if (isStory) {
-        await postStory(videoUri, caption, user?.id, selectedMusic, null, false);
+        await postStory(videoUri, finalCaption, user?.id, selectedMusic, null, false);
       } else {
         await postVideo(videoUri, finalCaption, user?.id, profile?.username, selectedMusic);
       }
@@ -136,10 +181,31 @@ const PostEditScreen = ({ navigation, route }) => {
   // UI Animations
   const railX = useSharedValue(50);
   const footerY = useSharedValue(100);
+  const keyboardHeight = useSharedValue(0);
 
   useEffect(() => {
     railX.value = withSpring(0, { damping: 15 });
     footerY.value = withSpring(0, { damping: 12 });
+  }, []);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        keyboardHeight.value = withTiming(e.endCoordinates.height - 20, { duration: 250 });
+      }
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        keyboardHeight.value = withTiming(0, { duration: 250 });
+      }
+    );
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
   }, []);
 
   const railStyle = useAnimatedStyle(() => ({
@@ -148,7 +214,7 @@ const PostEditScreen = ({ navigation, route }) => {
   }));
 
   const footerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: footerY.value }],
+    transform: [{ translateY: footerY.value - keyboardHeight.value }],
   }));
 
   const EditAction = ({ icon, label, onPress, active = false }) => (
@@ -268,6 +334,7 @@ const PostEditScreen = ({ navigation, route }) => {
               placeholder="Manifest a caption..."
               placeholderTextColor="rgba(255,255,255,0.4)"
               multiline
+              maxLength={2200}
               value={caption}
               onChangeText={setCaption}
             />
@@ -307,11 +374,53 @@ const PostEditScreen = ({ navigation, route }) => {
       </Animated.View>
 
       {isSyncing && (
-        <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
+        <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill}>
           <View style={styles.manifestingHUD}>
-            <ActivityIndicator size="large" color="#00CCFF" />
-            <Text style={styles.manifestingTitle}>UPLOADING TO MASTER MANIFEST...</Text>
-            <Text style={styles.manifestingSubtitle}>Dimensional synchronization in progress</Text>
+            <View style={styles.hudCard}>
+              <LinearGradient
+                colors={['rgba(0, 204, 255, 0.15)', 'rgba(255, 51, 153, 0.15)']}
+                style={styles.glowAura}
+              />
+              
+              <View style={styles.cameraIconContainer}>
+                <Animated.View style={[styles.apertureWrapper, animatedApertureStyle]}>
+                  <Ionicons name="aperture" size={48} color="#00CCFF" />
+                </Animated.View>
+                
+                <View style={styles.lensShineContainer}>
+                  <Animated.View style={[styles.lensShine, animatedGlintStyle]}>
+                    <LinearGradient
+                      colors={['transparent', 'rgba(255,255,255,0.4)', 'transparent']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  </Animated.View>
+                </View>
+              </View>
+
+              <Text style={styles.manifestingTitle}>
+                {uploadProgress < 20 ? "INITIATING NEURAL HANDSHAKE..."
+                 : uploadProgress < 50 ? "STABILIZING LIGHT FIELD CORE..."
+                 : uploadProgress < 80 ? "SYNCHRONIZING AUDIO-VISUAL WAVE..."
+                 : uploadProgress < 100 ? "MANIFESTING TIMELINE PORTAL..."
+                 : "UPLINK COMPLETE! 🍀"}
+              </Text>
+              
+              <View style={styles.progressTrack}>
+                <LinearGradient
+                  colors={['#00CCFF', '#FF3399']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.progressFill, { width: `${uploadProgress}%` }]}
+                />
+                {uploadProgress > 0 && uploadProgress < 100 && (
+                  <View style={[styles.progressGlowDot, { left: `${uploadProgress}%` }]} />
+                )}
+              </View>
+
+              <Text style={styles.manifestingSubtitle}>{uploadProgress}% SYNCED WITH CLOVER</Text>
+            </View>
           </View>
         </BlurView>
       )}
@@ -360,9 +469,99 @@ const styles = StyleSheet.create({
   syncGradient: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   syncText: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 2 },
 
-  manifestingHUD: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 15 },
-  manifestingTitle: { color: '#00CCFF', fontSize: 12, fontWeight: '900', letterSpacing: 2, textAlign: 'center' },
-  manifestingSubtitle: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '600' }
+  manifestingHUD: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 25 },
+  hudCard: {
+    width: width * 0.8,
+    padding: 30,
+    borderRadius: 32,
+    backgroundColor: 'rgba(20,20,30,0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+    overflow: 'hidden',
+    position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 15 },
+    shadowOpacity: 0.4,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  glowAura: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 32,
+  },
+  cameraIconContainer: {
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 25,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  apertureWrapper: {
+    width: 60,
+    height: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  lensShineContainer: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  lensShine: {
+    width: 80,
+    height: '150%',
+    opacity: 0.65,
+    transform: [{ rotate: '25deg' }],
+  },
+  manifestingTitle: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 2,
+    textAlign: 'center',
+    marginBottom: 20,
+    height: 18,
+  },
+  progressTrack: {
+    width: '100%',
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    marginBottom: 15,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  progressGlowDot: {
+    position: 'absolute',
+    top: -2,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#fff',
+    marginLeft: -5,
+    shadowColor: '#00CCFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 5,
+    elevation: 4,
+  },
+  manifestingSubtitle: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  }
 });
 
 export default PostEditScreen;

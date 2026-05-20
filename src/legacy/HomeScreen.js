@@ -91,6 +91,8 @@ const HomeScreen = ({ navigation }) => {
   const [menuVisible, setMenuVisible] = useState(false);
   const insets = useSafeAreaInsets();
   const { profile } = useAuthStore();
+  const isAuthorized = profile?.username?.toLowerCase() === 'kendall' || profile?.username?.toLowerCase() === 'hoodtv' || user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
+  const homeTabs = isAuthorized ? ['live', 'following', 'foryou'] : ['following', 'foryou'];
   const { updateAvailable, latestUpdate } = useQuantumSync(profile);
 
   // Kinetic Audio Management: Kill audio when navigating away
@@ -138,8 +140,8 @@ const HomeScreen = ({ navigation }) => {
   };
 
   const indicatorTranslateX = tabIndicatorAnim.interpolate({
-    inputRange: [0, 1, 2],
-    outputRange: [-75, 0, 75],
+    inputRange: isAuthorized ? [0, 1, 2] : [1, 2],
+    outputRange: isAuthorized ? [-75, 0, 75] : [-45, 45],
   });
 
   return (
@@ -159,43 +161,28 @@ const HomeScreen = ({ navigation }) => {
           </TouchableOpacity>
 
           <View style={styles.tabContainer}>
-            <TouchableOpacity onPress={() => handleFeedTypeChange('live')}>
-              <Text style={[
-                styles.navText,
-                feedType === 'live' ? { color: '#FF3399' } : styles.navTextInactive
-              ]}>
-                Live
-              </Text>
-            </TouchableOpacity>
-
-            <View style={styles.navSeparator} />
-
-            <TouchableOpacity onPress={() => handleFeedTypeChange('following')}>
-              <Text style={[
-                styles.navText,
-                feedType === 'following' ? { color: colors.textPrimary } : styles.navTextInactive
-              ]}>
-                Following
-              </Text>
-            </TouchableOpacity>
-
-            <View style={styles.navSeparator} />
-
-            <TouchableOpacity onPress={() => handleFeedTypeChange('foryou')}>
-              <Text style={[
-                styles.navText,
-                feedType === 'foryou' ? { color: '#fff' } : styles.navTextInactive
-              ]}>
-                For You
-              </Text>
-            </TouchableOpacity>
+            {homeTabs.map((tab, idx) => (
+              <React.Fragment key={tab}>
+                {idx > 0 && <View style={styles.navSeparator} />}
+                <TouchableOpacity onPress={() => handleFeedTypeChange(tab)}>
+                  <Text style={[
+                    styles.navText,
+                    feedType === tab 
+                      ? { color: tab === 'live' ? '#FF3399' : tab === 'following' ? colors.textPrimary : '#fff' } 
+                      : styles.navTextInactive
+                  ]}>
+                    {tab === 'live' ? 'Live' : tab === 'following' ? 'Following' : 'For You'}
+                  </Text>
+                </TouchableOpacity>
+              </React.Fragment>
+            ))}
 
             <Animated.View
               style={[
                 styles.tabIndicator,
                 { 
                   transform: [{ translateX: indicatorTranslateX }],
-                  backgroundColor: feedType === 'live' ? '#FF3399' : feedType === 'discovery' ? '#00CCFF' : '#fff'
+                  backgroundColor: feedType === 'live' ? '#FF3399' : '#fff'
                 }
               ]}
             />

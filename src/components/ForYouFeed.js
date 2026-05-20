@@ -42,7 +42,9 @@ export default function ForYouFeed({
     if (onRefreshProp) {
       onRefreshProp();
     } else {
-      await fetchVideos(activeTab);
+      InteractionManager.runAfterInteractions(async () => {
+        await fetchVideos(activeTab);
+      });
     }
   }, [onRefreshProp, fetchVideos, activeTab]);
 
@@ -63,7 +65,7 @@ export default function ForYouFeed({
   };
 
   const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 50,
+    itemVisiblePercentThreshold: 80,
   }).current;
 
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
@@ -160,7 +162,10 @@ export default function ForYouFeed({
         decelerationRate="fast"
         disableIntervalMomentum={true}
         scrollEventThrottle={16}
-        estimatedItemSize={windowHeight}
+        estimatedItemSize={containerHeight}
+        overrideItemLayout={(layout) => {
+          layout.size = containerHeight;
+        }}
         showsVerticalScrollIndicator={false}
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={viewabilityConfig}

@@ -864,21 +864,6 @@ const ProfileScreen = ({ navigation, route }) => {
             navigation.navigate('SoftwareUpdate');
           }
         }}
-        onTestSync={() => {
-          setShowSettings(false);
-          if (notificationService && notificationService.scheduleNeuralNotification) {
-            notificationService.scheduleNeuralNotification(
-              "NEURAL SYNC TEST 🌌",
-              "Dimensional link established. Your off-screen nodes are active."
-            );
-            Alert.alert(
-              "Sync Initialized",
-              "A test notification will arrive in 5 seconds. Please minimize the app to see the off-screen protocol in action. 🌌"
-            );
-          } else {
-            Alert.alert("Neural Sync Error", "The notification service is still initializing. Please try again in a few moments. 🌌");
-          }
-        }}
       />
 
     </View>

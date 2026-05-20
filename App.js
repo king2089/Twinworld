@@ -37,7 +37,6 @@ const LINKING_CONFIG = {
       CreatorAcademy: 'academy',
       UserProfile: ':username',
       FrequencyPulse: 'pulse',
-      NeuralLab: 'lab',
       VideoDetail: 'video/:videoId',
       Wallet: 'wallet',
     },

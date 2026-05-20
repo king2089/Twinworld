@@ -63,12 +63,63 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
   const [likedComments, setLikedComments] = React.useState(new Set());
   const [walletBalance, setWalletBalance] = React.useState(0);
   const [giftingLoading, setGiftingLoading] = React.useState(false);
+  const [currentType, setCurrentType] = React.useState(type);
+
+  useEffect(() => {
+    setCurrentType(type);
+  }, [type]);
+
+  const handleMenuAction = async (action) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (action === 'delete') {
+      Alert.alert(
+        "Purge Vibe?",
+        "This vibration will be permanently removed from the collective manifest. This action cannot be undone.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { 
+            text: "Delete", 
+            style: "destructive",
+            onPress: async () => {
+              const success = await deleteVideo(videoId, user.id);
+              if (success) {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                onClose();
+              } else {
+                Alert.alert("Neural Drift", "Failed to purge the vibration. Please try again.");
+              }
+            }
+          }
+        ]
+      );
+    } else if (action === 'promote') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(
+        "AI Broadcast Boost",
+        "Twin AI will optimize this video for feed visibility. Boost range: 10,000 extra nodes. Confirm promotion?",
+        [
+          { text: "Cancel", style: "cancel" },
+          { 
+            text: "Boost Vibe", 
+            onPress: () => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+              Alert.alert("Synergy Complete", "Your vibe has been boosted in the Discovery Feed!");
+              onClose();
+            }
+          }
+        ]
+      );
+    } else if (action === 'gift') {
+      setCurrentType('gifts');
+      fetchWalletBalance();
+    }
+  };
 
   const slideY = useSharedValue(height);
   const backdropOpacity = useSharedValue(0);
 
   useEffect(() => {
-    if (visible && type === 'comments' && videoId) {
+    if (visible && currentType === 'comments' && videoId) {
       loadComments();
       
       // 🚀 Neural Realtime Handshake: Subscribing to the collective vibration
@@ -97,10 +148,10 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
       };
     }
     
-    if (visible && type === 'gifts') {
+    if (visible && currentType === 'gifts') {
       fetchWalletBalance();
     }
-  }, [visible, videoId, type]);
+  }, [visible, videoId, currentType, type]);
 
   const fetchWalletBalance = async () => {
     try {
@@ -326,93 +377,134 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
             </View>
 
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
-              {type === 'comments' ? (
-                <View style={styles.flex}>
-                  {loading ? (
-                    <View style={styles.loadingContainer}><ActivityIndicator size="large" color={colors.primary} /></View>
-                  ) : (
-                    <ScrollView contentContainerStyle={styles.scrollContent}>
-                      {comments.map((comment) => (
-                        <View key={comment.id} style={styles.commentItem}>
-                          <SafeAvatar 
-                            uri={comment.profiles?.avatar_url || 
-                                 comment.user?.avatar_url || 
-                                 comment.avatar_url || 
-                                 comment.profile_picture} 
-                            style={styles.commentAvatarImage} 
-                          />
-                          <View style={styles.commentBody}>
-                            <View style={styles.commentHeader}>
-                              <Text style={[styles.commentUser, { color: colors.textPrimary }]}>{comment.profiles?.username}</Text>
-                              <Text style={styles.commentTime}>{new Date(comment.created_at).toLocaleDateString()}</Text>
-                            </View>
-                            <Text style={[styles.commentText, { color: colors.textSecondary }]}>{comment.content}</Text>
-                          </View>
-                        </View>
-                      ))}
-                    </ScrollView>
-                  )}
-                  <View style={[styles.inputWrapper, { borderTopColor: colors.border, backgroundColor: isDark ? '#050505' : '#fff' }]}>
-                    <View style={[styles.inputContainer, { backgroundColor: colors.surfaceElevated }]}>
-                      <TextInput style={[styles.input, { color: colors.textPrimary }]} placeholder="Add a vibration..." placeholderTextColor={colors.textMuted} value={newComment} onChangeText={setNewComment} multiline />
-                      <TouchableOpacity style={[styles.sendButton, { backgroundColor: colors.primary }]} onPress={handleAddComment} disabled={isPosting}>
-                        <Ionicons name="arrow-up" size={20} color="#fff" />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </View>
-              ) : type === 'gifts' ? (
-                <View style={styles.flex}>
-                  <View style={styles.giftHeader}>
-                    <Text style={[styles.balanceLabel, { color: colors.textMuted }]}>YOUR BALANCE</Text>
-                    <Text style={[styles.balanceValue, { color: '#00CCFF' }]}>${walletBalance.toFixed(2)}</Text>
-                  </View>
-                  <ScrollView contentContainerStyle={styles.giftScroll}>
-                    <View style={styles.giftGrid}>
-                      {GIFTS.map((gift) => (
-                        <TouchableOpacity key={gift.id} style={[styles.giftItem, { borderColor: gift.color + '33', width: (width - 70) / 3 }]} onPress={() => handleSendGift(gift)} disabled={giftingLoading}>
-                          <LinearGradient colors={[gift.color + '22', gift.color + '11']} style={styles.giftIconContainer}>
-                            <MaterialCommunityIcons name={gift.icon} size={32} color={gift.color} />
-                          </LinearGradient>
-                          <Text style={[styles.giftName, { color: '#fff' }]}>{gift.name}</Text>
-                          <View style={styles.giftPriceRow}>
-                            <Ionicons name="flash" size={12} color="#FFCC00" /><Text style={styles.giftPrice}>${gift.price}</Text>
-                          </View>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </ScrollView>
-                  <TouchableOpacity style={styles.rechargeBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onClose(); }}>
-                    <Text style={styles.rechargeBtnText}>RECHARGE WALLET</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <ScrollView contentContainerStyle={styles.shareContent}>
-                  <View style={styles.shareGrid}>
-                    {[
-                      { name: 'whatsapp', label: 'WhatsApp', color: '#25D366' },
-                      { name: 'instagram', label: 'Story', color: '#E1306C' },
-                      { name: 'send-circle-outline', label: 'Message', color: colors.primary },
-                      { name: 'link-variant', label: 'Copy Link', color: colors.textPrimary },
-                      ...(user?.id === videoOwnerId ? [{ name: 'trash-can-outline', label: 'Delete Vibe', color: '#FF3B30' }] : []),
-                      { name: 'shield-star-outline', label: 'Save', color: '#34C759' },
-                      { name: 'dots-horizontal-circle-outline', label: 'More', color: colors.textMuted },
-                    ].map((item, index) => (
-                      <TouchableOpacity 
-                        key={index} 
-                        style={[styles.shareOption, { width: (width - 96) / 3 }]}
-                        onPress={() => handleShareAction(item)}
-                      >
-                        <LinearGradient colors={[item.color + '22', item.color + '11']} style={styles.shareIcon}>
-                          {item.label === 'More' ? <NeuralMenuIcon size={24} color={item.color} /> : <MaterialCommunityIcons name={item.name} size={24} color={item.color} />}
-                        </LinearGradient>
-                        <Text style={[styles.shareLabel, { color: colors.textSecondary }]}>{item.label}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </ScrollView>
-              )}
-            </KeyboardAvoidingView>
+               {currentType === 'comments' ? (
+                 <View style={styles.flex}>
+                   {loading ? (
+                     <View style={styles.loadingContainer}><ActivityIndicator size="large" color={colors.primary} /></View>
+                   ) : (
+                     <ScrollView contentContainerStyle={styles.scrollContent}>
+                       {comments.map((comment) => (
+                         <View key={comment.id} style={styles.commentItem}>
+                           <SafeAvatar 
+                             uri={comment.profiles?.avatar_url || 
+                                  comment.user?.avatar_url || 
+                                  comment.avatar_url || 
+                                  comment.profile_picture} 
+                             style={styles.commentAvatarImage} 
+                           />
+                           <View style={styles.commentBody}>
+                             <View style={styles.commentHeader}>
+                               <Text style={[styles.commentUser, { color: colors.textPrimary }]}>{comment.profiles?.username}</Text>
+                               <Text style={styles.commentTime}>{new Date(comment.created_at).toLocaleDateString()}</Text>
+                             </View>
+                             <Text style={[styles.commentText, { color: colors.textSecondary }]}>{comment.content}</Text>
+                           </View>
+                         </View>
+                       ))}
+                     </ScrollView>
+                   )}
+                   <View style={[styles.inputWrapper, { borderTopColor: colors.border, backgroundColor: isDark ? '#050505' : '#fff' }]}>
+                     <View style={[styles.inputContainer, { backgroundColor: colors.surfaceElevated }]}>
+                       <TextInput style={[styles.input, { color: colors.textPrimary }]} placeholder="Add a vibration..." placeholderTextColor={colors.textMuted} value={newComment} onChangeText={setNewComment} multiline />
+                       <TouchableOpacity style={[styles.sendButton, { backgroundColor: colors.primary }]} onPress={handleAddComment} disabled={isPosting}>
+                         <Ionicons name="arrow-up" size={20} color="#fff" />
+                       </TouchableOpacity>
+                     </View>
+                   </View>
+                 </View>
+               ) : currentType === 'gifts' ? (
+                 <View style={styles.flex}>
+                   <View style={styles.giftHeader}>
+                     <Text style={[styles.balanceLabel, { color: colors.textMuted }]}>YOUR BALANCE</Text>
+                     <Text style={[styles.balanceValue, { color: '#00CCFF' }]}>${walletBalance.toFixed(2)}</Text>
+                   </View>
+                   <ScrollView contentContainerStyle={styles.giftScroll}>
+                     <View style={styles.giftGrid}>
+                       {GIFTS.map((gift) => (
+                         <TouchableOpacity key={gift.id} style={[styles.giftItem, { borderColor: gift.color + '33', width: (width - 70) / 3 }]} onPress={() => handleSendGift(gift)} disabled={giftingLoading}>
+                           <LinearGradient colors={[gift.color + '22', gift.color + '11']} style={styles.giftIconContainer}>
+                             <MaterialCommunityIcons name={gift.icon} size={32} color={gift.color} />
+                           </LinearGradient>
+                           <Text style={[styles.giftName, { color: '#fff' }]}>{gift.name}</Text>
+                           <View style={styles.giftPriceRow}>
+                             <Ionicons name="flash" size={12} color="#FFCC00" /><Text style={styles.giftPrice}>${gift.price}</Text>
+                           </View>
+                         </TouchableOpacity>
+                       ))}
+                     </View>
+                   </ScrollView>
+                   <TouchableOpacity style={styles.rechargeBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onClose(); }}>
+                     <Text style={styles.rechargeBtnText}>RECHARGE WALLET</Text>
+                   </TouchableOpacity>
+                 </View>
+               ) : currentType === 'more_menu' ? (
+                 <View style={styles.menuContainer}>
+                   {[
+                     ...(user?.id === videoOwnerId ? [{ 
+                       name: 'trash-can-outline', 
+                       label: 'Delete Vibe', 
+                       color: '#FF3333', 
+                       desc: 'Permanently remove from feed',
+                       action: 'delete' 
+                     }] : []),
+                     { 
+                       name: 'rocket-launch-outline', 
+                       label: 'AI Promote Boost', 
+                       color: '#00CCFF', 
+                       desc: 'Boost visibility via Twin AI algorithm',
+                       action: 'promote' 
+                     },
+                     { 
+                       name: 'gift', 
+                       label: 'Send Gift', 
+                       color: '#FFCC00', 
+                       desc: 'Support this creator with Twin Credits',
+                       action: 'gift' 
+                     }
+                   ].map((item, index) => (
+                     <TouchableOpacity 
+                       key={index} 
+                       style={[styles.menuOption, { backgroundColor: colors.surfaceElevated }]}
+                       onPress={() => handleMenuAction(item.action)}
+                     >
+                       <LinearGradient colors={[item.color + '22', item.color + '05']} style={styles.menuIconContainer}>
+                         <MaterialCommunityIcons name={item.name} size={24} color={item.color} />
+                       </LinearGradient>
+                       <View style={styles.menuOptionText}>
+                         <Text style={[styles.menuOptionLabel, { color: '#fff' }]}>{item.label}</Text>
+                         <Text style={[styles.menuOptionDesc, { color: colors.textMuted }]}>{item.desc}</Text>
+                       </View>
+                       <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+                     </TouchableOpacity>
+                   ))}
+                 </View>
+               ) : (
+                 <ScrollView contentContainerStyle={styles.shareContent}>
+                   <View style={styles.shareGrid}>
+                     {[
+                       { name: 'whatsapp', label: 'WhatsApp', color: '#25D366' },
+                       { name: 'instagram', label: 'Story', color: '#E1306C' },
+                       { name: 'send-circle-outline', label: 'Message', color: colors.primary },
+                       { name: 'link-variant', label: 'Copy Link', color: colors.textPrimary },
+                       ...(user?.id === videoOwnerId ? [{ name: 'trash-can-outline', label: 'Delete Vibe', color: '#FF3B30' }] : []),
+                       { name: 'shield-star-outline', label: 'Save', color: '#34C759' },
+                       { name: 'dots-horizontal-circle-outline', label: 'More', color: colors.textMuted },
+                     ].map((item, index) => (
+                       <TouchableOpacity 
+                         key={index} 
+                         style={[styles.shareOption, { width: (width - 96) / 3 }]}
+                         onPress={() => handleShareAction(item)}
+                       >
+                         <LinearGradient colors={[item.color + '22', item.color + '11']} style={styles.shareIcon}>
+                           {item.label === 'More' ? <NeuralMenuIcon size={24} color={item.color} /> : <MaterialCommunityIcons name={item.name} size={24} color={item.color} />}
+                         </LinearGradient>
+                         <Text style={[styles.shareLabel, { color: colors.textSecondary }]}>{item.label}</Text>
+                       </TouchableOpacity>
+                     ))}
+                   </View>
+                 </ScrollView>
+               )}
+             </KeyboardAvoidingView>
           </BlurView>
         </Animated.View>
       </View>
@@ -461,7 +553,13 @@ const styles = StyleSheet.create({
   shareGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 24, justifyContent: 'center' },
   shareOption: { alignItems: 'center' },
   shareIcon: { width: 64, height: 64, borderRadius: 32, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
-  shareLabel: { fontSize: 12, fontWeight: '600' }
+  shareLabel: { fontSize: 12, fontWeight: '600' },
+  menuContainer: { padding: 20, gap: 16 },
+  menuOption: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  menuIconContainer: { width: 48, height: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center', marginRight: 16 },
+  menuOptionText: { flex: 1 },
+  menuOptionLabel: { fontSize: 15, fontWeight: '900', letterSpacing: 0.5, marginBottom: 4 },
+  menuOptionDesc: { fontSize: 12, opacity: 0.8 }
 });
 
 export default EngagementSheet;

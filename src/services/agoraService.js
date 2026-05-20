@@ -80,7 +80,13 @@ class AgoraService {
       this.engine.setClientRole(
         isBroadcaster ? ClientRoleType.ClientRoleBroadcaster : ClientRoleType.ClientRoleAudience
       );
-      this.engine.joinChannel(token, channelName, uid, {});
+      this.engine.joinChannel(token, channelName, uid, {
+        clientRoleType: isBroadcaster ? ClientRoleType.ClientRoleBroadcaster : ClientRoleType.ClientRoleAudience,
+        publishCameraTrack: isBroadcaster,
+        publishMicrophoneTrack: isBroadcaster,
+        autoSubscribeAudio: true,
+        autoSubscribeVideo: true,
+      });
       console.log(`[Agora] Joined Channel: ${channelName} as ${isBroadcaster ? 'Broadcaster' : 'Audience'}`);
     } catch (e) {
       console.error('[Agora] Join Failure:', e);
@@ -92,6 +98,17 @@ class AgoraService {
       this.engine.stopPreview();
       this.engine.leaveChannel();
       console.log('[Agora] Channel Departed.');
+    }
+  }
+
+  setLocalVoicePitch(pitchMultiplier) {
+    if (!this.engine) return;
+    try {
+      const pitch = Math.max(0.5, Math.min(2.0, parseFloat(pitchMultiplier)));
+      this.engine.setLocalVoicePitch(pitch);
+      console.log(`[AgoraService] Local voice pitch multiplier set to: ${pitch}x`);
+    } catch (e) {
+      console.warn('[AgoraService] setLocalVoicePitch failed:', e);
     }
   }
 
@@ -127,12 +144,12 @@ export const fetchAgoraToken = async (channelName, uid) => {
     // const data = await response.json();
     // return data.token;
     
-    // Development mode: Use null token (App ID authentication)
-    console.log(`[Agora] Token Fetch: Channel=${channelName}, UID=${uid} (Dev Mode - No Token)`);
-    return null;
+    // Development mode: Use empty string token (App ID authentication)
+    console.log(`[Agora] Token Fetch: Channel=${channelName}, UID=${uid} (Dev Mode - Empty String Token)`);
+    return "";
   } catch (e) {
-    console.warn('[Agora] Token Fetch Failed, using null token:', e?.message);
-    return null;
+    console.warn('[Agora] Token Fetch Failed, using empty string token:', e?.message);
+    return "";
   }
 };
 

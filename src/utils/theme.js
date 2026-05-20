@@ -1,4 +1,4 @@
-// Design tokens for Clover 2.0
+// Design tokens for Clover 2.0 & Twin World 3.0 "Neural Nexus"
 
 export const DarkColors = {
   // Core
@@ -56,6 +56,14 @@ export const LightColors = {
   tabActive: '#1A1A1E',
   tabInactive: 'rgba(0,0,0,0.3)',
   overlay: 'rgba(0,0,0,0.05)',
+};
+
+// Adaptive Time-of-Day Palettes (v3.0 Neural Nexus)
+export const AdaptivePalettes = {
+  default: { primary: '#00CCFF', secondary: '#FF3399', accent: '#00FFCC' }, // Classic Blue/Pink
+  sunsetAura: { primary: '#FF5E3A', secondary: '#FF2A68', accent: '#FFCC00' }, // Warm Sunset
+  midnightVoid: { primary: '#7B2FFF', secondary: '#00CCFF', accent: '#FF3399' }, // Deep Purple/Blue
+  cyberDawn: { primary: '#00FFCC', secondary: '#7B2FFF', accent: '#FFCC00' }, // Electric Green/Purple
 };
 
 // Default export for legacy compatibility

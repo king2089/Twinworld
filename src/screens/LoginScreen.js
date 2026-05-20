@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, 
   View, 
@@ -10,15 +10,28 @@ import {
   Alert,
   ActivityIndicator,
   Image,
-  Animated,
-  Easing
+  Dimensions,
+  StatusBar,
+  ScrollView
 } from 'react-native';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming, 
+  withRepeat, 
+  withSequence,
+  withSpring
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { useAuthStore } from '../store/useAuthStore';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
+import * as Haptics from 'expo-haptics';
+
+const { width, height } = Dimensions.get('window');
 
 const LoginScreen = ({ navigation }) => {
   const [email, setEmail] = useState('');
@@ -27,305 +40,386 @@ const LoginScreen = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
   const signIn = useAuthStore(state => state.signIn);
   
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const logoScale = useSharedValue(1);
+  const formTranslateY = useSharedValue(30);
+  const formOpacity = useSharedValue(0);
 
   useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.1,
-          duration: 2000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 2000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
+    // Logo Pulse Animation
+    logoScale.value = withRepeat(
+      withSequence(
+        withTiming(1.04, { duration: 2200 }),
+        withTiming(1, { duration: 2200 })
+      ),
+      -1,
+      true
+    );
+
+    // Form Entrance
+    formOpacity.value = withTiming(1, { duration: 900 });
+    formTranslateY.value = withSpring(0, { damping: 14, stiffness: 70 });
   }, []);
+
+  const animatedLogoStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: logoScale.value }]
+  }));
+
+  const animatedFormStyle = useAnimatedStyle(() => ({
+    opacity: formOpacity.value,
+    transform: [{ translateY: formTranslateY.value }]
+  }));
 
   const handleLogin = async () => {
     if (!email || !password) {
-      Alert.alert('Error', 'Please fill in all fields');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      Alert.alert('Authentication Error', 'Please specify all security credentials.');
       return;
     }
 
     setLoading(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
       await signIn(email, password);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
-      Alert.alert('Login Failed', error.message);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert('Connection Severed', error.message);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <LinearGradient 
-      colors={['#00CCFF', '#FF3399']} 
-      style={styles.container}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 0, y: 1 }}
-    >
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" />
+      <LinearGradient 
+        colors={['#000', '#050816', '#000']} 
+        style={StyleSheet.absoluteFillObject}
+      />
+
+      {/* Cybernetic Ambient Glow Spheres */}
+      <View style={[styles.ambientGlow, { top: -100, left: -100, backgroundColor: '#00CCFF', opacity: 0.15 }]} />
+      <View style={[styles.ambientGlow, { bottom: -100, right: -100, backgroundColor: '#FF3399', opacity: 0.15 }]} />
+
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView 
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.content}
+          style={styles.keyboardView}
         >
-          <View style={styles.header}>
-            <View style={styles.logoWrapper}>
-              <View style={styles.logoGlow} />
-              <View style={styles.logoContainer}>
-                <Image 
+          <ScrollView 
+            contentContainerStyle={styles.scrollContent} 
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.header}>
+              <View style={styles.logoWrapper}>
+                <Animated.View style={[styles.logoAura, animatedLogoStyle]} />
+                <Animated.Image 
                   source={require('../assets/twinworld_logo_new.png')} 
-                  style={styles.logo} 
+                  style={[styles.logo, animatedLogoStyle]} 
                   resizeMode="contain"
                 />
-                <View style={styles.reflectionOverlay} />
               </View>
-            </View>
-            <Animated.Text style={[styles.title, { transform: [{ scale: pulseAnim }] }]}>
-              Twin World
-            </Animated.Text>
-            <Text style={styles.subtitle}>Welcome back to the spatial vibe</Text>
-          </View>
-
-          <View style={styles.form}>
-            <View style={styles.inputContainer}>
-              <Ionicons name="mail-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="Email"
-                placeholderTextColor={Colors.textMuted}
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-              />
+              <Text style={styles.title}>TWIN WORLD</Text>
+              <Text style={styles.subtitle}>AUTHORIZED IDENTITY GATEWAY</Text>
             </View>
 
-            <View style={styles.inputContainer}>
-              <Ionicons name="lock-closed-outline" size={20} color="rgba(255,255,255,0.6)" style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="Password"
-                placeholderTextColor="rgba(255,255,255,0.4)"
-                secureTextEntry={!showPassword}
-                value={password}
-                onChangeText={setPassword}
-              />
-              <TouchableOpacity 
-                style={styles.eyeIcon} 
-                onPress={() => setShowPassword(!showPassword)}
-              >
-                <Ionicons 
-                  name={showPassword ? "eye-off-outline" : "eye-outline"} 
-                  size={20} 
-                  color="rgba(255,255,255,0.6)" 
-                />
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity 
-              style={styles.forgotPassword}
-              onPress={() => navigation.navigate('TwinAI', { initialMessage: "I forgot my password. Can you help me reset it?" })}
-            >
-              <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={styles.loginButton} 
-              onPress={handleLogin}
-              disabled={loading}
-            >
-              <View style={styles.buttonGlow} />
-              {loading ? (
-                <ActivityIndicator color="#000" />
-              ) : (
-                <View style={styles.buttonContent}>
-                  <Text style={styles.loginButtonText}>Sign In</Text>
-                  <View style={styles.buttonReflection} />
+            <Animated.View style={[styles.formPanel, animatedFormStyle]}>
+              <BlurView intensity={12} tint="light" style={styles.glassCard}>
+                
+                {/* Email Address Node */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>EMAIL ADDRESS</Text>
+                  <BlurView intensity={8} tint="light" style={styles.inputBlur}>
+                    <Ionicons name="mail-outline" size={20} color="#00CCFF" style={styles.inputIcon} />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="node@dimension.com"
+                      placeholderTextColor="rgba(255,255,255,0.25)"
+                      value={email}
+                      onChangeText={setEmail}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                    />
+                  </BlurView>
                 </View>
-              )}
-            </TouchableOpacity>
 
-            <View style={styles.footer}>
-              <Text style={styles.footerText}>Don't have an account? </Text>
-              <TouchableOpacity onPress={() => navigation.navigate('SignUp')}>
-                <Text style={styles.signUpText}>Sign Up</Text>
-              </TouchableOpacity>
-            </View>
+                {/* Password Access Codes */}
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>PASSWORD</Text>
+                  <BlurView intensity={8} tint="light" style={styles.inputBlur}>
+                    <Ionicons name="key-outline" size={20} color="#FF3399" style={styles.inputIcon} />
+                    <TextInput
+                      style={styles.input}
+                      placeholder="security_protocol_code"
+                      placeholderTextColor="rgba(255,255,255,0.25)"
+                      secureTextEntry={!showPassword}
+                      value={password}
+                      onChangeText={setPassword}
+                      autoCapitalize="none"
+                    />
+                    <TouchableOpacity 
+                      style={styles.eyeButton} 
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        setShowPassword(!showPassword);
+                      }}
+                    >
+                      <Ionicons 
+                        name={showPassword ? "eye-off-outline" : "eye-outline"} 
+                        size={20} 
+                        color="rgba(255,255,255,0.4)" 
+                      />
+                    </TouchableOpacity>
+                  </BlurView>
+                </View>
 
-            <View style={styles.versionManifest}>
-              <Text style={styles.versionText}>IDENTITY GATE V{SOFTWARE_VERSION.version}</Text>
-              <View style={[styles.versionDot, { backgroundColor: '#FF3399' }]} />
-            </View>
-          </View>
+                {/* Forgotten credentials route to neural assistant */}
+                <TouchableOpacity 
+                  style={styles.forgotAction}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    navigation.navigate('TwinAI', { initialMessage: "I forgot my password. Can you help me reset it?" });
+                  }}
+                >
+                  <Text style={styles.forgotText}>RESTORE ACCESS KEY</Text>
+                </TouchableOpacity>
+
+                {/* Cybernetic synchronization action button */}
+                <TouchableOpacity 
+                  style={styles.actionButton} 
+                  onPress={handleLogin}
+                  disabled={loading}
+                  activeOpacity={0.8}
+                >
+                  <LinearGradient
+                    colors={['#00CCFF', '#FF3399']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.actionGradient}
+                  >
+                    {loading ? (
+                      <ActivityIndicator color="#fff" />
+                    ) : (
+                      <View style={styles.actionContent}>
+                        <Text style={styles.actionButtonText}>INITIATE SYNC</Text>
+                        <Ionicons name="chevron-forward" size={18} color="#fff" />
+                      </View>
+                    )}
+                  </LinearGradient>
+                </TouchableOpacity>
+
+                {/* Navigation connection to registration hub */}
+                <View style={styles.footer}>
+                  <Text style={styles.footerLabel}>New identity node? </Text>
+                  <TouchableOpacity 
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                      navigation.navigate('SignUp');
+                    }}
+                  >
+                    <Text style={styles.registerLink}>Register Badge</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Neural core status print */}
+                <View style={styles.versionPanel}>
+                  <Text style={styles.versionText}>IDENTITY SHIELD V{SOFTWARE_VERSION.version}</Text>
+                  <View style={styles.versionStatusDot} />
+                </View>
+
+              </BlurView>
+            </Animated.View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </LinearGradient>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#000',
+  },
+  ambientGlow: {
+    position: 'absolute',
+    width: 350,
+    height: 350,
+    borderRadius: 175,
+    filter: Platform.OS === 'ios' ? 'blur(80px)' : undefined,
   },
   safeArea: {
     flex: 1,
   },
-  content: {
+  keyboardView: {
     flex: 1,
-    paddingHorizontal: Spacing.xl,
+  },
+  scrollContent: {
+    paddingHorizontal: 24,
+    paddingTop: 40,
+    paddingBottom: 40,
     justifyContent: 'center',
+    flexGrow: 1,
   },
   header: {
     alignItems: 'center',
-    marginBottom: Spacing.xxl,
+    marginBottom: 35,
   },
   logoWrapper: {
+    width: 110,
+    height: 110,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: Spacing.md,
+    marginBottom: 15,
   },
-  logoGlow: {
+  logoAura: {
     position: 'absolute',
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: '#FF3399',
-    opacity: 0.4,
-    shadowColor: '#00CCFF',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 1,
-    shadowRadius: 30,
-  },
-  logoContainer: {
-    width: 140,
-    height: 140,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  reflectionOverlay: {
-    display: 'none',
-  },
-  logo: {
-    width: '100%',
-    height: '100%',
-  },
-  title: {
-    color: '#FF3399',
-    fontSize: 36,
-    fontWeight: 'bold',
-    fontFamily: Platform.OS === 'ios' ? 'Outfit-Bold' : 'serif',
-    textShadowColor: '#00CCFF',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 15,
-    letterSpacing: 1,
-  },
-  subtitle: {
-    color: Colors.textSecondary,
-    fontSize: Typography.md,
-    marginTop: Spacing.xs,
-  },
-  form: {
-    marginTop: Spacing.lg,
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.md,
-    height: 56,
-    marginBottom: Spacing.md,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 204, 255, 0.4)',
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: '#00CCFF',
+    opacity: 0.15,
     shadowColor: '#FF3399',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
+    shadowOpacity: 0.8,
+    shadowRadius: 24,
+  },
+  logo: {
+    width: 90,
+    height: 90,
+  },
+  title: {
+    color: '#fff',
+    fontSize: 32,
+    fontWeight: '900',
+    letterSpacing: 2,
+    textAlign: 'center',
+  },
+  subtitle: {
+    color: 'rgba(255, 255, 255, 0.45)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 4,
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  formPanel: {
+    width: '100%',
+  },
+  glassCard: {
+    padding: 24,
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.01)',
+  },
+  inputGroup: {
+    marginBottom: 20,
+  },
+  inputLabel: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  inputBlur: {
+    height: 56,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
   },
   inputIcon: {
-    marginRight: Spacing.sm,
-  },
-  eyeIcon: {
-    padding: Spacing.xs,
+    marginRight: 12,
   },
   input: {
     flex: 1,
     color: '#fff',
-    fontSize: Typography.md,
-  },
-  forgotPassword: {
-    alignSelf: 'flex-end',
-    marginBottom: Spacing.xl,
-  },
-  forgotPasswordText: {
-    color: '#00CCFF',
-    fontSize: Typography.sm,
+    fontSize: 15,
     fontWeight: '600',
   },
-  loginButton: {
-    height: 56,
-    borderRadius: BorderRadius.md,
+  eyeButton: {
+    padding: 8,
+  },
+  forgotAction: {
+    alignSelf: 'flex-end',
+    marginBottom: 28,
+  },
+  forgotText: {
+    color: '#00CCFF',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  actionButton: {
+    height: 60,
+    borderRadius: 18,
     overflow: 'hidden',
-    backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
+    shadowColor: '#FF3399',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    elevation: 8,
   },
-  buttonGlow: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: Colors.primary,
-    opacity: 0.1,
-    shadowColor: '#00CCFF',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 1,
-    shadowRadius: 20,
-  },
-  buttonContent: {
+  actionGradient: {
     flex: 1,
-    width: '100%',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  buttonReflection: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '50%',
-    backgroundColor: 'rgba(255,255,255,0.15)',
+  actionContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  loginButtonText: {
-    color: '#000',
-    fontSize: Typography.lg,
-    fontWeight: 'bold',
-    zIndex: 1,
+  actionButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 2,
   },
   footer: {
     flexDirection: 'row',
     justifyContent: 'center',
-    marginTop: Spacing.xl,
+    marginTop: 24,
   },
-  footerText: {
-    color: Colors.textSecondary,
-    fontSize: Typography.sm,
+  footerLabel: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 13,
+    fontWeight: '500',
   },
-  signUpText: {
+  registerLink: {
     color: '#FF3399',
-    fontSize: Typography.sm,
-    fontWeight: 'bold',
-    textShadowColor: '#00CCFF',
-    textShadowRadius: 4,
+    fontSize: 13,
+    fontWeight: '800',
   },
-  versionManifest: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 40, opacity: 0.3 },
-  versionText: { color: '#fff', fontSize: 7, fontWeight: '900', letterSpacing: 2 },
-  versionDot: { width: 3, height: 3, borderRadius: 1.5 },
+  versionPanel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 30,
+    opacity: 0.2,
+  },
+  versionText: {
+    color: '#fff',
+    fontSize: 7,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  versionStatusDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#00FF99',
+  },
 });
 
 export default LoginScreen;

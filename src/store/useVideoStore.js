@@ -15,6 +15,8 @@ export const useVideoStore = create(
   videos: [],
   discoverVideos: [],
   profileVideos: [],
+  likedVideos: [],
+  savedVideos: [],
   stories: [],
   followingStories: [], // Stories from followed users, grouped
   loading: false,
@@ -187,10 +189,10 @@ export const useVideoStore = create(
         .from('live_streams')
         .select(`
           *,
-          profiles:user_id (id, username, avatar_url, vibe_color)
+          profiles:host_id (id, username, avatar_url, vibe_color)
         `)
-        .eq('status', 'active')
-        .order('started_at', { ascending: false });
+        .eq('status', 'live')
+        .order('created_at', { ascending: false });
 
       if (error) throw error;
 
@@ -208,7 +210,7 @@ export const useVideoStore = create(
           title: stream.title || null,
           caption: stream.title || '',
           description: stream.title || '',
-          started_at: stream.started_at,
+          started_at: stream.created_at,
           viewer_count: stream.viewer_count || 0,
           // Explicitly null — VideoItem checks is_live and skips video playback
           uri: null,
@@ -216,11 +218,11 @@ export const useVideoStore = create(
           thumbnail: null,
           thumbnail_url: null,
           // User shape
-          user_id: stream.user_id,
+          user_id: stream.host_id,
           username,
           avatar_url: avatarUrl,
           user: {
-            id: profile.id || stream.user_id,
+            id: profile.id || stream.host_id,
             username,
             avatar_url: avatarUrl,
             avatar: avatarUrl,
@@ -438,7 +440,7 @@ export const useVideoStore = create(
         if (allVideos.length > 0) {
           const filteredData = allVideos.filter(v => {
             const vUrl = v.video_url || v.uri || '';
-            return vUrl && !vUrl.includes('w3schools') && !vUrl.includes('mov_bbb') && !v.is_quarantined;
+            return vUrl && !vUrl.includes('w3schools') && !vUrl.includes('mov_bbb') && !v.is_quarantined && !v.is_story;
           });
 
           if (filteredData.length > 0) {
@@ -660,7 +662,89 @@ export const useVideoStore = create(
       });
 
       if (!rankedError && ranked?.length) {
-        finalVideos = ranked;
+        const rankedIds = ranked.map(r => r.video_id).filter(Boolean);
+        
+        const { data: fullVideos, error: fullError } = await supabase
+          .from('videos')
+          .select(`
+            *,
+            user:profiles!videos_user_id_fkey (
+              id,
+              username,
+              avatar_url,
+              full_name,
+              is_artist,
+              artist_verified
+            )
+          `)
+          .in('id', rankedIds)
+          .eq('is_published', true)
+          .eq('is_quarantined', false);
+
+        if (!fullError && fullVideos?.length) {
+          const rankedVideos = rankedIds
+            .map(id => fullVideos.find(v => v.id === id))
+            .filter(Boolean)
+            .map(v => {
+              const rankedRow = ranked.find(r => r.video_id === v.id);
+              return {
+                ...v,
+                trending_reason: rankedRow?.reason || 'Trending Pulse',
+                trending_score: rankedRow?.final_score || 0
+              };
+            });
+
+          if (rankedVideos.length < 15) {
+            let fallbackQuery = supabase
+              .from('videos')
+              .select(`
+                *,
+                user:profiles!videos_user_id_fkey (
+                  id,
+                  username,
+                  avatar_url,
+                  full_name,
+                  is_artist,
+                  artist_verified
+                )
+              `)
+              .eq('is_story', false)
+              .eq('is_published', true)
+              .eq('is_quarantined', false);
+
+            if (rankedIds.length > 0) {
+              fallbackQuery = fallbackQuery.not('id', 'in', `(${rankedIds.join(',')})`);
+            }
+
+            const { data: fallbackData } = await fallbackQuery
+              .order('created_at', { ascending: false })
+              .limit(15 - rankedVideos.length);
+
+            finalVideos = [...rankedVideos, ...(fallbackData || [])];
+          } else {
+            finalVideos = rankedVideos;
+          }
+        } else {
+          const { data: fallbackData } = await supabase
+            .from('videos')
+            .select(`
+              *,
+              user:profiles!videos_user_id_fkey (
+                id,
+                username,
+                avatar_url,
+                full_name,
+                is_artist,
+                artist_verified
+              )
+            `)
+            .eq('is_story', false)
+            .eq('is_published', true)
+            .eq('is_quarantined', false)
+            .order('created_at', { ascending: false })
+            .limit(30);
+          finalVideos = fallbackData || [];
+        }
       } else {
         const { data: fallbackData, error: fallbackError } = await supabase
           .from('videos')
@@ -695,14 +779,13 @@ export const useVideoStore = create(
       const mappedDiscover = finalVideos
         .filter(v => {
           const vUrl = v.video_url || v.uri || '';
-          const isSystem = v.user_id?.includes('system') || 
-                          v.user?.username?.toLowerCase().includes('twin') ||
-                          v.profiles?.username?.toLowerCase().includes('twin');
+          const isSystem = v.user_id === 'system' || v.user_id === 'system-generated';
           
           return vUrl && 
                  !vUrl.includes('w3schools') && 
                  !vUrl.includes('mov_bbb') &&
-                 !isSystem;
+                 !isSystem &&
+                 !v.is_story;
         })
         .map(normalizeVideo);
 
@@ -875,6 +958,25 @@ export const useVideoStore = create(
   postVideo: async (videoUri, caption, userId, username, musicData = null, collabProjectId = null) => {
     set({ loading: true, uploadProgress: 5 });
     try {
+      // Manifest a dynamic, highly inspiring default caption if empty or blank
+      let finalCaption = caption;
+      if (!finalCaption || finalCaption.trim() === '') {
+        const fallbacks = [
+          "New Vibe manifested 🍀",
+          "Quantum frequencies aligned ✨",
+          "Manifesting the twin paradigm 🪐",
+          "Capturing the timeline stream 🌊",
+          "Entering the clover network 🍀",
+          "Neural synchronization complete 🛸",
+          "Dimensional resonance active 🌀",
+          "A new timeline has emerged 🌅",
+          "Stepping into the twin world 🚪",
+          "Tuning into the synergy frequency 📻",
+          "Pure manifestation energy ⚡️"
+        ];
+        finalCaption = fallbacks[Math.floor(Math.random() * fallbacks.length)];
+      }
+
       // 1. Session & Identity Manifestation
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('AUTH_MANIFESTATION_FAILED: No active session detected.');
@@ -925,7 +1027,7 @@ export const useVideoStore = create(
         .insert([{
           user_id: userId,
           video_url: publicUrl,
-          caption: caption,
+          caption: finalCaption,
           music_id: musicData?.id,
           music_name: musicData?.title || 'Original Sound',
           music_artist: musicData?.artist || '',
@@ -966,6 +1068,25 @@ export const useVideoStore = create(
   postStory: async (videoUri, caption, userId, musicData = null, collabProjectId = null, isStoryAI = false) => {
     set({ loading: true, uploadProgress: 5 });
     try {
+      // Manifest a dynamic, highly inspiring default caption if empty or blank
+      let finalCaption = caption;
+      if (!finalCaption || finalCaption.trim() === '') {
+        const fallbacks = [
+          "New Vibe manifested 🍀",
+          "Quantum frequencies aligned ✨",
+          "Manifesting the twin paradigm 🪐",
+          "Capturing the timeline stream 🌊",
+          "Entering the clover network 🍀",
+          "Neural synchronization complete 🛸",
+          "Dimensional resonance active 🌀",
+          "A new timeline has emerged 🌅",
+          "Stepping into the twin world 🚪",
+          "Tuning into the synergy frequency 📻",
+          "Pure manifestation energy ⚡️"
+        ];
+        finalCaption = fallbacks[Math.floor(Math.random() * fallbacks.length)];
+      }
+
       // 1. Session & Identity Manifestation
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('AUTH_MANIFESTATION_FAILED: No active session detected.');
@@ -1016,7 +1137,7 @@ export const useVideoStore = create(
         .insert([{
           user_id: userId,
           video_url: publicUrl,
-          caption: caption || 'Story',
+          caption: finalCaption,
           is_story: true,
           expires_at: expiresAt,
           music_id: musicData?.id,
@@ -1043,6 +1164,16 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 100 });
+      const { fetchUserStories, fetchFollowingStories, fetchStories } = get();
+      try {
+        await Promise.all([
+          fetchUserStories(userId, userId),
+          fetchFollowingStories(userId),
+          fetchStories(true)
+        ]);
+      } catch (err) {
+        console.warn('[VideoStore] Story refresh warning:', err.message);
+      }
       setTimeout(() => set({ uploadProgress: 0, loading: false }), 500);
       return data[0];
     } catch (e) {
@@ -1361,7 +1492,9 @@ export const useVideoStore = create(
 
       if (error) throw error;
       const { normalizeVideo } = get();
-      return data.map(b => normalizeVideo(b.videos)).filter(v => v && v.id);
+      const normalized = data.map(b => normalizeVideo(b.videos)).filter(v => v && v.id);
+      set({ savedVideos: normalized });
+      return normalized;
     } catch (err) {
       console.error('Error fetching saved videos:', err.message);
       return [];
@@ -1415,10 +1548,12 @@ export const useVideoStore = create(
       if (error) throw error;
       
       const { normalizeVideo } = get();
-      return (data || [])
+      const normalized = (data || [])
         .map((row) => row.videos)
         .filter(Boolean)
         .map(normalizeVideo);
+      set({ likedVideos: normalized });
+      return normalized;
     } catch (err) {
       console.error('Error fetching liked videos:', err.message);
       return [];
@@ -1490,17 +1625,30 @@ export const useVideoStore = create(
   deleteVideo: async (videoId, userId) => {
     try {
       // Optimistic Purge
-      const { videos, discoverVideos, profileVideos, stories, followingStories } = get();
+      const { videos, discoverVideos, profileVideos, stories, followingStories, likedVideos, savedVideos } = get();
       set({
         videos: videos.filter(v => v.id !== videoId),
         discoverVideos: discoverVideos.filter(v => v.id !== videoId),
         profileVideos: profileVideos.filter(v => v.id !== videoId),
+        likedVideos: (likedVideos || []).filter(v => v.id !== videoId),
+        savedVideos: (savedVideos || []).filter(v => v.id !== videoId),
         stories: stories.filter(v => v.id !== videoId),
         followingStories: followingStories.map(group => ({
           ...group,
           segments: (group.segments || []).filter(v => v.id !== videoId)
         })).filter(group => group.segments.length > 0)
       });
+
+      // Clear dependent child references to bypass Postgres foreign key constraints
+      await Promise.all([
+        supabase.from('video_likes').delete().eq('video_id', videoId),
+        supabase.from('story_likes').delete().eq('story_id', videoId),
+        supabase.from('likes').delete().eq('video_id', videoId),
+        supabase.from('bookmarks').delete().eq('video_id', videoId),
+        supabase.from('comments').delete().eq('video_id', videoId),
+        supabase.from('story_views').delete().eq('story_id', videoId),
+        supabase.from('notifications').delete().eq('video_id', videoId)
+      ]);
 
       const { error } = await supabase
         .from('videos')

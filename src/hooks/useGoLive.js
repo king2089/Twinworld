@@ -49,10 +49,9 @@ export function useGoLive({ userId }) {
       const { data, error } = await supabase
         .from('live_streams')
         .insert({
-          user_id: userId,
+          host_id: userId,
           channel_name: generatedChannel,
-          status: 'active',
-          started_at: new Date().toISOString(),
+          status: 'live',
         })
         .select('id, channel_name')
         .single();
@@ -92,7 +91,7 @@ export function useGoLive({ userId }) {
     if (streamId) {
       const { error } = await supabase
         .from('live_streams')
-        .update({ status: 'ended', ended_at: new Date().toISOString() })
+        .update({ status: 'ended' })
         .eq('id', streamId);
 
       if (error) {

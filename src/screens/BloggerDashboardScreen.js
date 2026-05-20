@@ -17,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../store/useAuthStore';
+import { useCreatorStore } from '../store/useCreatorStore';
 import { supabase } from '../utils/supabase';
 import { useTheme } from '../hooks/useTheme';
 
@@ -24,6 +25,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const user = useAuthStore(state => state?.user);
+  const { bankAccount, fetchMonetizationData } = useCreatorStore();
   const { vibe } = useTheme();
   
   const [loading, setLoading] = useState(true);
@@ -43,6 +45,61 @@ const BloggerDashboardScreen = ({ navigation }) => {
   const [synergyModalVisible, setSynergyModalVisible] = useState(false);
   const [synergyStep, setSynergyStep] = useState(0);
   const [bloggerModeActive, setBloggerModeActive] = useState(false);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+
+  const handleCashout = async () => {
+    if (stats.balance < 10) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert('Minimum Threshold', 'Minimum threshold of $10.00 is required for instant settled cashout.');
+      return;
+    }
+
+    if (!bankAccount) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert(
+        "NEURAL LINK REQUIRED",
+        "To authorize cashouts, you must link an external bank account or onboard with Stripe.",
+        [
+          { text: "CANCEL", style: "cancel" },
+          { text: "LINK BANK / STRIPE", onPress: () => navigation.navigate("ConnectBank") }
+        ]
+      );
+      return;
+    }
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setShowWithdrawModal(true);
+  };
+
+  const confirmCashout = async () => {
+    try {
+      setIsWithdrawing(true);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+
+      const { data, error } = await supabase.rpc('withdraw_blogger_earnings', {
+        p_user_id: user.id,
+        p_amount: parseFloat(stats.balance)
+      });
+
+      if (error) throw error;
+
+      if (data) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Alert.alert('Cashout Successful', `Successfully cashed out $${stats.balance.toFixed(2)} settled balance to Clover Express Gateway!`);
+        setStats(prev => ({ ...prev, balance: 0 }));
+      } else {
+        throw new Error('Transaction failed in secure ledger handshake.');
+      }
+    } catch (err) {
+      console.warn('[BloggerDashboard] Payout failed:', err.message);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert('Settlement failed', err.message);
+    } finally {
+      setIsWithdrawing(false);
+      setShowWithdrawModal(false);
+    }
+  };
 
   const handleInitializeSynergy = async () => {
     try {
@@ -149,6 +206,9 @@ const BloggerDashboardScreen = ({ navigation }) => {
   useEffect(() => {
     fetchBloggerData();
     fetchRealStats();
+    if (user?.id) {
+      fetchMonetizationData(user.id);
+    }
   }, []);
 
   const fetchRealStats = async () => {
@@ -262,6 +322,14 @@ const BloggerDashboardScreen = ({ navigation }) => {
             <MaterialCommunityIcons name="clock-outline" size={14} color="rgba(255,255,255,0.6)" />
             <Text style={styles.pendingText}>PENDING: ${stats.pending.toFixed(2)}</Text>
           </View>
+
+          <TouchableOpacity 
+            style={styles.balancePayoutBtn}
+            onPress={handleCashout}
+          >
+            <Text style={styles.balancePayoutBtnText}>INSTANT CASHOUT</Text>
+            <Ionicons name="flash" size={12} color="#FF3399" />
+          </TouchableOpacity>
         </View>
 
         <View style={styles.statsGrid}>
@@ -441,6 +509,46 @@ const BloggerDashboardScreen = ({ navigation }) => {
           </BlurView>
         </View>
       </Modal>
+
+      {/* Instant settled cashout confirmation overlay */}
+      {showWithdrawModal && (
+        <View style={styles.withdrawModalOverlay} zIndex={2000}>
+          <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFillObject} onPress={() => setShowWithdrawModal(false)} />
+          <BlurView intensity={45} tint="dark" style={styles.withdrawModalCard}>
+            <LinearGradient
+              colors={['rgba(255,204,0,0.15)', 'rgba(255,51,153,0.15)']}
+              style={StyleSheet.absoluteFillObject}
+            />
+            
+            <MaterialCommunityIcons name="wallet-giftcard" size={48} color="#FFCC00" style={{ marginBottom: 16 }} />
+            <Text style={styles.withdrawModalTitle}>CLOVER INSTANT CASHOUT</Text>
+            <Text style={styles.withdrawModalDesc}>
+              You are about to cash out your entire settled balance of <Text style={{ color: '#00FFCC', fontWeight: 'bold' }}>${stats.balance.toFixed(2)}</Text> directly to your registered bank account via Clover Express Settlement.
+            </Text>
+
+            <View style={styles.withdrawModalButtons}>
+              <TouchableOpacity 
+                style={[styles.withdrawModalBtn, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)' }]} 
+                onPress={() => setShowWithdrawModal(false)}
+              >
+                <Text style={[styles.withdrawModalBtnText, { color: '#fff' }]}>CANCEL</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={[styles.withdrawModalBtn, { backgroundColor: '#FFCC00', borderColor: '#FFCC00' }]} 
+                disabled={isWithdrawing}
+                onPress={confirmCashout}
+              >
+                {isWithdrawing ? (
+                  <ActivityIndicator size="small" color="#000" />
+                ) : (
+                  <Text style={[styles.withdrawModalBtnText, { color: '#000' }]}>CONFIRM CASHOUT</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </BlurView>
+        </View>
+      )}
     </View>
   );
 };
@@ -506,7 +614,75 @@ const styles = StyleSheet.create({
   successTitle: { color: '#00FF99', fontSize: 20, fontWeight: '900', letterSpacing: 2, marginBottom: 10 },
   successSub: { color: 'rgba(255,255,255,0.6)', fontSize: 11, lineHeight: 18, textAlign: 'center', marginBottom: 25, paddingHorizontal: 10 },
   closeModalBtn: { height: 50, paddingHorizontal: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.05)', justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  closeModalText: { color: '#fff', fontSize: 10, fontWeight: '900', letterSpacing: 2 }
+  closeModalText: { color: '#fff', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
+  balancePayoutBtn: {
+    marginTop: 15,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: '#fff',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 }
+  },
+  balancePayoutBtnText: {
+    color: '#FF3399',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1
+  },
+  withdrawModalOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 30,
+  },
+  withdrawModalCard: {
+    width: '100%',
+    borderRadius: 32,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 204, 0, 0.25)',
+    padding: 30,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  withdrawModalTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 12,
+  },
+  withdrawModalDesc: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 11,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  withdrawModalButtons: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  withdrawModalBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 16,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  withdrawModalBtnText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  }
 });
 
 export default BloggerDashboardScreen;

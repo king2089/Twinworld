@@ -1,5 +1,5 @@
 const fs = require('fs');
-const content = fs.readFileSync('/Users/kendallgipson/Desktop/clover2.0/src/screens/MusicPickerScreen.js', 'utf8');
+const content = fs.readFileSync('/Users/kendallgipson/Desktop/twinworld/src/legacy/DiscoverScreen.js', 'utf8');
 
 let openBraces = 0;
 let closeBraces = 0;

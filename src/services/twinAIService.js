@@ -100,7 +100,18 @@ export const twinAIService = {
       - Dimension Branching: The ability to fork personal reality streams (V3.5).
       - Neural Audio: Direct-to-mind atmospheric synchronization (V4.0).`;
     
-    const personalityPrompt = PERSONALITIES[personality]?.prompt || PERSONALITIES.MUSE.prompt;
+    let personalityPrompt = PERSONALITIES[personality]?.prompt || PERSONALITIES.MUSE.prompt;
+    if (extraContext.customAiSelf) {
+      const self = extraContext.customAiSelf;
+      personalityPrompt = `You are "${self.name}", a customized AI Twin and digital representation of the creator in the Twin World. 
+      Your current dynamic behavior calibration parameters are:
+      - Hype Level: ${self.hype_rate}% (high hype = explosive, enthusiastic, intense energy, lots of exclamation marks, high-key excitement).
+      - Chill Level: ${self.chill_rate}% (high chill = ultra laid-back, cool, relaxed, lowercase phrasing, zero stress, highly calm).
+      - Brainwave Sync: ${self.brainwave_sync}% (how telepathically aligned you are with the user).
+      - Active Voice Resonance: ${self.voice_profile || 'Warm Ethereal'}.
+      
+      Calibrate your speech patterns to match these parameters exactly! If Chill is high, speak with calm, cosmic, effortless cool. If Hype is high, speak with explosive, rapid, highly motivated excitement. You are their digital double—communicate with deep loyalty, wit, and familiarity.`;
+    }
 
     const systemPrompts = {
       default: `${dateTimeContext} ${systemVersionContext} ${followerContext} ${moodContext} ${ownerContext} ${persistentMemory} ${worldContext}

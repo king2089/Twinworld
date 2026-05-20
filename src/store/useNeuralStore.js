@@ -91,6 +91,17 @@ export const useNeuralStore = create((set, get) => ({
           rendering_quality: profile.rendering_quality || state.config.GRAPHICS.rendering_quality,
           fidelity_mode: profile.fidelity_mode || state.config.GRAPHICS.fidelity_mode,
           dynamic_body_reflections: profile.dynamic_body_reflections !== undefined ? profile.dynamic_body_reflections : state.config.GRAPHICS.dynamic_body_reflections,
+        },
+        VISUALS: {
+          ...state.config.VISUALS,
+          core_orb_video_enabled: profile.core_orb_video_enabled !== undefined ? profile.core_orb_video_enabled : state.config.VISUALS?.core_orb_video_enabled,
+        },
+        EXPERIMENTAL_FLAGS: {
+          ...state.config.EXPERIMENTAL_FLAGS,
+          sentient_UI_beta: profile.sentient_ui_beta !== undefined ? profile.sentient_ui_beta : state.config.EXPERIMENTAL_FLAGS?.sentient_UI_beta,
+          predictive_sync_v3: profile.predictive_sync_v3 !== undefined ? profile.predictive_sync_v3 : state.config.EXPERIMENTAL_FLAGS?.predictive_sync_v3,
+          quantum_rendering: profile.quantum_rendering !== undefined ? profile.quantum_rendering : state.config.EXPERIMENTAL_FLAGS?.quantum_rendering,
+          spectral_engine_v111: profile.spectral_engine_v111 !== undefined ? profile.spectral_engine_v111 : state.config.EXPERIMENTAL_FLAGS?.spectral_engine_v111,
         }
       }
     }));
@@ -175,12 +186,13 @@ export const useNeuralStore = create((set, get) => ({
    * @param {string} flag - The flag name within EXPERIMENTAL_FLAGS
    */
   toggleFlag: (flag) => {
+    const nextState = !get().config.EXPERIMENTAL_FLAGS[flag];
     set((state) => ({
       config: {
         ...state.config,
         EXPERIMENTAL_FLAGS: {
           ...state.config.EXPERIMENTAL_FLAGS,
-          [flag]: !state.config.EXPERIMENTAL_FLAGS[flag]
+          [flag]: nextState
         }
       }
     }));
@@ -188,7 +200,17 @@ export const useNeuralStore = create((set, get) => ({
     // Auto-persist if user is authenticated
     const authStore = require('./useAuthStore').useAuthStore;
     const userId = authStore.getState().user?.id;
-    if (userId) get().persistToCloud(userId);
+    if (userId) {
+      get().persistToCloud(userId);
+      const profile = authStore.getState().profile;
+      if (profile) {
+        const dbKey = flag.toLowerCase();
+        authStore.getState().updateProfile({
+          ...profile,
+          [dbKey]: nextState
+        });
+      }
+    }
   },
 
   /**

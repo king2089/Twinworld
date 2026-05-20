@@ -41,6 +41,7 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const CATEGORIES = [
   { id: 'for-you', name: 'FOR YOU' },
   { id: 'trending', name: 'TRENDING' },
+  { id: 'independent', name: 'INDEPENDENT' },
   { id: 'new-releases', name: 'NEW RELEASES' },
   { id: 'hip-hop', name: 'HIP HOP' },
   { id: 'r&b', name: 'R&B' },
@@ -116,6 +117,7 @@ const MusicPickerScreen = ({ navigation }) => {
   const [playingTrack, setPlayingTrack] = useState(null);
   const [categories, setCategories] = useState(CATEGORIES);
   const [explicitFilter, setExplicitFilter] = useState(true);
+  const [startTime, setStartTime] = useState(0);
   const { setGlobalPause, lastRefresh } = useVideoStore();
   
   // Next-Gen Audio Player Manifest
@@ -153,6 +155,7 @@ const MusicPickerScreen = ({ navigation }) => {
   }, [selectedCategory]);
 
   useEffect(() => {
+    setStartTime(0);
     try {
       if (playingTrack) {
         audioPlayer.play();
@@ -186,6 +189,25 @@ const MusicPickerScreen = ({ navigation }) => {
       let data = [];
       
       switch (selectedCategory) {
+        case 'independent': {
+          const { data: dbTracks, error } = await supabase
+            .from('artist_tracks')
+            .select(`*, profiles(username)`)
+            .eq('status', 'APPROVED')
+            .order('created_at', { ascending: false });
+
+          if (error) throw error;
+          data = (dbTracks || []).map(track => ({
+            id: track.id,
+            title: track.title,
+            artist: `@${track.profiles?.username || 'Twin Artist'}`,
+            cover: track.cover_url || 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/twin_placeholder.png',
+            url: track.audio_url,
+            popularity: 70, // Non-explicit popularity value
+            manifest_count: track.total_streams || 0
+          }));
+          break;
+        }
         case 'trending':
           data = await appleMusicService.getTrendingTracks();
           break;
@@ -208,16 +230,19 @@ const MusicPickerScreen = ({ navigation }) => {
       }
 
       // Neural Sync: Fetching Real-Time Trending Stats
-      const trackIds = data.map(t => t.id);
-      const { data: stats } = await supabase
-        .from('music_manifest')
-        .select('apple_music_id, manifest_count')
-        .in('apple_music_id', trackIds);
+      let statsMap = {};
+      if (selectedCategory !== 'independent' && data.length > 0) {
+        const trackIds = data.map(t => t.id);
+        const { data: stats } = await supabase
+          .from('music_manifest')
+          .select('apple_music_id, manifest_count')
+          .in('apple_music_id', trackIds);
 
-      const statsMap = (stats || []).reduce((acc, curr) => {
-        acc[curr.apple_music_id] = curr.manifest_count;
-        return acc;
-      }, {});
+        statsMap = (stats || []).reduce((acc, curr) => {
+          acc[curr.apple_music_id] = curr.manifest_count;
+          return acc;
+        }, {});
+      }
 
       const enrichedData = data.map(track => {
         const baseResonance = track.popularity || 75;
@@ -226,7 +251,7 @@ const MusicPickerScreen = ({ navigation }) => {
 
         return {
           ...track,
-          manifest_count: statsMap[track.id] || 0,
+          manifest_count: selectedCategory === 'independent' ? (track.manifest_count || 0) : (statsMap[track.id] || 0),
           compatibility
         };
       });
@@ -492,32 +517,93 @@ const MusicPickerScreen = ({ navigation }) => {
             start={{x:0, y:0}} end={{x:0, y:1}}
           />
           {playingTrack && (
-            <>
-              <View style={styles.consoleLeft}>
-                <Image source={{ uri: playingTrack.cover }} style={styles.consoleCover} />
-                <View style={styles.consoleInfo}>
-                  <Text style={styles.consoleTitle} numberOfLines={1}>{playingTrack.title}</Text>
-                  <Text style={styles.consoleArtist} numberOfLines={1}>{playingTrack.artist}</Text>
+            <View style={styles.consoleContentWrapper}>
+              {/* Row 1: Track Details & Primary Actions */}
+              <View style={styles.consoleMainRow}>
+                <View style={styles.consoleLeft}>
+                  <Image source={{ uri: playingTrack.cover }} style={styles.consoleCover} />
+                  <View style={styles.consoleInfo}>
+                    <Text style={styles.consoleTitle} numberOfLines={1}>{playingTrack.title}</Text>
+                    <Text style={styles.consoleArtist} numberOfLines={1}>{playingTrack.artist}</Text>
+                  </View>
+                </View>
+                
+                <View style={styles.consoleRight}>
+                  <TouchableOpacity onPress={() => togglePlay(playingTrack)} style={styles.consolePlay}>
+                    <Ionicons name="pause" size={24} color="#fff" />
+                  </TouchableOpacity>
+                  <TouchableOpacity 
+                    style={styles.pickButton}
+                    onPress={() => {
+                      HapticEngine.notification('SUCCESS');
+                      navigation.navigate('Camera', { selectedMusic: { ...playingTrack, startTime } });
+                    }}
+                  >
+                    <LinearGradient colors={['#00CCFF', '#0066FF']} style={styles.pickGradient}>
+                      <Text style={styles.pickText}>SELECT</Text>
+                    </LinearGradient>
+                  </TouchableOpacity>
                 </View>
               </View>
-              
-              <View style={styles.consoleRight}>
-                <TouchableOpacity onPress={() => togglePlay(playingTrack)} style={styles.consolePlay}>
-                  <Ionicons name="pause" size={24} color="#fff" />
-                </TouchableOpacity>
+
+              {/* Row 2: Granular Timeline Scrubber */}
+              <View style={styles.trimmerContainer}>
+                <View style={styles.trimmerHeader}>
+                  <Text style={styles.trimmerTitle}>SELECT AUDIO STARTING POINT</Text>
+                  <Text style={styles.trimmerValue}>Starts at: 00:{startTime < 10 ? '0' : ''}{startTime}s</Text>
+                </View>
+                
+                {/* Custom Interactive Tap Track */}
                 <TouchableOpacity 
-                  style={styles.pickButton}
-                  onPress={() => {
-                    HapticEngine.notification('SUCCESS');
-                    navigation.navigate('Camera', { selectedMusic: playingTrack });
+                  style={styles.scrubberTouchable} 
+                  activeOpacity={1} 
+                  onPress={(e) => {
+                    const locationX = e.nativeEvent.locationX;
+                    const trackWidth = SCREEN_WIDTH - 64; 
+                    const percentage = Math.max(0, Math.min(1, locationX / trackWidth));
+                    const selectedTime = Math.round(percentage * 25);
+                    setStartTime(selectedTime);
+                    HapticEngine.impact('LIGHT');
+                    try {
+                      audioPlayer.seekTo(selectedTime);
+                    } catch (err) {
+                      console.warn('Seek failed:', err.message);
+                    }
                   }}
                 >
-                  <LinearGradient colors={['#00CCFF', '#0066FF']} style={styles.pickGradient}>
-                    <Text style={styles.pickText}>SELECT</Text>
-                  </LinearGradient>
+                  <View style={styles.scrubberTrack}>
+                    <View style={[styles.scrubberFill, { width: `${(startTime / 25) * 100}%` }]} />
+                    <View style={[styles.scrubberKnob, { left: `${(startTime / 25) * 100}%` }]} />
+                  </View>
                 </TouchableOpacity>
+
+                {/* Quick Start Selector Pills */}
+                <View style={styles.quickStartRow}>
+                  {[0, 5, 10, 15, 20, 25].map((time) => {
+                    const isSelected = startTime === time;
+                    return (
+                      <TouchableOpacity
+                        key={time}
+                        style={[styles.quickStartPill, isSelected && styles.quickStartPillActive]}
+                        onPress={() => {
+                          setStartTime(time);
+                          HapticEngine.impact('MEDIUM');
+                          try {
+                            audioPlayer.seekTo(time);
+                          } catch (err) {
+                            console.warn('Seek failed:', err.message);
+                          }
+                        }}
+                      >
+                        <Text style={[styles.quickStartText, isSelected && styles.quickStartTextActive]}>
+                          {time}s
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
-            </>
+            </View>
           )}
         </BlurView>
       </Animated.View>
@@ -615,18 +701,35 @@ const styles = StyleSheet.create({
   bannerInfo: { flex: 1 },
   bannerTitle: { color: '#fff', fontSize: 14, fontWeight: '800' },
   bannerSubtitle: { color: 'rgba(255,255,255,0.7)', fontSize: 12 },
-  consoleContainer: { position: 'absolute', bottom: 40, left: 20, right: 20, height: 80, borderRadius: 12, overflow: 'hidden', backgroundColor: '#1c1c1c' },
-  consoleBlur: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12 },
+  consoleContainer: { position: 'absolute', bottom: 40, left: 16, right: 16, height: 175, borderRadius: 20, overflow: 'hidden', backgroundColor: 'rgba(28,28,28,0.92)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  consoleBlur: { flex: 1, padding: 16 },
+  consoleContentWrapper: { flex: 1, flexDirection: 'column', justifyContent: 'space-between' },
+  consoleMainRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   consoleLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  consoleCover: { width: 56, height: 56, borderRadius: 4 },
+  consoleCover: { width: 44, height: 44, borderRadius: 6 },
   consoleInfo: { marginLeft: 12, flex: 1 },
-  consoleTitle: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  consoleArtist: { color: '#8e8e8e', fontSize: 12 },
-  consoleRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  consolePlay: { padding: 8 },
-  pickButton: { height: 36, paddingHorizontal: 16, borderRadius: 6, overflow: 'hidden' },
+  consoleTitle: { color: '#fff', fontSize: 14, fontWeight: '800' },
+  consoleArtist: { color: '#8e8e8e', fontSize: 12, marginTop: 1 },
+  consoleRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  consolePlay: { padding: 6 },
+  pickButton: { height: 34, paddingHorizontal: 14, borderRadius: 8, overflow: 'hidden' },
   pickGradient: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  pickText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  pickText: { color: '#fff', fontSize: 12, fontWeight: '900', letterSpacing: 1 },
+  
+  trimmerContainer: { marginTop: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.06)', paddingTop: 10 },
+  trimmerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  trimmerTitle: { color: '#8e8e8e', fontSize: 9, fontWeight: '900', letterSpacing: 1.5 },
+  trimmerValue: { color: '#00CCFF', fontSize: 10, fontWeight: '900' },
+  scrubberTouchable: { width: '100%', height: 20, justifyContent: 'center' },
+  scrubberTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.08)', position: 'relative' },
+  scrubberFill: { height: '100%', borderRadius: 2, backgroundColor: '#00CCFF' },
+  scrubberKnob: { position: 'absolute', top: -4, width: 12, height: 12, borderRadius: 6, backgroundColor: '#fff', marginLeft: -6, shadowColor: '#00CCFF', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 4 },
+  
+  quickStartRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 },
+  quickStartPill: { paddingVertical: 4, paddingHorizontal: 12, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.03)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  quickStartPillActive: { backgroundColor: 'rgba(0,204,255,0.12)', borderColor: '#00CCFF' },
+  quickStartText: { color: '#8e8e8e', fontSize: 10, fontWeight: '800' },
+  quickStartTextActive: { color: '#00CCFF', fontWeight: '900' },
   loader: { flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: 60 },
   loaderText: { color: '#8e8e8e', fontSize: 12, marginTop: 12 },
   waveBar: { width: 2, backgroundColor: '#fff', borderRadius: 1 },

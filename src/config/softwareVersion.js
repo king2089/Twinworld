@@ -1,28 +1,29 @@
 /**
- * Twin World Smart Registry: v2.9.5 (CAM_HUB_2_0)
+ * Twin World Smart Registry: v2.9.7 (UNIFIED_FINANCIALS)
  * This manifest controls the mandatory version gating and feature logs.
  */
 
 export const SOFTWARE_VERSION = {
-  version: "2.9.6",
-  codename: "SPECTRAL_HARDENING",
+  version: "2.9.7",
+  codename: "UNIFIED_FINANCIALS",
   min_supported_version: "2.9.0",
-  release_date: "2026-05-17",
+  release_date: "2026-05-20",
   manifest: {
     branch: "production",
-    hash: "spectral_hardening_v296",
+    hash: "unified_financials_v297",
     features: [
-      "Decoupled Profile Story Isolation",
-      "Interactive Tap-to-Create 2.0 Mode",
-      "Dynamic Neon Cyber-Aura Story Ring",
-      "Enforced Body Reflections Database Schema",
-      "Hardened QuantumSync Zero-Drift Latency"
+      "Unified Monetization Hub & Ledger Grid",
+      "Virtual Creator Debit Cards & Applications",
+      "Biometric Security Gates & Apple Wallet Sync",
+      "Sentient Earth Zoom Boot Cinematic",
+      "Custom USD & TC Valuation calculators"
     ]
   }
 };
 
 // Neural Codename Map: Dimensional labels for version segments
 export const CODENAME_MAP = {
+  '2.9.7': 'UNIFIED_FINANCIALS',
   '2.9.6': 'SPECTRAL_HARDENING',
   '2.9.5': 'CAM_HUB_2_0',
   '2.9.4': 'NEURAL_OPTIMIZATION',
@@ -59,6 +60,22 @@ export const CODENAME_MAP = {
  * These records manifest if the database connection drifts during synchronization.
  */
 export const RECENT_UPDATES = [
+  {
+    version: "2.9.7",
+    title: "Cinematic Entry & Unified Ledger",
+    desc: "A fully unified Monetization Hub, auto-provisioned creator debit cards with biometric toggle controls, custom swap/cashout calculators, and the new cinematic Earth Zoom entry boot screen.",
+    color: "#FF3399",
+    icon: "flash",
+    release_notes: {
+      features: [
+        { title: "Unified Monetization Hub", desc: "Combined Wallet and TwinCredits screen with side-by-side settled USD and TC grids.", icon: "wallet" },
+        { title: "Virtual Creator Cards", desc: "Auto-provisioning debit card triggers on creator mode, with persistent freeze states and simulated Apple Wallet additions.", icon: "credit-card" },
+        { title: "Quantum Cinematic Entry", desc: "Immersive boot sequence with pulsating atoms, kinetic logo orbs, and synced Earth zoom animations.", icon: "earth" },
+        { title: "Custom Valuations & Presets", desc: "Responsive calculators in cashout/swap modals with instant 50%/MAX shortcuts.", icon: "calculator" },
+        { title: "Hub Instant Pay Sweeps", desc: "Claim gamer stats and sweeps directly to settled cash balances with one tap.", icon: "lightning-bolt" }
+      ]
+    }
+  },
   {
     version: "2.9.6",
     title: "Spectral Hardening",

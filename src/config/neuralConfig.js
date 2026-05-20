@@ -15,6 +15,11 @@ export const NeuralConfigSchema = z.object({
     predictive_sync_enabled: z.boolean(),
     heartbeat_sync_ms: z.number(),
   }),
+  SYSTEM: z.object({
+    auto_play_video: z.boolean().default(false),
+    auto_scroll_enabled: z.boolean().default(false),
+    auto_scroll_speed: z.number().default(500),
+  }),
   HAPTICS: z.object({
     sync_enabled: z.boolean(),
     pulse_intensity: z.number().min(0).max(1),
@@ -108,6 +113,10 @@ export const NeuralConfigSchema = z.object({
       i_audio_manifest: z.any().nullable(),
       core_logo: z.any().nullable(),
     }),
+    VISUALS: z.object({
+      core_orb_video_enabled: z.boolean().default(true),
+      core_orb_video_uri: z.any().nullable().optional(),
+    }),
   });
 
 /**
@@ -124,6 +133,11 @@ const BASE_CONFIG = {
     experimental_nodes_enabled: true,
     predictive_sync_enabled: true,
     heartbeat_sync_ms: 500, // Reduced from 100ms to 500ms to save bandwidth
+  },
+  SYSTEM: {
+    auto_play_video: false,
+    auto_scroll_enabled: false,
+    auto_scroll_speed: 500,
   },
   HAPTICS: {
     sync_enabled: true,
@@ -166,21 +180,21 @@ const BASE_CONFIG = {
     vibe_sync_visuals: true,
   },
   GRAPHICS: {
-    render_tier: 'medium',
-    ray_tracing_enabled: false,
+    render_tier: 'ultra_4k',
+    ray_tracing_enabled: true,
     realistic_glow_enabled: true,
     ui_depth_enabled: true,
     spatial_ui_enabled: true,
-    light_up_moments: false,
-    fps_limit: 60,
-    rendering_quality: 'medium',
-    fidelity_mode: 'balanced',
-    frame_rate_target: 60,
+    light_up_moments: true,
+    fps_limit: 120,
+    rendering_quality: 'ultra_4k',
+    fidelity_mode: 'fidelity',
+    frame_rate_target: 120,
     blur_enabled: true,
     anti_aliasing_enabled: true,
-    shadow_quality: 'medium',
-    particle_limit: 500,
-    dynamic_body_reflections: false,
+    shadow_quality: 'high',
+    particle_limit: 1000,
+    dynamic_body_reflections: true,
   },
   THREE_D_UI: {
     definition: "A 3D user interface (3D UI) allows users to interact with digital data and graphical objects within a three-dimensional spatial environment.",
@@ -217,6 +231,10 @@ const BASE_CONFIG = {
     ambient_audio: null,
     i_audio_manifest: require('../../assets/newnotification-09-352705.mp3'),
     core_logo: require('../../assets/core_neural_logo.png'),
+  },
+  VISUALS: {
+    core_orb_video_enabled: true,
+    core_orb_video_uri: null,
   }
 };
 

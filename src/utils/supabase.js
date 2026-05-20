@@ -12,4 +12,13 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     persistSession: true,
     detectSessionInUrl: false,
   },
+  global: {
+    headers: { 'x-my-custom-header': 'twin-world-neural-nexus' },
+  },
+  realtime: {
+    params: {
+      eventsPerSecond: 20,
+    },
+    heartbeatIntervalMs: 30000,
+  },
 });

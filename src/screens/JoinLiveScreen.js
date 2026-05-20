@@ -67,142 +67,35 @@ export default function JoinLiveScreen({ route, navigation }) {
       setError(null);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-      // A: Direct Request to the Broadcaster Gateway
-      const res = await fetch("https://YOUR_BACKEND_URL/join-live", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          liveRoomId,
-          userId,
-        }),
+      console.log("[Quantum Link] Requesting entry via edge gateway...");
+
+      // Call the join-live edge function to get token and connection parameters
+      const { data: edgeData, error: edgeError } = await supabase.functions.invoke('join-live', {
+        body: { liveRoomId, userId }
       });
 
-      const data = await res.json();
+      if (edgeError) throw new Error("Gateway refused connection: " + edgeError.message);
+      if (!edgeData?.channelName) throw new Error("Invalid live room");
 
-      if (!res.ok) {
-        throw new Error(data.message || "Failed to join live room");
-      }
-
-      setLiveData(data);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      console.log("[Quantum Link] JOIN CONFIRMED");
 
-      // C: REAL TIME SOCKET JOIN
-      console.log(`[Socket.io] Connecting to live room socket at: https://YOUR_BACKEND_URL`);
-      const socket = io("https://YOUR_BACKEND_URL", {
-        transports: ['websocket'],
-        forceNew: true,
+      navigation.replace("VideoCall", {
+        channelName: edgeData.channelName,
+        streamId: edgeData.streamId || liveRoomId,
+        isLive: true,
+        isHost: false,
+        viewerCount: edgeData.viewerCount,
+        hostId: edgeData.hostId,
+        rtcToken: edgeData.rtcToken,
+        otherUser: edgeData.hostProfile,
+        role: edgeData.role
       });
 
-      await new Promise((resolve) => {
-        let hasNavigated = false;
-
-        const navigateToCall = () => {
-          if (hasNavigated) return;
-          hasNavigated = true;
-          navigation.replace("VideoCall", {
-            channelName: data.streamUrl || `live_${liveRoomId}`,
-            streamId: liveRoomId,
-            isLive: true,
-            isHost: false,
-            otherUser: data.host,
-            viewerCount: data.viewerCount,
-          });
-        };
-
-        const timeout = setTimeout(() => {
-          console.warn("[Socket.io] Connection timeout. Bypassing socket gateway for resilient playback...");
-          navigateToCall();
-          resolve();
-        }, 4000);
-
-        socket.on('connect', () => {
-          console.log("[Socket.io] Real-time socket connected successfully!");
-          
-          // STEP 1: connect to live room socket
-          socket.emit("join-live", {
-            liveRoomId,
-            userId,
-          });
-        });
-
-        // Server confirms viewer joined successfully
-        socket.on('live-joined', () => {
-          console.log("[Socket.io] Server confirmed viewer joined.");
-          clearTimeout(timeout);
-          navigateToCall();
-          resolve();
-        });
-
-        socket.on('connect_error', (error) => {
-          console.warn("[Socket.io] Connection error:", error.message);
-          clearTimeout(timeout);
-          navigateToCall();
-          resolve(); // Bypass for resilient fallback during sandboxed testing
-        });
-      });
     } catch (err) {
-      console.log("[Quantum Link] Direct HTTP tunnel offline. Resolving database frequency via Supabase...");
-
-      // B: Resilient Fallback - Pull direct from real-time database records with host profile
-      try {
-        const { data: streamData, error: dbError } = await supabase
-          .from('live_streams')
-          .select('*, profiles:user_id(*)')
-          .eq('id', liveRoomId)
-          .single();
-
-        if (dbError || !streamData) {
-          throw new Error("This live dimension has ended or is unavailable.");
-        }
-
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-
-        // C: REAL TIME SOCKET JOIN (FALLBACK)
-        console.log(`[Realtime Socket] Connecting to fallback websocket: live:${liveRoomId}`);
-        const fallbackChannel = supabase.channel(`live:${liveRoomId}`, {
-          config: {
-            presence: { key: `${userId}-${Date.now()}-fallback` },
-          },
-        });
-
-        await new Promise((resolve, reject) => {
-          const timeout = setTimeout(() => {
-            console.warn("[Realtime Socket] Fallback timeout. Proceeding...");
-            resolve();
-          }, 4000);
-
-          fallbackChannel.subscribe(async (status) => {
-            if (status === 'SUBSCRIBED') {
-              clearTimeout(timeout);
-              console.log("[Realtime Socket] Fallback server confirmed viewer joined.");
-              try {
-                await fallbackChannel.track({
-                  user_id: userId,
-                  joined_at: new Date().toISOString(),
-                });
-              } catch (_) {}
-              resolve();
-            } else if (status === 'CHANNEL_ERROR' || status === 'CLOSED') {
-              clearTimeout(timeout);
-              reject(new Error("Fallback socket handshake refused."));
-            }
-          });
-        });
-
-        navigation.replace("VideoCall", {
-          channelName: streamData.channel_name,
-          streamId: liveRoomId,
-          isLive: true,
-          isHost: false,
-          otherUser: streamData.profiles,
-          viewerCount: streamData.viewer_count,
-        });
-      } catch (fallbackErr) {
-        setError(fallbackErr.message || "Quantum synchronization failure.");
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      }
+      console.error("[JoinLiveScreen] Gateway Sync Error:", err);
+      setError(err.message || "Quantum synchronization failure.");
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
       setLoading(false);
     }

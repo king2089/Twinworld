@@ -208,6 +208,57 @@ const VideoItem = React.memo(({
     checkFollowStatus 
   } = useVideoStore();
 
+  const renderCaption = (captionText) => {
+    if (!captionText) return null;
+    const regex = /(#[a-zA-Z0-9_\u0400-\u04FF]+|@[a-zA-Z0-9_]+)/g;
+    const parts = captionText.split(regex);
+    
+    return parts.map((part, index) => {
+      if (part.startsWith('#')) {
+        const query = part.substring(1);
+        return (
+          <Text 
+            key={index} 
+            style={{ color: '#00CCFF', fontWeight: '800' }}
+            onPress={() => {
+              navigation?.navigate('MainTabs', {
+                screen: 'Discover',
+                params: { hashtagSearch: query }
+              });
+            }}
+          >
+            {part}
+          </Text>
+        );
+      } else if (part.startsWith('@')) {
+        const username = part.substring(1);
+        return (
+          <Text 
+            key={index} 
+            style={{ color: '#FF3399', fontWeight: '800' }}
+            onPress={async () => {
+              try {
+                const { data, error } = await supabase
+                  .from('profiles')
+                  .select('id')
+                  .eq('username', username.toLowerCase())
+                  .single();
+                if (!error && data) {
+                  navigation?.navigate('UserProfile', { userId: data.id });
+                }
+              } catch (e) {
+                console.log('Mention navigation failed', e);
+              }
+            }}
+          >
+            {part}
+          </Text>
+        );
+      }
+      return <Text key={index} style={{ color: '#fff' }}>{part}</Text>;
+    });
+  };
+
   // Neural Dimension Detection: Optimized for Z Fold, Tablets, and Large Screens
   const isLargeScreen = windowWidth > 600; 
   const isLandscape = windowWidth > windowHeight;
@@ -236,7 +287,8 @@ const VideoItem = React.memo(({
       p.setSpatialAudioEnabled(true);
     }
 
-    const shouldAutoPlay = (profile?.autoplay_enabled !== false);
+    const globalAutoPlay = config.SYSTEM?.auto_play_video ?? false;
+    const shouldAutoPlay = profile?.autoplay_enabled !== undefined ? profile.autoplay_enabled : globalAutoPlay;
     if (isActive && !initialIsPaused && shouldAutoPlay) {
       p.play();
     }
@@ -256,7 +308,8 @@ const VideoItem = React.memo(({
     if (!player || !onAutoScroll || !isActive) return;
     
     const subscription = player.addListener('playToEnd', () => {
-      const isAutoScrollEnabled = (profile?.auto_scroll_enabled !== false);
+      const globalAutoScroll = config.SYSTEM?.auto_scroll_enabled ?? false;
+      const isAutoScrollEnabled = profile?.auto_scroll_enabled !== undefined ? profile.auto_scroll_enabled : globalAutoScroll;
       
       if (isAutoScrollEnabled) {
         console.log(`[Neural Link] Auto-Scroll Manifested: Navigating to next vibe.`);
@@ -280,7 +333,7 @@ const VideoItem = React.memo(({
     });
     
     return () => subscription.remove();
-  }, [player, onAutoScroll, isActive, profile?.auto_scroll_enabled]);
+  }, [player, onAutoScroll, isActive, profile?.auto_scroll_enabled, config.SYSTEM?.auto_scroll_enabled]);
 
   const [isPaused, setIsPaused] = useState(false);
   const [liked, setLiked] = useState(false);
@@ -303,6 +356,7 @@ const VideoItem = React.memo(({
   const [showComments, setShowComments] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showGiftSheet, setShowGiftSheet] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showStatusIcon, setShowStatusIcon] = useState(false);
   const [isWarmingUp, setIsWarmingUp] = useState(true); // Neural Warmup State
   const statusIconScale = useRef(new Animated.Value(0)).current;
@@ -346,6 +400,7 @@ const VideoItem = React.memo(({
   const likeAuraOpacity = useRef(new Animated.Value(0)).current;
   const lastTap = useRef(0);
   const viewRecorded = useRef(false);
+  const giftChannelRef = useRef(null);
   
   const [isFollowing, setIsFollowing] = useState(false);
   const [bursts, setBursts] = useState([]);
@@ -674,7 +729,12 @@ const VideoItem = React.memo(({
       if (success) {
         // Broadcast the gift real-time via WebSocket broadcast
         try {
-          await supabase.channel(`vibe-gifts:${video.id}`).send({
+          const channelInstance = giftChannelRef.current || supabase.channel(`vibe-gifts:${video.id}`, {
+            config: { broadcast: { self: true, ack: false } }
+          });
+          giftChannelRef.current = channelInstance;
+
+          await channelInstance.send({
             type: 'broadcast',
             event: 'gift_sent',
             payload: {
@@ -701,7 +761,12 @@ const VideoItem = React.memo(({
   useEffect(() => {
     if (!isActive) return;
 
-    const channel = supabase.channel(`vibe-gifts:${video.id}`);
+    const channel = supabase.channel(`vibe-gifts:${video.id}`, {
+      config: {
+        broadcast: { self: true, ack: false }
+      }
+    });
+    giftChannelRef.current = channel;
 
     channel
       .on('broadcast', { event: 'gift_sent' }, ({ payload }) => {
@@ -723,6 +788,7 @@ const VideoItem = React.memo(({
 
     return () => {
       supabase.removeChannel(channel);
+      giftChannelRef.current = null;
     };
   }, [isActive, video.id]);
 
@@ -974,14 +1040,25 @@ const VideoItem = React.memo(({
             </View>
           ) : (
             player && player.status !== 'error' && (
-              <VideoView
-                key={video.id}
-                player={player}
-                style={styles.video}
-                contentFit="contain"
-                fullscreenOptions={{ enabled: false }}
-                allowsPictureInPicture={false}
-              />
+              <View style={StyleSheet.absoluteFill}>
+                <VideoView
+                  key={video.id}
+                  player={player}
+                  style={styles.video}
+                  contentFit="contain"
+                  fullscreenOptions={{ enabled: false }}
+                  allowsPictureInPicture={false}
+                />
+                
+                {/* Phase 1 Optimization: High-Fidelity Loading Cover Overlay */}
+                {player.status !== 'readyToPlay' && (
+                  <Image
+                    source={{ uri: video.thumbnail_url || video.cover || DEFAULT_VIDEO_THUMB }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="cover"
+                  />
+                )}
+              </View>
             )
           )}
 
@@ -1133,7 +1210,7 @@ const VideoItem = React.memo(({
               </View>
             </View>
 
-            <Text style={styles.landscapeDescription}>{video.caption}</Text>
+            <Text style={styles.landscapeDescription}>{renderCaption(video.caption)}</Text>
             
             <View style={styles.landscapeMusicRow}>
               <AudioVisualizer 
@@ -1210,7 +1287,7 @@ const VideoItem = React.memo(({
                 </TouchableOpacity>
                 <SynergyHUD viewCount={video.views} isActive={isActive} />
                 <Text style={styles.description} numberOfLines={2}>
-                  {video.caption}
+                  {renderCaption(video.caption)}
                 </Text>
                 
                 {/* Location Manifest if present */}
@@ -1289,15 +1366,14 @@ const VideoItem = React.memo(({
 
                 <TouchableOpacity 
                   style={styles.pillarAction} 
-                  onPress={() => setShowGiftSheet(true)}
-                  onLongPress={() => {
+                  onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                    setShowQuickGifts(true);
+                    setShowMoreMenu(true);
                   }}
                 >
-                   <LinearGradient colors={['#FFD700', '#FFA500']} style={styles.giftIconBg}>
-                      <Ionicons name="gift" size={18} color="#000" />
-                   </LinearGradient>
+                  <View style={styles.iconContainer}>
+                    <Ionicons name="ellipsis-horizontal" size={30} color="#fff" />
+                  </View>
                 </TouchableOpacity>
 
 
@@ -1371,6 +1447,14 @@ const VideoItem = React.memo(({
         onClose={() => setShowGiftSheet(false)} 
         title="Neural Gifting"
         type="gifts"
+        videoId={video.id}
+        videoOwnerId={video.user_id}
+      />
+      <EngagementSheet 
+        visible={showMoreMenu} 
+        onClose={() => setShowMoreMenu(false)} 
+        title="More Options"
+        type="more_menu"
         videoId={video.id}
         videoOwnerId={video.user_id}
       />

@@ -7,12 +7,19 @@ import { DEFAULT_AVATAR } from '../constants/media';
  * A robust wrapper for profile pictures that automatically falls back to 
  * the DEFAULT_AVATAR if the primary URI is invalid, broken, or insecure.
  */
-export default function SafeAvatar({ uri, style }) {
+export default function SafeAvatar({ uri, style, seed }) {
   const [failed, setFailed] = useState(false);
+
+  const fallbackUri = useMemo(() => {
+    if (seed) {
+      return `https://api.dicebear.com/7.x/bottts/png?seed=${encodeURIComponent(seed)}`;
+    }
+    return DEFAULT_AVATAR;
+  }, [seed]);
 
   const source = useMemo(() => {
     // 1. Failure Fallback
-    if (failed) return { uri: DEFAULT_AVATAR };
+    if (failed) return { uri: fallbackUri };
 
     // 2. Local Asset Manifestation (require)
     if (typeof uri === 'number' || (typeof uri === 'object' && uri?.testUri)) {
@@ -25,8 +32,8 @@ export default function SafeAvatar({ uri, style }) {
     }
 
     // 4. Final Fallback
-    return { uri: DEFAULT_AVATAR };
-  }, [uri, failed]);
+    return { uri: fallbackUri };
+  }, [uri, failed, fallbackUri]);
 
   return (
     <Image

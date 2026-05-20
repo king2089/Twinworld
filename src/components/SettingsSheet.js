@@ -43,25 +43,28 @@ const SETTING_CATEGORIES = [
   { id: 'access', icon: 'power-outline', label: 'ACCESS', color: '#FF453a' },
 ];
 
-const SettingItem = ({ icon, label, action, color, colors, rightElement = null }) => (
-  <TouchableOpacity 
-    style={styles.optionItem}
-    onPress={() => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      if (typeof action === 'function') {
-        action();
-      } else {
-        console.warn(`[Neural Config] Node action undefined for ${label}`);
-      }
-    }}
-  >
-    <View style={styles.optionLeft}>
-      <Ionicons name={icon} size={22} color={color || colors.textPrimary} />
-      <Text style={[styles.optionLabel, { color: color || colors.textPrimary }]}>{label}</Text>
-    </View>
-    {rightElement || <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.3)" />}
-  </TouchableOpacity>
-);
+const SettingItem = ({ icon, label, action, color, colors, rightElement = null, index = 0 }) => {
+  const itemColor = color || (index % 2 === 0 ? '#00CCFF' : '#FF3399');
+  return (
+    <TouchableOpacity 
+      style={styles.optionItem}
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        if (typeof action === 'function') {
+          action();
+        } else {
+          console.warn(`[Neural Config] Node action undefined for ${label}`);
+        }
+      }}
+    >
+      <View style={styles.optionLeft}>
+        <Ionicons name={icon} size={22} color={itemColor} />
+        <Text style={[styles.optionLabel, { color: itemColor }]}>{label}</Text>
+      </View>
+      {rightElement || <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.3)" />}
+    </TouchableOpacity>
+  );
+};
 
 const SettingsSheet = ({ 
   visible, 
@@ -81,7 +84,6 @@ const SettingsSheet = ({
   onCookies = () => {},
   onSystemsStatus,
   onUpdateCommandCenter,
-  onTestSync,
   navigation
 }) => {
   const { width, height } = useWindowDimensions();
@@ -101,6 +103,41 @@ const SettingsSheet = ({
   const animValue = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(height)).current;
   const [showRenderingHub, setShowRenderingHub] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const [guideStep, setGuideStep] = useState(0);
+
+  const guideSteps = [
+    {
+      icon: 'planet-outline',
+      title: 'WELCOME TO TWIN WORLD',
+      subtitle: 'MANIFEST YOUR VIBE',
+      description: 'Twin World is a spatial, visual social dimension designed to synchronize your frequency. Share vertical video nodes, build private subscriber rings, and express your creative vibe.',
+      color: '#00CCFF'
+    },
+    {
+      icon: 'compass-outline',
+      title: 'DYNAMIC NAVIGATION',
+      subtitle: 'SEAMLESS EXPLORATION',
+      description: 'Swipe vertically on the main feed to discover recommendation nodes. Tap a user’s aura-ring avatar to view their active stories. Tap "Edit Identity" in your profile to customize your custom bio badges.',
+      color: '#7B2FFF'
+    },
+    {
+      icon: 'ellipsis-horizontal-circle-outline',
+      title: 'THE THREE-DOT MENU',
+      subtitle: 'PROFILE OPTIONS & SECURITY',
+      description: 'When viewing another node profile, the top-right three-dot menu gives you direct access to block the user securely. Direct messaging is also immediately available side-by-side with follow buttons.',
+      color: '#FF3399'
+    },
+    {
+      icon: 'settings-outline',
+      title: 'CALIBRATING SETTINGS',
+      subtitle: 'IMMERSE YOUR FREQUENCY',
+      description: 'Tap the Settings icon on your profile to customize your immersion. Adjust high-fidelity spatial sound frequencies, toggle ray-tracing quality overrides, configure Face ID authentication, or summon your AI Twin.',
+      color: '#00FFCC'
+    }
+  ];
+
+  const currentGuide = guideSteps[guideStep];
 
   const player = useVideoPlayer(config.ASSETS.featured_video, (player) => {
     player.loop = true;
@@ -289,7 +326,7 @@ const SettingsSheet = ({
           />
           <Text style={[
             styles.tabLabel, 
-            { color: activeCategory === cat.id ? '#fff' : 'rgba(255,255,255,0.4)' }
+            { color: activeCategory === cat.id ? cat.color : 'rgba(255,255,255,0.4)' }
           ]}>
             {cat.label}
           </Text>
@@ -305,58 +342,59 @@ const SettingsSheet = ({
     <View style={styles.subMenuContainer}>
       <NeuralBlur intensity={40} tint="dark" style={styles.subMenuHeaderBlur}>
         <TouchableOpacity style={styles.backToOrbit} onPress={() => { useHapticStore.getState().trigger('light'); setActiveCategory(null); }}>
-          <Ionicons name="apps-outline" size={20} color={vibe.primary} />
-          <Text style={[styles.backToOrbitText, { color: vibe.primary }]}>RETURN TO HUB</Text>
+          <Ionicons name="apps-outline" size={20} color="#00CCFF" />
+          <Text style={[styles.backToOrbitText, { color: '#00CCFF' }]}>RETURN TO HUB</Text>
         </TouchableOpacity>
-        <Text style={styles.categoryTitle}>{activeCategory?.toUpperCase()}</Text>
+        <Text style={[styles.categoryTitle, { color: '#FF3399' }]}>{activeCategory?.toUpperCase()}</Text>
       </NeuralBlur>
       <CategoryTabs />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, { paddingTop: 10 }]}>
         <View style={styles.holographicList}>
           {activeCategory === 'identity' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Profile Identity</Text>
-              <SettingItem icon="person-outline" label="Edit Profile" action={() => handleNavigation(onEditProfile)} colors={colors} />
-              <SettingItem icon="cube-outline" label="Creator Portal" action={() => handleNavigation(onCreatorPortal)} colors={colors} />
-              <SettingItem icon="stats-chart-outline" label="Neural Analytics" action={() => handleNavigation(onCreatorAnalytics)} colors={colors} />
-              <SettingItem icon="pulse-outline" label="Frequency Pulse" action={() => handleNavigation(onFrequencyPulse)} colors={colors} />
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Profile Identity</Text>
+              <SettingItem index={0} icon="person-outline" label="Edit Profile" action={() => handleNavigation(onEditProfile)} colors={colors} />
+              <SettingItem index={1} icon="cube-outline" label="Creator Portal" action={() => handleNavigation(onCreatorPortal)} colors={colors} />
+              <SettingItem index={2} icon="stats-chart-outline" label="Neural Analytics" action={() => handleNavigation(onCreatorAnalytics)} colors={colors} />
+              <SettingItem index={3} icon="pulse-outline" label="Frequency Pulse" action={() => handleNavigation(onFrequencyPulse)} colors={colors} />
             </>
           )}
           {activeCategory === 'artist' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Artist Protocols</Text>
-              <SettingItem icon="radio-outline" label="Artist Mode" action={async () => {
+              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>Artist Protocols</Text>
+              <SettingItem index={0} icon="radio-outline" label="Artist Mode" action={async () => {
                 const newState = !profile?.artist_mode_active;
                 await updateProfile({ ...profile, artist_mode_active: newState });
                 useHapticStore.getState().trigger('success');
               }} colors={colors} rightElement={
-                <View style={[styles.toggleTrack, { backgroundColor: profile?.artist_mode_active ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
+                <View style={[styles.toggleTrack, { backgroundColor: vibe.primary }]}>
                   <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: profile?.artist_mode_active ? 20 : 0 }] }]} />
                 </View>
               } />
-              <SettingItem icon="mic-outline" label="Artist Portal" action={() => handleNavigation(onArtistPortal)} colors={colors} />
+              <SettingItem index={1} icon="mic-outline" label="Artist Portal" action={() => handleNavigation(onArtistPortal)} colors={colors} />
             </>
           )}
           {activeCategory === 'blogger' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Blogger Protocols</Text>
-              <SettingItem icon="grid-outline" label="Blogger Dashboard" action={() => handleNavigation(() => navigation.navigate('BloggerDashboard'))} colors={colors} />
-              <SettingItem icon="flash-outline" label="Synergy Optimization" action={() => {}} colors={colors} />
-              <SettingItem icon="reader-outline" label="Content Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Blogger Protocols</Text>
+              <SettingItem index={0} icon="grid-outline" label="Blogger Dashboard" action={() => handleNavigation(() => navigation.navigate('BloggerDashboard'))} colors={colors} />
+              <SettingItem index={1} icon="flash-outline" label="Synergy Optimization" action={() => {}} colors={colors} />
+              <SettingItem index={2} icon="reader-outline" label="Content Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
             </>
           )}
           {activeCategory === 'support' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Neural Support</Text>
-              <SettingItem icon="help-circle-outline" label="Help Center" action={() => handleNavigation(onHelpCenter)} colors={colors} />
-              <SettingItem icon="chatbubbles-outline" label="Twin AI Assistant" action={() => handleNavigation(() => navigation.navigate('TwinAI', { mode: 'support' }))} colors={colors} />
-              <SettingItem icon="reader-outline" label="Community Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
+              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>Neural Support</Text>
+              <SettingItem index={0} icon="rocket-outline" label="Get Started Guide" action={() => { useHapticStore.getState().trigger('success'); setShowGuide(true); setGuideStep(0); }} colors={colors} />
+              <SettingItem index={1} icon="help-circle-outline" label="Help Center" action={() => handleNavigation(onHelpCenter)} colors={colors} />
+              <SettingItem index={2} icon="chatbubbles-outline" label="Twin AI Assistant" action={() => handleNavigation(() => navigation.navigate('TwinAI', { mode: 'support' }))} colors={colors} />
+              <SettingItem index={3} icon="reader-outline" label="Community Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
             </>
           )}
           {activeCategory === 'audio' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Neural Audio Engine</Text>
-              <SettingItem icon="musical-note-outline" label="Neural Music" action={() => {
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Neural Audio Engine</Text>
+              <SettingItem index={0} icon="musical-note-outline" label="Neural Music" action={() => {
                 const newState = !config.AUDIO?.music_enabled;
                 updateConfig('AUDIO', { music_enabled: newState });
                 updateProfile({ music_enabled: newState });
@@ -367,7 +405,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <Text style={[styles.sectionHeader, { color: vibe.primary, marginTop: 20 }]}>Volume Calibration</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Volume Calibration</Text>
               <View style={styles.themeRow}>
                 {[0, 0.25, 0.5, 0.75, 1].map(vol => (
                   <TouchableOpacity 
@@ -384,7 +422,7 @@ const SettingsSheet = ({
                 ))}
               </View>
 
-              <SettingItem icon="pulse-outline" label="Intelligent Audio Sync" action={() => {
+              <SettingItem index={1} icon="pulse-outline" label="Intelligent Audio Sync" action={() => {
                 const newState = !config.AUDIO?.i_audio_sync_enabled;
                 updateConfig('AUDIO', { i_audio_sync_enabled: newState });
                 updateProfile({ i_audio_sync_enabled: newState });
@@ -395,7 +433,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem icon="options-outline" label="Adaptive Normalization" action={() => {
+              <SettingItem index={2} icon="options-outline" label="Adaptive Normalization" action={() => {
                 const newState = !config.AUDIO?.adaptive_normalization;
                 updateConfig('AUDIO', { adaptive_normalization: newState });
                 updateProfile({ adaptive_normalization: newState });
@@ -406,7 +444,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <Text style={[styles.sectionHeader, { color: vibe.primary, marginTop: 20 }]}>Neural Transitions</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>Neural Transitions</Text>
               <View style={styles.themeRow}>
                 {[0, 250, 500, 1000].map(ms => (
                   <TouchableOpacity 
@@ -423,7 +461,7 @@ const SettingsSheet = ({
                 ))}
               </View>
 
-              <Text style={[styles.sectionHeader, { color: vibe.primary, marginTop: 20 }]}>Dimensional Reverb</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Dimensional Reverb</Text>
               <View style={styles.hapticProfileGrid}>
                 {['none', 'room', 'hall', 'cathedral', 'void'].map(r => (
                   <TouchableOpacity 
@@ -440,7 +478,7 @@ const SettingsSheet = ({
                 ))}
               </View>
               
-              <Text style={[styles.sectionHeader, { color: vibe.primary, marginTop: 20 }]}>Spatial Fidelity</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>Spatial Fidelity</Text>
               <View style={styles.themeRow}>
                 {[44100, 48000, 96000].map(freq => (
                   <TouchableOpacity 
@@ -456,7 +494,7 @@ const SettingsSheet = ({
                 ))}
               </View>
 
-              <SettingItem icon="volume-high-outline" label="Noise Reduction" action={() => {
+              <SettingItem index={3} icon="volume-high-outline" label="Noise Reduction" action={() => {
                 updateConfig('AUDIO', { neural_noise_reduction: !config.AUDIO?.neural_noise_reduction });
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               }} colors={colors} rightElement={
@@ -465,8 +503,8 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <Text style={[styles.sectionHeader, { color: vibe.primary, marginTop: 20 }]}>Omni-Vision Protocols</Text>
-              <SettingItem icon="film-outline" label="Cinematic Gating (21:9)" action={() => {
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Omni-Vision Protocols</Text>
+              <SettingItem index={4} icon="film-outline" label="Cinematic Gating (21:9)" action={() => {
                 const newState = !config.AUDIO?.cinematic_mode;
                 updateConfig('AUDIO', { cinematic_mode: newState });
                 updateProfile({ cinematic_mode: newState });
@@ -477,7 +515,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem icon="color-palette-outline" label="Vibe-Sync Visuals" action={() => {
+              <SettingItem index={5} icon="color-palette-outline" label="Vibe-Sync Visuals" action={() => {
                 const newState = !config.AUDIO?.vibe_sync_visuals;
                 updateConfig('AUDIO', { vibe_sync_visuals: newState });
                 updateProfile({ vibe_sync_visuals: newState });
@@ -491,7 +529,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'graphics' && (
             <>
-              <Text style={[styles.sectionHeader, { color: vibe.primary }]}>Fidelity Presets</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Fidelity Presets</Text>
               <View style={styles.hapticProfileGrid}>
                 {['performance', 'balanced', 'fidelity'].map(m => (
                   <TouchableOpacity 
@@ -516,7 +554,7 @@ const SettingsSheet = ({
                 ))}
               </View>
  
-              <Text style={[styles.sectionHeader, { color: colors.textMuted, marginTop: 15 }]}>Quality Overrides</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 15 }]}>Quality Overrides</Text>
               <View style={styles.hapticProfileGrid}>
                 {['low', 'medium', 'high', 'ultra_4k'].map(t => (
                   <TouchableOpacity 
@@ -533,7 +571,7 @@ const SettingsSheet = ({
                 ))}
               </View>
  
-              <SettingItem icon="flash-outline" label="Ray Tracing Simulation" action={() => {
+              <SettingItem index={0} icon="flash-outline" label="Ray Tracing Simulation" action={() => {
                 const newState = !config.GRAPHICS?.ray_tracing_enabled;
                 updateConfig('GRAPHICS', { ray_tracing_enabled: newState });
                 updateProfile({ ray_tracing_enabled: newState });
@@ -544,7 +582,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem icon="body-outline" label="Dynamic Reflections" action={() => {
+              <SettingItem index={1} icon="body-outline" label="Dynamic Reflections" action={() => {
                 const newState = !config.GRAPHICS?.dynamic_body_reflections;
                 updateConfig('GRAPHICS', { dynamic_body_reflections: newState });
                 updateProfile({ dynamic_body_reflections: newState });
@@ -555,7 +593,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem icon="sunny-outline" label="Light Up Your Moments" action={() => {
+              <SettingItem index={2} icon="sunny-outline" label="Light Up Your Moments" action={() => {
                 const newState = !config.GRAPHICS?.light_up_moments;
                 updateConfig('GRAPHICS', { light_up_moments: newState });
                 updateProfile({ light_up_moments: newState });
@@ -566,7 +604,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem icon="cube-outline" label="3D UI Depth" action={() => {
+              <SettingItem index={3} icon="cube-outline" label="3D UI Depth" action={() => {
                 const newState = !config.GRAPHICS?.ui_depth_enabled;
                 updateConfig('GRAPHICS', { ui_depth_enabled: newState });
                 updateProfile({ ui_depth_enabled: newState });
@@ -577,7 +615,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem icon="sparkles-outline" label="Realistic Glow" action={() => {
+              <SettingItem index={4} icon="sparkles-outline" label="Realistic Glow" action={() => {
                 const newState = !config.GRAPHICS?.realistic_glow_enabled;
                 updateConfig('GRAPHICS', { realistic_glow_enabled: newState });
                 updateProfile({ realistic_glow_enabled: newState });
@@ -588,7 +626,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem icon="cube-outline" label="Spatial 3D UI" action={() => {
+              <SettingItem index={5} icon="cube-outline" label="Spatial 3D UI" action={() => {
                 const newState = !config.THREE_D_UI?.spatial_interaction_active;
                 updateConfig('THREE_D_UI', { spatial_interaction_active: newState });
                 updateProfile({ spatial_ui_enabled: newState });
@@ -603,8 +641,9 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'haptic' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Neural Security</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Neural Security</Text>
               <SettingItem 
+                index={0}
                 icon="finger-print-outline" 
                 label={Platform.OS === 'ios' ? 'Face ID / Touch ID' : 'Biometric Auth'} 
                 action={async () => {
@@ -641,7 +680,7 @@ const SettingsSheet = ({
                 }
               />
 
-              <Text style={[styles.sectionHeader, { color: colors.textMuted, marginTop: 20 }]}>Spatial Haptics</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Spatial Haptics</Text>
               <View style={styles.hapticProfileGrid}>
                 {['serene', 'kinetic', 'aggressive'].map(p => (
                   <TouchableOpacity key={p} style={[styles.hapticPill, hapticProfile === p && { backgroundColor: vibe.primary }]} onPress={() => { setHapticProfile(p); setTimeout(() => useHapticStore.getState().trigger('success'), 100); }}>
@@ -649,24 +688,19 @@ const SettingsSheet = ({
                   </TouchableOpacity>
                 ))}
               </View>
-              <SettingItem icon="pulse-outline" label="Intensity Calibration" action={() => {}} colors={colors} />
+              <SettingItem index={1} icon="pulse-outline" label="Intensity Calibration" action={() => {}} colors={colors} />
             </>
           )}
           {activeCategory === 'system' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Dimensional Core</Text>
-              <SettingItem icon="sync-outline" label="Registry Audit" action={() => handleNavigation(onUpdateCommandCenter)} colors={colors} />
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Dimensional Core</Text>
+              <SettingItem index={0} icon="sync-outline" label="Registry Audit" action={() => handleNavigation(onUpdateCommandCenter)} colors={colors} />
               {user?.id === '6c845bf5-9005-4f40-a193-471241951551' && (
                 <TouchableOpacity onLongPress={() => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); Alert.alert('GOD MODE ACTIVE', 'Dimensional terminal unlocked.'); }} delayLongPress={2000}>
-                  <SettingItem icon="terminal-outline" label="System Terminal" action={() => {}} colors={colors} />
+                  <SettingItem index={1} icon="terminal-outline" label="System Terminal" action={() => {}} colors={colors} />
                 </TouchableOpacity>
               )}
-              <SettingItem icon="flask-outline" label="Neural Lab (Experimental)" action={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy); handleNavigation(() => navigation.navigate('NeuralLab')); }} colors={colors} rightElement={
-                  <View style={[styles.toggleTrack, { backgroundColor: vibe.primary }]}>
-                    <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: 20 }] }]} />
-                  </View>
-                } />
-              <SettingItem icon="notifications-outline" label="Push Notifications" action={async () => {
+              <SettingItem index={2} icon="notifications-outline" label="Push Notifications" action={async () => {
                 const newState = !profile?.notifications_enabled;
                 if (newState) {
                   const token = await notificationService.registerForPushNotificationsAsync(user.id);
@@ -683,7 +717,7 @@ const SettingsSheet = ({
                   <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: profile?.notifications_enabled ? 20 : 0 }] }]} />
                 </View>
               } />
-              <SettingItem icon="play-circle-outline" label="Autoplay Videos" action={async () => {
+              <SettingItem index={3} icon="play-circle-outline" label="Autoplay Videos" action={async () => {
                 const newState = !profile?.autoplay_enabled;
                 await updateProfile({ ...profile, autoplay_enabled: newState });
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -692,38 +726,70 @@ const SettingsSheet = ({
                   <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: (profile?.autoplay_enabled !== false) ? 20 : 0 }] }]} />
                 </View>
               } />
-              <SettingItem icon="swap-vertical-outline" label="Auto-Scroll Feed" action={async () => {
+              <SettingItem index={4} icon="swap-vertical-outline" label="Auto-Scroll Feed" action={async () => {
                 const newState = !profile?.auto_scroll_enabled;
                 await updateProfile({ ...profile, auto_scroll_enabled: newState });
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               }} colors={colors} rightElement={
-                <View style={[styles.toggleTrack, { backgroundColor: profile?.auto_scroll_enabled !== false ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
-                  <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: (profile?.auto_scroll_enabled !== false) ? 20 : 0 }] }]} />
+                <View style={[styles.toggleTrack, { backgroundColor: profile?.auto_scroll_enabled ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
+                  <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: profile?.auto_scroll_enabled ? 20 : 0 }] }]} />
                 </View>
               } />
 
-              <Text style={[styles.sectionHeader, { color: vibe.primary, marginTop: 20 }]}>Neural Visuals</Text>
+              <SettingItem index={5} icon="hardware-chip-outline" label="Autonomous AI Curation" action={async () => {
+                const newState = !profile?.autonomous_curation_enabled;
+                await updateProfile({ ...profile, autonomous_curation_enabled: newState });
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+                Alert.alert("NEURAL AGENT PROTOCOL", newState ? "Twin AI authorized to publish optimized drafts to your channel." : "Autonomous publishing revoked.");
+              }} colors={colors} rightElement={
+                <View style={[styles.toggleTrack, { backgroundColor: profile?.autonomous_curation_enabled ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
+                  <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: profile?.autonomous_curation_enabled ? 20 : 0 }] }]} />
+                </View>
+              } />
+
               <SettingItem 
+                index={6} 
+                icon="speedometer-outline" 
+                label="Smart RAM AI Optimization" 
+                action={() => {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                  Alert.alert(
+                    "SMART RAM AI LOCK",
+                    `This safety protocol is locked ON to prevent thermal overheating and optimize physical memory footprint.\n\nDetected Tier: ${profile?.detected_device_tier === 'low-end' ? 'Low-End (Login Device)' : 'High-End Dimension'}\nMemory Profile: ${profile?.device_memory_gb ? profile.device_memory_gb + ' GB RAM' : 'Automatic Detect'}`
+                  );
+                }} 
+                colors={colors} 
+                rightElement={
+                  <View style={[styles.toggleTrack, { backgroundColor: vibe.primary, opacity: 0.6 }]}>
+                    <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: 20 }] }]} />
+                  </View>
+                } 
+              />
+
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Neural Visuals</Text>
+              <SettingItem 
+                index={8}
                 icon="videocam-outline" 
                 label="Core Orb Video" 
-                action={() => {
-                  updateConfig('VISUALS', { core_orb_video_enabled: !config.VISUALS?.core_orb_video_enabled });
+                action={async () => {
+                  const newState = profile?.core_orb_video_enabled !== false ? false : true;
+                  await updateProfile({ ...profile, core_orb_video_enabled: newState });
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                 }} 
                 colors={colors}
                 rightElement={
-                  <View style={[styles.toggleTrack, { backgroundColor: config.VISUALS?.core_orb_video_enabled ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
-                    <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: config.VISUALS?.core_orb_video_enabled ? 20 : 0 }] }]} />
+                  <View style={[styles.toggleTrack, { backgroundColor: (profile?.core_orb_video_enabled !== false) ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
+                    <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: (profile?.core_orb_video_enabled !== false) ? 20 : 0 }] }]} />
                   </View>
                 }
               />
 
-              <SettingItem icon="flash-outline" label="Test Neural Sync" action={() => handleNavigation(onTestSync)} colors={colors} />
-              
-              <Text style={[styles.sectionHeader, { color: vibe.primary, marginTop: 20 }]}>Experimental Manifestations</Text>
-              {Object.keys(config.EXPERIMENTAL_FLAGS).map(flag => (
+
+              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>Experimental Manifestations</Text>
+              {Object.keys(config.EXPERIMENTAL_FLAGS).map((flag, idx) => (
                 <SettingItem 
                   key={flag}
+                  index={idx + 10}
                   icon="flask-outline" 
                   label={flag.replace(/_/g, ' ').toUpperCase()} 
                   action={() => {
@@ -742,8 +808,8 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'privacy' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Neural Stealth</Text>
-              <SettingItem icon="eye-off-outline" label="Incognito Mode" action={async () => {
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Neural Stealth</Text>
+              <SettingItem index={0} icon="eye-off-outline" label="Incognito Mode" action={async () => {
                 const newState = !profile?.incognito_mode;
                 await updateProfile({ ...profile, incognito_mode: newState });
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -752,7 +818,7 @@ const SettingsSheet = ({
                   <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: profile?.incognito_mode ? 20 : 0 }] }]} />
                 </View>
               } />
-              <SettingItem icon="shield-outline" label="Private Profile" action={async () => {
+              <SettingItem index={1} icon="shield-outline" label="Private Profile" action={async () => {
                 const newState = !profile?.is_private_profile;
                 await updateProfile({ ...profile, is_private_profile: newState });
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -761,24 +827,24 @@ const SettingsSheet = ({
                   <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: profile?.is_private_profile ? 20 : 0 }] }]} />
                 </View>
               } />
-              <SettingItem icon="ban-outline" label="Blocked Nodes" action={() => handleNavigation(() => navigation.navigate('BlockedNodes'))} colors={colors} />
-              <SettingItem icon="text-outline" label="Muted Neural Keywords" action={() => {}} colors={colors} />
-              <SettingItem icon="lock-closed-outline" label="Privacy Settings" action={() => handleNavigation(onPrivacySettings)} colors={colors} />
+              <SettingItem index={2} icon="ban-outline" label="Blocked Nodes" action={() => handleNavigation(() => navigation.navigate('BlockedNodes'))} colors={colors} />
+              <SettingItem index={3} icon="text-outline" label="Muted Neural Keywords" action={() => {}} colors={colors} />
+              <SettingItem index={4} icon="lock-closed-outline" label="Privacy Settings" action={() => handleNavigation(onPrivacySettings)} colors={colors} />
             </>
           )}
           {activeCategory === 'legal' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Legal Artifacts</Text>
-              <SettingItem icon="document-text-outline" label="Terms of Service" action={() => handleNavigation(onTOS)} colors={colors} />
-              <SettingItem icon="shield-checkmark-outline" label="Privacy Policy" action={() => handleNavigation(onPrivacy)} colors={colors} />
-              <SettingItem icon="people-outline" label="Community Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
-              <SettingItem icon="code-slash-outline" label="Open Source Registry" action={() => handleNavigation(onOpenSource)} colors={colors} />
-              <SettingItem icon="shield-checkmark-outline" label="Cookie Registry" action={() => handleNavigation(onCookies)} colors={colors} />
+              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>Legal Artifacts</Text>
+              <SettingItem index={0} icon="document-text-outline" label="Terms of Service" action={() => handleNavigation(onTOS)} colors={colors} />
+              <SettingItem index={1} icon="shield-checkmark-outline" label="Privacy Policy" action={() => handleNavigation(onPrivacy)} colors={colors} />
+              <SettingItem index={2} icon="people-outline" label="Community Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
+              <SettingItem index={3} icon="code-slash-outline" label="Open Source Registry" action={() => handleNavigation(onOpenSource)} colors={colors} />
+              <SettingItem index={4} icon="shield-checkmark-outline" label="Cookie Registry" action={() => handleNavigation(onCookies)} colors={colors} />
             </>
           )}
           {activeCategory === 'access' && (
             <>
-              <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>Access Terminal</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Access Terminal</Text>
               <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut}>
                 <LinearGradient colors={['rgba(255,69,58,0.2)', 'rgba(255,69,58,0.05)']} style={styles.signOutGradient}>
                   <Text style={styles.signOutText}>TERMINATE SESSION</Text>
@@ -807,8 +873,8 @@ const SettingsSheet = ({
           <View style={[styles.ambientGlow, { bottom: -100, right: -100, backgroundColor: vibe.secondary + '05' }]} />
           <View style={[styles.header, { paddingTop: insets.top + 20 }]}>
             <View style={styles.headerTitleWrapper}>
-               <View style={[styles.headerStatusDot, { backgroundColor: vibe.accent }]} />
-               <Text style={styles.headerTitle}>NEURAL CONFIG V{config.VERSION}</Text>
+               <View style={[styles.headerStatusDot, { backgroundColor: '#FF3399' }]} />
+               <Text style={[styles.headerTitle, { color: '#00CCFF' }]}>NEURAL CONFIG V{config.VERSION}</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <NeuralBlur intensity={20} tint="light" style={styles.closeBlur}><Ionicons name="close" size={24} color="#fff" /></NeuralBlur>
@@ -824,6 +890,74 @@ const SettingsSheet = ({
         visible={showRenderingHub} 
         onClose={() => setShowRenderingHub(false)} 
       />
+      
+      {/* Dynamic Immersive Get Started Guide Modal */}
+      <Modal visible={showGuide} transparent animationType="fade" onRequestClose={() => setShowGuide(false)}>
+        <View style={styles.guideOverlay}>
+          <NeuralBlur intensity={95} tint="dark" style={StyleSheet.absoluteFill}>
+            <View style={[styles.ambientGlow, { top: -50, left: -50, backgroundColor: currentGuide.color + '15' }]} />
+            
+            <View style={[styles.guideHeader, { paddingTop: insets.top + 20 }]}>
+              <Text style={styles.guideStepIndicator}>STEP {guideStep + 1} OF {guideSteps.length}</Text>
+              <TouchableOpacity onPress={() => setShowGuide(false)} style={styles.guideCloseBtn}>
+                <Ionicons name="close" size={24} color="rgba(255,255,255,0.4)" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.guideBody}>
+              <View style={[styles.guideIconContainer, { borderColor: currentGuide.color + '44', shadowColor: currentGuide.color }]}>
+                <LinearGradient colors={[currentGuide.color + '22', 'transparent']} style={StyleSheet.absoluteFill} />
+                <Ionicons name={currentGuide.icon} size={64} color={currentGuide.color} />
+              </View>
+
+              <Text style={[styles.guideTitle, { color: currentGuide.color }]}>{currentGuide.title}</Text>
+              <Text style={styles.guideSubtitle}>{currentGuide.subtitle}</Text>
+              <Text style={styles.guideDescription}>{currentGuide.description}</Text>
+            </View>
+
+            <View style={[styles.guideFooter, { paddingBottom: insets.bottom + 30 }]}>
+              <View style={styles.guidePips}>
+                {guideSteps.map((_, i) => (
+                  <View 
+                    key={i} 
+                    style={[
+                      styles.guidePip, 
+                      { 
+                        backgroundColor: i === guideStep ? currentGuide.color : 'rgba(255,255,255,0.15)',
+                        width: i === guideStep ? 24 : 8 
+                      }
+                    ]} 
+                  />
+                ))}
+              </View>
+
+              <TouchableOpacity 
+                style={styles.guidePrimaryAction}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  if (guideStep < guideSteps.length - 1) {
+                    setGuideStep(guideStep + 1);
+                  } else {
+                    setShowGuide(false);
+                  }
+                }}
+              >
+                <LinearGradient 
+                  colors={[currentGuide.color, currentGuide.color === '#00CCFF' ? '#7B2FFF' : '#FF3399']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.guideActionGradient}
+                >
+                  <Text style={styles.guideActionText}>
+                    {guideStep < guideSteps.length - 1 ? 'CONTINUE SYNC' : 'ENTER TWIN WORLD'}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={16} color="#fff" />
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </NeuralBlur>
+        </View>
+      </Modal>
     </Modal>
   );
 };
@@ -882,6 +1016,106 @@ const styles = StyleSheet.create({
   deleteAccountText: { color: 'rgba(255,255,255,0.2)', fontSize: 10, fontWeight: '600', textDecorationLine: 'underline' },
   footerStatus: { position: 'absolute', bottom: 0, left: 0, right: 0, alignItems: 'center' },
   footerStatusText: { color: 'rgba(255,255,255,0.15)', fontSize: 8, fontWeight: '800', letterSpacing: 2 },
+  guideOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.85)',
+  },
+  guideHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  guideStepIndicator: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  guideCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  guideBody: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 30,
+    marginTop: -40,
+  },
+  guideIconContainer: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    borderWidth: 2,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 40,
+    overflow: 'hidden',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.3,
+    shadowRadius: 20,
+  },
+  guideTitle: {
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+    textAlign: 'center',
+  },
+  guideSubtitle: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 3,
+    marginTop: 8,
+    opacity: 0.6,
+  },
+  guideDescription: {
+    color: 'rgba(255,255,255,0.65)',
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: '500',
+    textAlign: 'center',
+    marginTop: 24,
+    paddingHorizontal: 10,
+  },
+  guideFooter: {
+    alignItems: 'center',
+    paddingHorizontal: 24,
+    gap: 30,
+  },
+  guidePips: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  guidePip: {
+    height: 8,
+    borderRadius: 4,
+  },
+  guidePrimaryAction: {
+    width: '100%',
+    height: 60,
+    borderRadius: 20,
+    overflow: 'hidden',
+  },
+  guideActionGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  guideActionText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
 });
 
 export default SettingsSheet;

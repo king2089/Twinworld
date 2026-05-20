@@ -310,7 +310,7 @@ const ArtistDetailScreen = ({ route, navigation }) => {
               vibe={vibe}
               colors={colors}
             />
-          ))})}
+          ))}
 
           <TouchableOpacity 
             style={styles.appleButton}

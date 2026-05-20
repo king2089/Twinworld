@@ -137,15 +137,24 @@ const GamerTournamentsScreen = ({ navigation }) => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                       try {
                         const entryFee = parseFloat(activeTournament.entryFee.toString().replace(/[^0-9.]/g, '')) || 0;
-                        const { data: stats } = await supabase.from('gamer_stats').select('current_balance').eq('user_id', profile.id).single();
-                        const currentBalance = parseFloat(stats?.current_balance || 0);
-                        if (currentBalance < entryFee) return Alert.alert("INSUFFICIENT FUNDS", `Entry fee: $${entryFee.toFixed(2)}`);
-                        const newBalance = (currentBalance - entryFee).toFixed(2);
-                        await supabase.from('tournament_participants').insert({ user_id: profile.id, tournament_id: activeTournament.id, paid_amount: entryFee });
-                        await supabase.from('gamer_stats').update({ current_balance: newBalance }).eq('user_id', profile.id);
-                        setIsJoined(true);
-                        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                      } catch (err) { console.error(err); }
+                        const { data, error } = await supabase.rpc('join_gamer_tournament', {
+                          p_user_id: profile.id,
+                          p_tournament_id: activeTournament.id,
+                          p_entry_fee: entryFee
+                        });
+
+                        if (error) throw error;
+
+                        if (data) {
+                          setIsJoined(true);
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                        } else {
+                          Alert.alert("REGISTRATION FAILED", "Insufficient balance to join tournament.");
+                        }
+                      } catch (err) {
+                        console.error(err);
+                        Alert.alert("REGISTRATION ERROR", err.message);
+                      }
                     }}
                   >
                     <Text style={styles.joinBtnText}>{isJoined ? 'REGISTERED' : 'JOIN NOW'}</Text>
@@ -153,20 +162,31 @@ const GamerTournamentsScreen = ({ navigation }) => {
                 </View>
               </View>
             </View>
-
+ 
             {/* Payout Logic Test */}
             {isJoined && !isWinner && (
               <TouchableOpacity 
                 style={styles.simulateWinBtn}
                 onPress={async () => {
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                  setIsWinner(true);
                   try {
-                    const { data: stats } = await supabase.from('gamer_stats').select('current_balance').eq('user_id', profile.id).single();
-                    const newBalance = (parseFloat(stats?.current_balance || 0) + 5000).toFixed(2);
-                    await supabase.from('gamer_stats').update({ current_balance: newBalance }).eq('user_id', profile.id);
-                    Alert.alert("NEURAL PAYOUT", "Congratulations! $5,000.00 transferred.");
-                  } catch (err) { console.error(err); }
+                    const { data, error } = await supabase.rpc('payout_gamer_tournament', {
+                      p_tournament_id: activeTournament.id,
+                      p_winner_id: profile.id,
+                      p_rank: 1,
+                      p_amount: 5000.00
+                    });
+
+                    if (error) throw error;
+
+                    if (data) {
+                      setIsWinner(true);
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      Alert.alert("NEURAL PAYOUT", "Congratulations! $5,000.00 secure winner prize pool transferred.");
+                    }
+                  } catch (err) {
+                    console.error(err);
+                    Alert.alert("PAYOUT ERROR", err.message);
+                  }
                 }}
               >
                 <LinearGradient colors={['#FFD700', '#FF3399']} style={styles.simulateWinGradient}>

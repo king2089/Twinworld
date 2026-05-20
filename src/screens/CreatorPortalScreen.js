@@ -294,30 +294,6 @@ const CreatorPortalScreen = ({ navigation }) => {
             </View>
           </TouchableOpacity>
 
-            <TouchableOpacity 
-              style={[styles.toolItem, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              onPress={() => {
-                console.log('Navigating to NeuralLab...');
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                navigation.navigate('NeuralLab');
-              }}
-            >
-              <View style={styles.toolLeft}>
-                <View style={[styles.toolIcon, { backgroundColor: 'rgba(123, 47, 255, 0.1)' }]}>
-                  <MaterialCommunityIcons name="brain" size={22} color="#7B2FFF" />
-                </View>
-                <View>
-                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>Neural Lab (AI)</Text>
-                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>Synthesize scripts, voices & video</Text>
-                </View>
-              </View>
-              <View style={styles.toolRight}>
-                <BlurView intensity={10} style={styles.betaBadge}>
-                  <Text style={styles.betaText}>BETA</Text>
-                </BlurView>
-                <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-              </View>
-            </TouchableOpacity>
 
             <TouchableOpacity 
               style={[styles.toolItem, { backgroundColor: colors.surface, borderColor: colors.border }]}

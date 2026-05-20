@@ -403,7 +403,20 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
               onPress={async () => {
                 if (analyticsLoading) return;
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                const statsStr = `Views: ${deepAnalytics.totalViews}, Reach: ${deepAnalytics.totalReach}, Engagement: ${deepAnalytics.engagementRate}%`;
+                
+                const totalViews = deepAnalytics.dailyGrowth.length > 0 
+                  ? (deepAnalytics.dailyGrowth[deepAnalytics.dailyGrowth.length - 1]?.total_views || deepAnalytics.dailyGrowth[deepAnalytics.dailyGrowth.length - 1]?.views || 0)
+                  : 0;
+
+                const totalReach = deepAnalytics.globalReach.length > 0
+                  ? (deepAnalytics.globalReach[deepAnalytics.globalReach.length - 1]?.total_reach || 0)
+                  : 0;
+
+                const engagementRate = deepAnalytics.dailyDeep.length > 0
+                  ? (deepAnalytics.dailyDeep[deepAnalytics.dailyDeep.length - 1]?.engagement_per_view * 100).toFixed(1)
+                  : '0.0';
+
+                const statsStr = `Views: ${totalViews}, Reach: ${totalReach}, Engagement: ${engagementRate}%`;
                 const advice = await twinAIService.getChatCompletion([
                   { role: 'user', content: `Analyze my creator analytics and give me a mysterious yet helpful "Neural Insight": ${statsStr}` }
                 ], 'default', { userId: user.id });

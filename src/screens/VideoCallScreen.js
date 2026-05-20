@@ -10,7 +10,10 @@ import {
   Alert,
   Platform,
   useWindowDimensions,
-  ActivityIndicator
+  ActivityIndicator,
+  FlatList,
+  TextInput,
+  KeyboardAvoidingView
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallStore } from '../store/useCallStore';
@@ -25,7 +28,9 @@ import { useAgoraLive } from '../hooks/useAgoraLive';
 import { CameraView } from 'expo-camera';
 import { notificationService } from '../services/notificationService';
 import { supabase } from '../utils/supabase';
+import * as FileSystem from 'expo-file-system';
 import QuickGiftStrip from '../components/QuickGiftStrip';
+import LikeParticleBurst from '../components/LikeParticleBurst';
 import { useWalletStore } from '../store/useWalletStore';
 import { useLivePresence } from '../hooks/useLivePresence';
 
@@ -47,6 +52,33 @@ import { DEFAULT_AVATAR } from '../constants/media';
 // Neural Dimension Protocol Active: v2.9.4-PROD
 
 const CHANNEL_NAME = 'clover_vibe_call';
+
+const GIFT_CATEGORIES = ['Classic', 'Luxury', 'Cyber', 'Anime'];
+
+const CLASSIFIED_GIFTS = {
+  Classic: [
+    { id: 'rose', name: 'Rose', price: 1, icon: '🌹' },
+    { id: 'heart', name: 'Heart', price: 5, icon: '💖' },
+    { id: 'fire', name: 'Fire', price: 10, icon: '🔥' },
+    { id: 'diamond', name: 'Diamond', price: 50, icon: '💎' }
+  ],
+  Luxury: [
+    { id: 'car', name: 'Sports Car', price: 500, icon: '🏎️' },
+    { id: 'castle', name: 'Twin Castle', price: 1000, icon: '🏰' },
+    { id: 'yacht', name: 'Yacht', price: 2000, icon: '🚢' },
+    { id: 'rocket', name: 'Rocket', price: 5000, icon: '🚀' }
+  ],
+  Cyber: [
+    { id: 'shades', name: 'Neon Shades', price: 20, icon: '🕶️' },
+    { id: 'mech', name: 'Cyber Mech', price: 100, icon: '🤖' },
+    { id: 'portal', name: 'Cyber Portal', price: 1500, icon: '🌀' }
+  ],
+  Anime: [
+    { id: 'crown', name: 'Anime Crown', price: 80, icon: '👑' },
+    { id: 'sword', name: 'Light Sword', price: 250, icon: '⚔️' },
+    { id: 'halo', name: 'Angel Halo', price: 400, icon: '😇' }
+  ]
+};
 
 const FloatingReaction = ({ type, onComplete }) => {
   const { width, height } = useWindowDimensions();
@@ -118,7 +150,8 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const VideoCallScreen = ({ route, navigation }) => {
   const { width, height } = useWindowDimensions();
-  const { otherUser, channelName: routeChannelName, mode, streamId, isLive, viewerCount: initialViewerCount } = route.params;
+  const sessionParams = route.params?.session || route.params;
+  const { otherUser, channelName: routeChannelName, mode, streamId, isLive, isHost, viewerCount: initialViewerCount, rtcToken, role } = sessionParams;
   const { user, profile } = useAuthStore();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -128,13 +161,15 @@ const VideoCallScreen = ({ route, navigation }) => {
   const [callStatus, setCallStatus] = useState('initiating'); // initiating, ringing, active, declined, timeout
   const [isAudioOnly, setIsAudioOnly] = useState(mode === 'audio');
 
-  const channelToUse = routeChannelName || 
-    (otherUser?.id ? (user?.id < otherUser.id ? `call_${user.id}_${otherUser.id}` : `call_${otherUser.id}_${user.id}`) : `live_${streamId}`);
+  const channelToUse = isLive 
+    ? (routeChannelName || `live_${streamId}`)
+    : (routeChannelName || (otherUser?.id ? (user?.id < otherUser.id ? `call_${user.id}_${otherUser.id}` : `call_${otherUser.id}_${user.id}`) : ''));
 
   const { 
     isJoined, 
     remoteUsers, 
     isSimulation, 
+    initWithSession,
     init, 
     leave, 
     toggleAudio: agoraToggleAudio,
@@ -152,17 +187,77 @@ const VideoCallScreen = ({ route, navigation }) => {
     RtcSurfaceView 
   } = useAgoraLive(channelToUse, user?.id);
 
+  const remoteUid = remoteUsers[0] || 0;
+
   const [callDuration, setCallDuration] = useState(0);
   const [isFocusSwapped, setIsFocusSwapped] = useState(false); // Feature 3
   const [reactions, setReactions] = useState([]); // Feature 2
   const syncLevel = useSharedValue(0.95);
   const [syncPercent, setSyncPercent] = useState('95%'); 
-  const ringingPlayer = useAudioPlayer(require('../../assets/dragon-studio-phone-ringing-382734.mp3'));
   const [showGifts, setShowGifts] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [isBeautyEnabled, setIsBeautyEnabled] = useState(false);
   const [isBgBlurEnabled, setIsBgBlurEnabled] = useState(false);
-  const { spendCoins } = useWalletStore();
+  const [likeBursts, setLikeBursts] = useState([]);
+  const lastTap = useRef(0);
+  const { spendCoins, coins, fetchWallet } = useWalletStore();
+  const chatChannelRef = useRef(null);
+
+  const [chatMessages, setChatMessages] = useState([
+    { id: 'welcome', sender_name: 'SYSTEM', text: 'Welcome to live chat! Keep it friendly.' }
+  ]);
+  const [chatInputText, setChatInputText] = useState('');
+  const [showChatInput, setShowChatInput] = useState(false);
+
+  const [cleanMode, setCleanMode] = useState(false);
+  const [activeGiftTab, setActiveGiftTab] = useState('Classic');
+  const touchStartX = useRef(0);
+  const touchStartY = useRef(0);
+
+  useEffect(() => {
+    if (user?.id) {
+      fetchWallet(user.id);
+    }
+  }, [user?.id]);
+
+  const handleTouchStart = (e) => {
+    touchStartX.current = e.nativeEvent.pageX;
+    touchStartY.current = e.nativeEvent.pageY;
+  };
+
+  const handleTouchEnd = (e) => {
+    const deltaX = e.nativeEvent.pageX - touchStartX.current;
+    const deltaY = e.nativeEvent.pageY - touchStartY.current;
+
+    // Detect horizontal swipe (swipe right to hide HUD, swipe left to restore)
+    if (Math.abs(deltaX) > 60 && Math.abs(deltaY) < 50) {
+      if (deltaX > 0) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        setCleanMode(true);
+      } else {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        setCleanMode(false);
+      }
+    } else {
+      // Normal tap
+      handleBackgroundTap(e);
+    }
+  };
+
+  const cleanModeTopStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(cleanMode ? 0 : 1, { duration: 250 }),
+    transform: [{ translateY: withTiming(cleanMode ? -100 : 0, { duration: 250 }) }]
+  }));
+
+  const cleanModeBottomStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(cleanMode ? 0 : 1, { duration: 250 }),
+    transform: [{ translateY: withTiming(cleanMode ? 180 : 0, { duration: 250 }) }]
+  }));
+
+  const giftSheetStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(showGifts ? 1 : 0, { duration: 200 }),
+    transform: [{ translateY: withSpring(showGifts ? 0 : 450, { damping: 18 }) }]
+  }));
 
   // Presence-based viewer tracking — active only during live stream joins
   const { viewerCount: liveViewerCount, connected: presenceConnected, leave: presenceLeave } = useLivePresence(
@@ -231,7 +326,14 @@ const VideoCallScreen = ({ route, navigation }) => {
 
     const startCallSignaling = async () => {
       console.log(`--- Manifesting Neural Link on Channel: ${channelToUse} (${isAudioOnly ? 'AUDIO' : 'VIDEO'}) ---`);
-      init(); // Initialize Agora
+      if (isLive && sessionParams.role) {
+        initWithSession({
+          rtcToken: sessionParams.rtcToken,
+          role: sessionParams.role
+        });
+      } else {
+        init(isLive && !isHost ? 2 : 1, rtcToken); // Initialize Agora with secure token
+      }
       
       // Presence subscription is handled by useLivePresence hook above
 
@@ -240,8 +342,8 @@ const VideoCallScreen = ({ route, navigation }) => {
       }
       playStartupSound();
       
-      // Feature 3: Caller Ringing feedback
-      if (!remoteUsers[0]) {
+      // Feature 3: Caller Ringing feedback (Only for peer calls)
+      if (!isLive && !remoteUsers[0]) {
         playRingingSound();
         setCallStatus('ringing');
         
@@ -282,6 +384,29 @@ const VideoCallScreen = ({ route, navigation }) => {
         } catch (err) {
           console.error('[VideoCall] Signaling Failure:', err);
         }
+      } else if (isLive) {
+        setCallStatus('active'); // For live stream, we are active immediately
+        // Feature: Arrival Announcements
+        if (!isHost && streamId) {
+          try {
+            const channelInstance = chatChannelRef.current || supabase.channel(`vibe-gifts:${streamId}`, {
+              config: { broadcast: { self: true, ack: false } }
+            });
+            chatChannelRef.current = channelInstance;
+
+            await channelInstance.send({
+              type: 'broadcast',
+              event: 'chat_message',
+              payload: {
+                id: Date.now().toString(),
+                sender_id: 'system',
+                sender_name: 'NEURAL SYSTEM',
+                text: `🚀 @${user?.username || 'A viewer'} just entered the dimension!`,
+                isAnnouncement: true
+              }
+            });
+          } catch(e) {}
+        }
       }
     };
 
@@ -289,15 +414,49 @@ const VideoCallScreen = ({ route, navigation }) => {
   }, [user?.id, otherUser?.id]);
 
   useEffect(() => {
+    if (!isLive || !streamId) return;
+
+    console.log(`[Supabase Chat Channel] Subscribing to vibe-gifts:${streamId}...`);
+    const chatChannel = supabase.channel(`vibe-gifts:${streamId}`, {
+      config: {
+        broadcast: { self: true, ack: false }
+      }
+    });
+    chatChannelRef.current = chatChannel;
+
+    chatChannel
+      .on('broadcast', { event: 'chat_message' }, ({ payload }) => {
+        console.log('[Supabase Broadcast] chat_message:', payload);
+        setChatMessages(prev => [...prev, payload]);
+      })
+      .on('broadcast', { event: 'live_like' }, () => {
+        console.log('[Supabase Broadcast] live_like received');
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        const randomX = Math.random() * (SCREEN_WIDTH - 100) + 50;
+        setLikeBursts(prev => [...prev, { id: Date.now() + Math.random(), x: randomX, y: 350 }]);
+      })
+      .subscribe((status) => {
+        console.log(`[Supabase Chat Channel Status] vibe-gifts:${streamId}:`, status);
+      });
+
+    return () => {
+      console.log(`[Supabase Chat Channel] Unsubscribing from vibe-gifts:${streamId}...`);
+      supabase.removeChannel(chatChannel);
+      chatChannelRef.current = null;
+    };
+  }, [isLive, streamId]);
+
+  useEffect(() => {
 
     // Feature 4: Handshake Timeout
     const timeoutTimer = setTimeout(() => {
-      if (!remoteUsers[0] && !isSimulation) {
+      if (!isLive && !remoteUsers[0] && !isSimulation) {
         setCallStatus('timeout');
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
         // Decrement before navigating away on timeout
         if (isLive && streamId) {
           supabase.rpc('decrement_live_viewers', { stream_id: streamId })
+            .then(() => {})
             .catch(() => {});
         }
 
@@ -343,23 +502,11 @@ const VideoCallScreen = ({ route, navigation }) => {
   }, []);
 
   function playRingingSound() {
-    try {
-      ringingPlayer.loop = true;
-      ringingPlayer.volume = 0.4;
-      ringingPlayer.play();
-    } catch (e) {
-      console.log('--- Outgoing Ringtone Simulation ---');
-    }
+    console.log('--- Outgoing Ringtone Sound Bypassed ---');
   }
 
   function stopRingingSound() {
-    try {
-      if (ringingPlayer.playing) {
-        ringingPlayer.stop();
-      }
-    } catch (e) {
-      console.warn('[NeuralLink] Ringtone Stop Guarded');
-    }
+    console.log('--- Ringtone Sound Stop Bypassed ---');
   }
 
   async function playStartupSound() {
@@ -384,11 +531,73 @@ const VideoCallScreen = ({ route, navigation }) => {
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     
+    // Kinetic Vault Cleanup Protocol
+    try {
+      const cacheDir = FileSystem.cacheDirectory;
+      if (cacheDir) {
+        const dirInfo = await FileSystem.getInfoAsync(cacheDir);
+        if (dirInfo.exists) {
+          const files = await FileSystem.readDirectoryAsync(cacheDir);
+          const videoArtifacts = files.filter(f => f.endsWith('.mp4') || f.endsWith('.tmp') || f.includes('neural_'));
+          
+          await Promise.all(videoArtifacts.map(async (file) => {
+            const filePath = `${cacheDir}${file}`;
+            await FileSystem.deleteAsync(filePath, { idempotent: true });
+          }));
+          console.log(`[KineticVault] Purged ${videoArtifacts.length} temporary neural artifacts.`);
+        }
+      }
+    } catch (cleanupErr) {
+      console.log('[KineticVault] Cache cleanup bypassed:', cleanupErr.message);
+    }
+
     // Leave presence channel (hook's leave — also cleans up on unmount automatically)
     await presenceLeave();
 
     leave();
-    navigation.goBack();
+    
+    if (isLive && isHost) {
+      navigation.replace('LiveSummary', {
+        duration: callDuration,
+        viewerCount: liveViewerCount,
+        coinsEarned: 0, // We can wire this to wallet stats later
+        newFollowers: 0
+      });
+    } else {
+      navigation.goBack();
+    }
+  };
+
+  const handleSendChatMessage = async (text) => {
+    if (!text.trim()) return;
+    const newMessage = {
+      id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      sender_id: user?.id,
+      sender_name: user?.username || profile?.username || 'viewer',
+      text: text.trim()
+    };
+    
+    setChatMessages(prev => [...prev, newMessage]);
+    setChatInputText('');
+    setShowChatInput(false);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+
+    if (streamId) {
+      try {
+        const channelInstance = chatChannelRef.current || supabase.channel(`vibe-gifts:${streamId}`, {
+          config: { broadcast: { self: true, ack: false } }
+        });
+        chatChannelRef.current = channelInstance;
+
+        await channelInstance.send({
+          type: 'broadcast',
+          event: 'chat_message',
+          payload: newMessage
+        });
+      } catch (err) {
+        console.warn('[VideoCallScreen] Broadcast failed:', err.message);
+      }
+    }
   };
 
   const triggerVibe = (type) => {
@@ -439,7 +648,33 @@ const VideoCallScreen = ({ route, navigation }) => {
     );
   };
 
-  const remoteUid = remoteUsers[0] || 0;
+  const handleBackgroundTap = (e) => {
+    if (!isLive) return;
+    const now = Date.now();
+    const DOUBLE_TAP_DELAY = 300;
+    if (now - lastTap.current < DOUBLE_TAP_DELAY) {
+      // Double tap detected -> Trigger Like Burst
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      const { locationX, locationY } = e.nativeEvent;
+      const id = Date.now() + Math.random();
+      setLikeBursts(prev => [...prev, { id, x: locationX, y: locationY }]);
+      
+      // Send real-time socket broadcast for the like
+      if (streamId) {
+        const channelInstance = chatChannelRef.current || supabase.channel(`vibe-gifts:${streamId}`, {
+          config: { broadcast: { self: true, ack: false } }
+        });
+        chatChannelRef.current = channelInstance;
+
+        channelInstance.send({
+          type: 'broadcast',
+          event: 'live_like',
+          payload: { sender: user?.username || 'user' }
+        }).catch(()=>{});
+      }
+    }
+    lastTap.current = now;
+  };
 
   const remoteAvatar = otherUser?.isSupport
     ? require('../assets/twinworldlogo.png')
@@ -513,14 +748,91 @@ const VideoCallScreen = ({ route, navigation }) => {
     return null;
   };
 
+  const renderGiftSheet = () => {
+    if (!showGifts) return null;
+
+    return (
+      <Animated.View style={[styles.giftSheetContainer, { bottom: insets.bottom + 10 }, giftSheetStyle]}>
+        <BlurView intensity={90} tint="dark" style={styles.giftSheetBlur}>
+          {/* Header & Wallet Coins */}
+          <View style={styles.giftSheetHeader}>
+            <Text style={styles.giftSheetTitle}>Send Live Gift</Text>
+            <View style={styles.walletBalanceContainer}>
+              <MaterialCommunityIcons name="coin" size={16} color="#FFD700" />
+              <Text style={styles.walletBalanceText}>{coins ?? 0} Coins</Text>
+            </View>
+          </View>
+
+          {/* Segmented Category Tab Bar */}
+          <View style={styles.giftTabBar}>
+            {GIFT_CATEGORIES.map((category) => (
+              <TouchableOpacity
+                key={category}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setActiveGiftTab(category);
+                }}
+                style={[styles.giftTabBtn, activeGiftTab === category && styles.giftTabBtnActive]}
+              >
+                <Text style={[styles.giftTabText, activeGiftTab === category && styles.giftTabTextActive]}>
+                  {category}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Categorized Gift Grid */}
+          <View style={styles.giftGridContainer}>
+            {CLASSIFIED_GIFTS[activeGiftTab].map((gift) => (
+              <TouchableOpacity
+                key={gift.id}
+                onPress={() => handleSendGift(gift)}
+                style={styles.giftGridCard}
+              >
+                <Text style={styles.giftGridIcon}>{gift.icon}</Text>
+                <Text style={styles.giftGridName}>{gift.name}</Text>
+                <View style={styles.giftGridPriceRow}>
+                  <MaterialCommunityIcons name="coin" size={10} color="#FFD700" style={{ marginRight: 2 }} />
+                  <Text style={styles.giftGridPrice}>{gift.price}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Close Button */}
+          <TouchableOpacity 
+            style={styles.closeGiftBtn} 
+            onPress={() => setShowGifts(false)}
+          >
+            <Text style={styles.closeGiftText}>Close</Text>
+          </TouchableOpacity>
+        </BlurView>
+      </Animated.View>
+    );
+  };
+
   return (
-    <View style={styles.container}>
+    <View 
+      style={styles.container} 
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
       <StatusBar hidden />
       
       {/* Background Layer: Remote user usually, or local if swapped */}
       <View style={StyleSheet.absoluteFill}>
         {isFocusSwapped ? renderLocalView() : renderRemoteView()}
         {showEffects && <HolographicGrid />}
+        
+        {/* Like Particle Engine Render Layer */}
+        {likeBursts.map(burst => (
+          <LikeParticleBurst 
+            key={burst.id} 
+            x={burst.x} 
+            y={burst.y} 
+            onComplete={() => setLikeBursts(prev => prev.filter(b => b.id !== burst.id))} 
+          />
+        ))}
       </View>
 
       <LinearGradient
@@ -530,55 +842,57 @@ const VideoCallScreen = ({ route, navigation }) => {
       />
 
       {/* Feature 4: Neural Sync Integrity Bar / Live Stream Header */}
-      {isLive ? (
-        <View style={[styles.liveHeaderContainer, { top: insets.top + 10 }]}>
-          <View style={styles.liveHeaderLeft}>
-            <TouchableOpacity onPress={handleEndCall} style={styles.liveBackBtn}>
-              <Ionicons name="arrow-back" size={24} color="#fff" />
+      <Animated.View style={cleanModeTopStyle}>
+        {isLive ? (
+          <View style={[styles.liveHeaderContainer, { top: insets.top + 10 }]}>
+            <View style={styles.liveHeaderLeft}>
+              <TouchableOpacity onPress={handleEndCall} style={styles.liveBackBtn}>
+                <Ionicons name="arrow-back" size={24} color="#fff" />
+              </TouchableOpacity>
+              
+              <View style={styles.liveHostPill}>
+                <Image 
+                  source={remoteAvatar} 
+                  style={styles.liveHostAvatar} 
+                  onError={(e) => console.log('VideoCall live host avatar error:', e.nativeEvent.error)}
+                />
+                <Text style={styles.liveHostName} numberOfLines={1}>
+                  @{otherUser?.username || 'broadcaster'}
+                </Text>
+              </View>
+
+              <View style={styles.liveBadgeRow}>
+                <View style={styles.liveRedDot} />
+                <Ionicons name="people" size={14} color="#fff" style={{ marginRight: 4 }} />
+                <Text style={styles.liveViewerText}>{liveViewerCount || initialViewerCount || 1}</Text>
+                <Ionicons name="thumbs-up" size={14} color="#fff" style={{ marginLeft: 8, marginRight: 4 }} />
+                <Text style={styles.liveViewerText}>0</Text>
+              </View>
+            </View>
+
+            <TouchableOpacity style={styles.liveMenuBtn}>
+              <Ionicons name="ellipsis-vertical" size={22} color="#fff" />
             </TouchableOpacity>
-            
-            <View style={styles.liveHostPill}>
-              <Image 
-                source={remoteAvatar} 
-                style={styles.liveHostAvatar} 
-                onError={(e) => console.log('VideoCall live host avatar error:', e.nativeEvent.error)}
-              />
-              <Text style={styles.liveHostName} numberOfLines={1}>
-                @{otherUser?.username || 'broadcaster'}
-              </Text>
+          </View>
+        ) : (
+          <View style={[styles.syncBarContainer, { top: insets.top + 10 }]}>
+            <View style={styles.syncBarHeader}>
+              <Text style={styles.syncLabel}>NEURAL SYNC</Text>
+              <Animated.Text style={[styles.syncPercent, useAnimatedStyle(() => ({
+                color: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
+              }))]}>
+                {syncPercent}
+              </Animated.Text>
             </View>
-
-            <View style={styles.liveBadgeRow}>
-              <View style={styles.liveRedDot} />
-              <Ionicons name="people" size={14} color="#fff" style={{ marginRight: 4 }} />
-              <Text style={styles.liveViewerText}>{liveViewerCount || initialViewerCount || 1}</Text>
-              <Ionicons name="thumbs-up" size={14} color="#fff" style={{ marginLeft: 8, marginRight: 4 }} />
-              <Text style={styles.liveViewerText}>0</Text>
+            <View style={styles.syncTrack}>
+              <Animated.View style={[styles.syncFill, useAnimatedStyle(() => ({
+                width: `${syncLevel.value * 100}%`,
+                backgroundColor: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
+              }))]} />
             </View>
           </View>
-
-          <TouchableOpacity style={styles.liveMenuBtn}>
-            <Ionicons name="ellipsis-vertical" size={22} color="#fff" />
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <View style={[styles.syncBarContainer, { top: insets.top + 10 }]}>
-          <View style={styles.syncBarHeader}>
-            <Text style={styles.syncLabel}>NEURAL SYNC</Text>
-            <Animated.Text style={[styles.syncPercent, useAnimatedStyle(() => ({
-              color: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
-            }))]}>
-              {syncPercent}
-            </Animated.Text>
-          </View>
-          <View style={styles.syncTrack}>
-            <Animated.View style={[styles.syncFill, useAnimatedStyle(() => ({
-              width: `${syncLevel.value * 100}%`,
-              backgroundColor: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
-            }))]} />
-          </View>
-        </View>
-      )}
+        )}
+      </Animated.View>
 
       {/* Floating Reactions Hub (Feature 2) */}
       <View style={styles.reactionOverlay} pointerEvents="none">
@@ -593,55 +907,80 @@ const VideoCallScreen = ({ route, navigation }) => {
 
       {/* Top-Left Claim XP Capsule Button */}
       {isLive && (
-        <TouchableOpacity style={[styles.claimXpButton, { top: insets.top + 60 }]} activeOpacity={0.8}>
-          <MaterialCommunityIcons name="crown" size={16} color="#FFD700" />
-          <Text style={styles.claimXpText}>Claim XP</Text>
-        </TouchableOpacity>
+        <Animated.View style={[{ top: insets.top + 60, position: 'absolute', left: 16 }, cleanModeTopStyle]}>
+          <TouchableOpacity style={styles.claimXpButton} activeOpacity={0.8}>
+            <MaterialCommunityIcons name="crown" size={16} color="#FFD700" />
+            <Text style={styles.claimXpText}>Claim XP</Text>
+          </TouchableOpacity>
+        </Animated.View>
       )}
 
       {/* Feature 3: PIP Focus Swapping - Peer Call only */}
       {!isLive && (
-        <TouchableOpacity 
-          style={[styles.pipContainer, { top: insets.top + 60 }]}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            setIsFocusSwapped(!isFocusSwapped);
-          }}
-          activeOpacity={0.9}
-        >
-          <View style={styles.pipInner}>
-            {isFocusSwapped ? renderRemoteView() : renderLocalView()}
-            <View style={styles.pipOverlay}>
-              <Ionicons name="swap-horizontal" size={16} color="#fff" />
+        <Animated.View style={[{ top: insets.top + 60, position: 'absolute', right: 16 }, cleanModeTopStyle]}>
+          <TouchableOpacity 
+            style={styles.pipContainer}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              setIsFocusSwapped(!isFocusSwapped);
+            }}
+            activeOpacity={0.9}
+          >
+            <View style={styles.pipInner}>
+              {isFocusSwapped ? renderRemoteView() : renderLocalView()}
+              <View style={styles.pipOverlay}>
+                <Ionicons name="swap-horizontal" size={16} color="#fff" />
+              </View>
             </View>
-          </View>
-        </TouchableOpacity>
+          </TouchableOpacity>
+        </Animated.View>
       )}
 
       {/* Header Info - Peer Call only */}
       {!isLive && (
-        <View style={[styles.header, { top: insets.top + 60 }]}>
-          <BlurView intensity={20} tint="dark" style={styles.headerBlur}>
-            <View style={styles.userInfo}>
-              <Text style={styles.userName}>{otherUser?.username || 'Twin Node'}</Text>
-              <View style={styles.statusRow}>
-                <View style={[styles.liveDot, { backgroundColor: isJoined ? '#34C759' : '#FF3B30' }]} />
-                <Text style={styles.duration}>
-                  {callStatus === 'active' ? formatTime(callDuration) : 
-                   callStatus === 'ringing' ? 'RINGING...' : 
-                   callStatus === 'declined' ? 'DECLINED' : 
-                   callStatus === 'timeout' ? 'TIMEOUT' : 'CALIBRATING...'}
-                </Text>
+        <Animated.View style={[{ top: insets.top + 60, position: 'absolute', left: 16 }, cleanModeTopStyle]}>
+          <View style={styles.header}>
+            <BlurView intensity={20} tint="dark" style={styles.headerBlur}>
+              <View style={styles.userInfo}>
+                <Text style={styles.userName}>{otherUser?.username || 'Twin Node'}</Text>
+                <View style={styles.statusRow}>
+                  <View style={[styles.liveDot, { backgroundColor: isJoined ? '#34C759' : '#FF3B30' }]} />
+                  <Text style={styles.duration}>
+                    {callStatus === 'active' ? formatTime(callDuration) : 
+                     callStatus === 'ringing' ? 'RINGING...' : 
+                     callStatus === 'declined' ? 'DECLINED' : 
+                     callStatus === 'timeout' ? 'TIMEOUT' : 'CALIBRATING...'}
+                  </Text>
+                </View>
               </View>
-            </View>
-          </BlurView>
-        </View>
+            </BlurView>
+          </View>
+        </Animated.View>
       )}
 
       {/* Vibe / Bottom Deck Controller */}
       {isLive ? (
         /* High-Fidelity Bottom Live Chat Deck matching YouTube screenshot */
-        <View style={[styles.liveChatDeck, { bottom: insets.bottom + 10 }]}>
+        <Animated.View style={[[styles.liveChatDeck, { bottom: insets.bottom + 10 }], cleanModeBottomStyle]}>
+          {/* Live Chat Comments List */}
+          <FlatList
+            data={chatMessages}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item }) => (
+              <View style={styles.chatMessageRow}>
+                <Text style={styles.chatMessageBubble}>
+                  <Text style={styles.chatSenderName}>{item.sender_name}: </Text>
+                  <Text style={styles.chatMessageText}>{item.text}</Text>
+                </Text>
+              </View>
+            )}
+            style={styles.chatMessageList}
+            contentContainerStyle={{ paddingBottom: 6 }}
+            showsVerticalScrollIndicator={false}
+            ref={(ref) => { this.chatListRef = ref; }}
+            onContentSizeChange={() => this.chatListRef?.scrollToEnd({ animated: true })}
+          />
+
           {/* Guidelines Box */}
           <BlurView intensity={25} tint="dark" style={styles.guidelineBox}>
             <Text style={styles.guidelineText}>
@@ -651,7 +990,11 @@ const VideoCallScreen = ({ route, navigation }) => {
 
           {/* Say Hi Capsule Row */}
           <View style={styles.sayHiRow}>
-            <TouchableOpacity style={styles.sayHiCapsule} activeOpacity={0.8}>
+            <TouchableOpacity 
+              style={styles.sayHiCapsule} 
+              activeOpacity={0.8}
+              onPress={() => handleSendChatMessage('hi! 👋')}
+            >
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <MaterialCommunityIcons name="hand-wave" size={18} color="#FFD700" style={{ marginRight: 8 }} />
                 <Text style={styles.sayHiText}>Say "hi" in the live chat</Text>
@@ -668,17 +1011,71 @@ const VideoCallScreen = ({ route, navigation }) => {
             >
               <Ionicons name="heart" size={24} color="#FF2D55" />
             </TouchableOpacity>
+
+            <TouchableOpacity 
+              activeOpacity={0.8}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                setShowGifts(true);
+              }}
+              style={[styles.liveHeartBtn, { backgroundColor: 'rgba(255,215,0,0.18)', marginLeft: 8, borderColor: '#FFD700' }]}
+            >
+              <MaterialCommunityIcons name="gift" size={24} color="#FFD700" />
+            </TouchableOpacity>
           </View>
 
           {/* Bottom Chat Input */}
-          <TouchableOpacity style={styles.bottomInputBar} activeOpacity={0.9}>
+          <TouchableOpacity 
+            style={styles.bottomInputBar} 
+            activeOpacity={0.9}
+            onPress={() => setShowChatInput(true)}
+          >
             <Text style={styles.bottomInputPlaceholder}>Chat...</Text>
             <Ionicons name="happy-outline" size={20} color="rgba(255,255,255,0.6)" />
           </TouchableOpacity>
-        </View>
+
+          {/* Real-time typing overlay */}
+          {showChatInput && (
+            <Modal transparent animationType="slide" visible={showChatInput} onRequestClose={() => setShowChatInput(false)}>
+              <KeyboardAvoidingView 
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
+                style={styles.chatInputModalContainer}
+              >
+                <TouchableOpacity 
+                  style={StyleSheet.absoluteFill} 
+                  onPress={() => setShowChatInput(false)} 
+                />
+                <BlurView intensity={95} tint="dark" style={styles.chatInputBarBlur}>
+                  <TextInput
+                    style={styles.chatTextInput}
+                    value={chatInputText}
+                    onChangeText={setChatInputText}
+                    placeholder="Type a message..."
+                    placeholderTextColor="rgba(255,255,255,0.4)"
+                    autoFocus
+                    maxLength={100}
+                    returnKeyType="send"
+                    onSubmitEditing={() => handleSendChatMessage(chatInputText)}
+                  />
+                  <TouchableOpacity 
+                    style={styles.chatInputSendBtn}
+                    onPress={() => handleSendChatMessage(chatInputText)}
+                  >
+                    <LinearGradient
+                      colors={['#FF3366', '#FF3399']}
+                      style={styles.chatInputSendGradient}
+                    >
+                      <Ionicons name="send" size={16} color="#fff" />
+                    </LinearGradient>
+                  </TouchableOpacity>
+                </BlurView>
+              </KeyboardAvoidingView>
+            </Modal>
+          )}
+        </Animated.View>
       ) : (
         /* Standard call controls */
-        <>
+        <Animated.View style={cleanModeBottomStyle}>
           {/* Vibe Reactions Row (Feature 2) */}
           <View style={[styles.vibeRow, { bottom: insets.bottom + 120 }]}>
             <TouchableOpacity 
@@ -706,11 +1103,7 @@ const VideoCallScreen = ({ route, navigation }) => {
               </TouchableOpacity>
             ))}
 
-            <QuickGiftStrip 
-              visible={showGifts} 
-              onSend={handleSendGift} 
-              onClose={() => setShowGifts(false)} 
-            />
+
           </View>
 
           {/* Controls Hub */}
@@ -782,8 +1175,11 @@ const VideoCallScreen = ({ route, navigation }) => {
               </View>
             </BlurView>
           </Animated.View>
-        </>
+        </Animated.View>
       )}
+
+      {/* Segmented Gifting Tabs Drawer */}
+      {renderGiftSheet()}
 
       {/* Settings Hub Modal Manifestation */}
       {showSettings && (
@@ -1272,6 +1668,183 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.5)',
     fontSize: 13,
     fontWeight: '500',
+  },
+  giftSheetContainer: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    borderRadius: 24,
+    overflow: 'hidden',
+    zIndex: 9999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  giftSheetBlur: {
+    padding: 16,
+    alignItems: 'center',
+  },
+  giftSheetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  giftSheetTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  walletBalanceContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,215,0,0.15)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+  },
+  walletBalanceText: {
+    color: '#FFD700',
+    fontSize: 12,
+    fontWeight: '700',
+    marginLeft: 4,
+  },
+  giftTabBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.1)',
+    marginBottom: 14,
+  },
+  giftTabBtn: {
+    paddingVertical: 8,
+    flex: 1,
+    alignItems: 'center',
+  },
+  giftTabBtnActive: {
+    borderBottomWidth: 2,
+    borderBottomColor: '#FFD700',
+  },
+  giftTabText: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  giftTabTextActive: {
+    color: '#fff',
+  },
+  giftGridContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    width: '100%',
+    gap: 8,
+  },
+  giftGridCard: {
+    width: '23%',
+    aspectRatio: 0.9,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  giftGridIcon: {
+    fontSize: 24,
+    marginBottom: 4,
+  },
+  giftGridName: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  giftGridPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  giftGridPrice: {
+    color: '#FFD700',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  closeGiftBtn: {
+    marginTop: 16,
+    width: '100%',
+    height: 40,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeGiftText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  chatMessageList: {
+    maxHeight: 180,
+    width: '100%',
+    marginBottom: 8,
+  },
+  chatMessageRow: {
+    marginBottom: 6,
+    flexDirection: 'row',
+  },
+  chatMessageBubble: {
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  chatSenderName: {
+    color: '#00CCFF',
+    fontWeight: '800',
+    fontSize: 12,
+  },
+  chatMessageText: {
+    color: '#fff',
+    fontSize: 12.5,
+    fontWeight: '500',
+  },
+  chatInputModalContainer: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.4)',
+  },
+  chatInputBarBlur: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+  },
+  chatTextInput: {
+    flex: 1,
+    height: 44,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    color: '#fff',
+    fontSize: 14,
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  chatInputSendBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    overflow: 'hidden',
+  },
+  chatInputSendGradient: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   }
 });
 

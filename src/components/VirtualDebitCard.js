@@ -11,7 +11,8 @@ import {
   Animated,
   Easing,
   Alert,
-  NativeModules
+  NativeModules,
+  TextInput
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -25,11 +26,11 @@ const { width } = Dimensions.get('window');
 const VirtualDebitCard = ({ 
   balance = '0.00', 
   cardHolder = 'NEURAL CITIZEN',
-  isFrozen: propIsFrozen,
-  onFreezeToggle
+  twinCard = null,
+  onFreezeToggle,
+  onApply
 }) => {
   const { vibe } = useTheme();
-  const [localIsFrozen, setLocalIsFrozen] = useState(false);
   const [isRevealed, setIsRevealed] = useState(false);
   
   // Apple Wallet Simulation States
@@ -37,14 +38,28 @@ const VirtualDebitCard = ({
   const [provisionStep, setProvisionStep] = useState(0);
   const [isAddedToWallet, setIsAddedToWallet] = useState(false);
 
+  // Application Modal States
+  const [appModalVisible, setAppModalVisible] = useState(false);
+  const [applicantName, setApplicantName] = useState(cardHolder);
+  const [requestedLimit, setRequestedLimit] = useState('$5,000');
+  const [incomeRange, setIncomeRange] = useState('$50,000 - $100,000');
+  const [agreementChecked, setAgreementChecked] = useState(false);
+  
+  // Audit Simulation States
+  const [isAuditing, setIsAuditing] = useState(false);
+  const [auditStep, setAuditStep] = useState(0);
+  const [auditLogs, setAuditLogs] = useState([]);
+  
   // Animated values
   const cardScale = useRef(new Animated.Value(1)).current;
   const cardRotate = useRef(new Animated.Value(0)).current;
   const successScale = useRef(new Animated.Value(0)).current;
 
-  const isFrozen = propIsFrozen !== undefined ? propIsFrozen : localIsFrozen;
+  // Persistent Card Status Resolution
+  const isFrozen = twinCard ? (twinCard.status === 'FROZEN') : false;
 
-  const toggleFreeze = () => {
+  const toggleFreeze = async () => {
+    if (!twinCard) return;
     const nextState = !isFrozen;
     Haptics.notificationAsync(
       nextState 
@@ -53,17 +68,16 @@ const VirtualDebitCard = ({
     );
     
     if (onFreezeToggle) {
-      onFreezeToggle(nextState);
-    } else {
-      setLocalIsFrozen(nextState);
+      await onFreezeToggle(nextState);
     }
-
+    
     if (nextState) {
-      setIsRevealed(false); // Hide the card number when freezing
+      setIsRevealed(false);
     }
   };
 
   const toggleReveal = () => {
+    if (!twinCard) return;
     if (isFrozen) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       return;
@@ -73,7 +87,6 @@ const VirtualDebitCard = ({
   };
 
   const startSimulationFlow = async () => {
-    // 1. Biometric Pass Verification
     try {
       const hasHardware = await LocalAuthentication.hasHardwareAsync();
       const isEnrolled = await LocalAuthentication.isEnrolledAsync();
@@ -94,14 +107,12 @@ const VirtualDebitCard = ({
       console.warn("Biometrics error: ", e);
     }
 
-    // 2. Open loading provision state
     setIsProvisioning(true);
     setProvisionStep(0);
     cardScale.setValue(0.5);
     cardRotate.setValue(0);
     successScale.setValue(0);
 
-    // Continuous card flip animation during download
     Animated.loop(
       Animated.timing(cardRotate, {
         toValue: 1,
@@ -111,7 +122,6 @@ const VirtualDebitCard = ({
       })
     ).start();
 
-    // Scale up the card on entry
     Animated.spring(cardScale, {
       toValue: 1,
       friction: 8,
@@ -119,7 +129,6 @@ const VirtualDebitCard = ({
       useNativeDriver: true,
     }).start();
 
-    // Steps countdown Simulation
     const delays = [800, 1000, 1000, 800, 600];
     for (let i = 0; i < delays.length; i++) {
       await new Promise(resolve => setTimeout(resolve, delays[i]));
@@ -127,7 +136,6 @@ const VirtualDebitCard = ({
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
 
-    // Stop rotation when finalized and snap card upright
     cardRotate.stopAnimation(() => {
       Animated.spring(cardRotate, {
         toValue: 0,
@@ -138,7 +146,6 @@ const VirtualDebitCard = ({
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setIsAddedToWallet(true);
 
-    // Bounce in the success visual checkmark
     Animated.spring(successScale, {
       toValue: 1,
       friction: 5,
@@ -147,168 +154,325 @@ const VirtualDebitCard = ({
   };
 
   const handleAddToAppleWallet = async () => {
-    if (isFrozen || isAddedToWallet) return;
-
+    if (!twinCard || isFrozen || isAddedToWallet) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    startSimulationFlow();
+  };
 
-    // Check if native PassKit is compiled into this build
-    let passKitLoaded = false;
-    let PassKitModule = null;
-    
-    try {
-      if (Platform.OS === 'ios' && NativeModules.RNPassKit) {
-        PassKitModule = require('react-native-passkit-wallet').default;
-        if (PassKitModule) passKitLoaded = true;
-      }
-    } catch (e) {
-      console.warn("PassKit native module failed to load dynamically:", e);
+  const handleCreditApplication = async () => {
+    if (!agreementChecked) {
+      Alert.alert("Agreement Required", "Please review and agree to the Neural Credit Terms before applying.");
+      return;
     }
 
-    if (passKitLoaded && PassKitModule) {
-      // Real Native Apple Wallet Presentation Gate!
-      try {
-        const hasHardware = await LocalAuthentication.hasHardwareAsync();
-        const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    setIsAuditing(true);
+    setAuditStep(0);
+    setAuditLogs([]);
 
-        if (hasHardware && isEnrolled) {
-          const auth = await LocalAuthentication.authenticateAsync({
-            promptMessage: 'AUTHORIZE APPLE WALLET PROVISIONING',
-            fallbackLabel: 'USE PASSCODE',
-            disableDeviceFallback: false,
-          });
+    const audits = [
+      { text: "⚡ Establishing quantum link to Sentinel Registry...", delay: 800 },
+      { text: "⚡ Extracting profile aura frequency...", delay: 1000 },
+      { text: "✓ Social credit score validated: 785 (Excellent)", delay: 800 },
+      { text: "⚡ Auditing velocity risk and ledger history...", delay: 1200 },
+      { text: "✓ Risk analysis clean. Manifesting credit limit...", delay: 900 },
+      { text: "✓ Approval sequence complete. Issuing Twinworld Credit Card...", delay: 700 }
+    ];
 
-          if (!auth.success) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-            return;
-          }
-        }
+    for (let i = 0; i < audits.length; i++) {
+      setAuditLogs(prev => [...prev, audits[i].text]);
+      setAuditStep(i + 1);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      await new Promise(resolve => setTimeout(resolve, audits[i].delay));
+    }
 
-        Alert.alert(
-          "NATIVE WALLET GATEWAY",
-          "PassKit native module successfully identified! To provision live payment cards, configure your Apple Developer Team ID and server-side signed .pkpass bundle.",
-          [
-            { 
-              text: "TEST SIMULATION", 
-              onPress: () => startSimulationFlow() 
-            },
-            { 
-              text: "OK", 
-              style: "cancel" 
-            }
-          ]
-        );
-      } catch (err) {
-        console.error("Native PassKit execution failed, falling back:", err);
-        startSimulationFlow();
+    try {
+      if (onApply) {
+        await onApply(applicantName, requestedLimit);
       }
-    } else {
-      // Fallback: Simulated high-fidelity onboarding
-      startSimulationFlow();
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setIsAuditing(false);
+      setAppModalVisible(false);
+    } catch (err) {
+      setIsAuditing(false);
+      Alert.alert("Application Error", err.message || "Failed to provision card.");
     }
   };
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity activeOpacity={isFrozen ? 0.95 : 0.9} onPress={toggleReveal}>
-        <BlurView intensity={Platform.OS === 'ios' ? 80 : 40} tint="dark" style={styles.card}>
-          <LinearGradient
-            colors={
-              isFrozen 
-                ? ['rgba(0, 204, 255, 0.1)', 'rgba(0, 50, 100, 0.3)', 'rgba(0, 204, 255, 0.05)']
-                : ['rgba(139, 92, 246, 0.35)', 'rgba(0, 0, 0, 0.4)', 'rgba(59, 130, 246, 0.35)']
-            }
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-          
-          <View style={styles.cardHeader}>
-            <View style={styles.chipContainer}>
-               <LinearGradient colors={isFrozen ? ['#708090', '#a9a9a9'] : ['#8B5CF6', '#3B82F6']} style={styles.chip} />
-               <MaterialCommunityIcons name="contactless-payment" size={24} color={isFrozen ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.4)"} />
+      {twinCard ? (
+        // RENDER THE ACTIVE CARD
+        <TouchableOpacity activeOpacity={isFrozen ? 0.95 : 0.9} onPress={toggleReveal}>
+          <BlurView intensity={Platform.OS === 'ios' ? 80 : 40} tint="dark" style={styles.card}>
+            <LinearGradient
+              colors={
+                isFrozen 
+                  ? ['rgba(0, 204, 255, 0.1)', 'rgba(0, 50, 100, 0.3)', 'rgba(0, 204, 255, 0.05)']
+                  : twinCard.card_type === 'TWINWORLD CREDIT'
+                    ? ['rgba(255, 51, 153, 0.35)', 'rgba(0, 0, 0, 0.5)', 'rgba(139, 92, 246, 0.35)']
+                    : ['rgba(0, 229, 255, 0.35)', 'rgba(0, 0, 0, 0.5)', 'rgba(59, 130, 246, 0.35)']
+              }
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            
+            <View style={styles.cardHeader}>
+              <View style={styles.chipContainer}>
+                 <LinearGradient 
+                   colors={
+                     isFrozen 
+                       ? ['#708090', '#a9a9a9'] 
+                       : twinCard.card_type === 'TWINWORLD CREDIT' 
+                         ? ['#FF3399', '#8B5CF6'] 
+                         : ['#00E5FF', '#3B82F6']
+                   } 
+                   style={styles.chip} 
+                 />
+                 <MaterialCommunityIcons name="contactless-payment" size={24} color={isFrozen ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.4)"} />
+              </View>
+              <Text style={[styles.cardType, isFrozen && { color: 'rgba(0,204,255,0.3)' }, twinCard.card_type === 'TWINWORLD CREDIT' && { color: '#FF3399' }]}>
+                {twinCard.card_type}
+              </Text>
             </View>
-            <Text style={[styles.cardType, isFrozen && { color: 'rgba(0,204,255,0.3)' }]}>NEURAL DEBIT</Text>
-          </View>
 
-          <View style={styles.balanceSection}>
-            <Text style={styles.balanceLabel}>AVAILABLE MANIFESTATION</Text>
-            <Text style={[styles.balanceValue, isFrozen && { color: 'rgba(255,255,255,0.4)' }]}>${balance}</Text>
-          </View>
-
-          <View style={styles.cardNumberContainer}>
-            <Text style={[styles.cardNumber, isFrozen && { color: 'rgba(255,255,255,0.2)' }]}>
-              {isRevealed ? '4242 7839 0012 9948' : '•••• •••• •••• 9948'}
-            </Text>
-            {!isFrozen && (
-              <Ionicons 
-                name={isRevealed ? "eye-off" : "eye"} 
-                size={18} 
-                color="rgba(255,255,255,0.3)" 
-                style={styles.revealIcon}
-              />
-            )}
-          </View>
-
-          <View style={styles.cardFooter}>
-            <View>
-              <Text style={styles.footerLabel}>CARD HOLDER</Text>
-              <Text style={[styles.footerValue, isFrozen && { color: 'rgba(255,255,255,0.4)' }]}>{cardHolder.toUpperCase()}</Text>
+            <View style={styles.balanceSection}>
+              <Text style={styles.balanceLabel}>AVAILABLE BALANCE</Text>
+              <Text style={[styles.balanceValue, isFrozen && { color: 'rgba(255,255,255,0.4)' }]}>${balance}</Text>
             </View>
-            <View style={logoContainerStyle => styles.logoContainer}>
-               <View style={[styles.circle, { backgroundColor: isFrozen ? '#555' : '#8B5CF6', opacity: isFrozen ? 0.4 : 0.8 }]} />
-               <View style={[styles.circle, { backgroundColor: isFrozen ? '#333' : '#3B82F6', opacity: isFrozen ? 0.4 : 0.8, marginLeft: -12 }]} />
-            </View>
-          </View>
 
-          {isFrozen && (
-            <View style={styles.frozenOverlay}>
-              <BlurView intensity={Platform.OS === 'ios' ? 50 : 30} tint="dark" style={StyleSheet.absoluteFill} />
-              <View style={styles.frozenBadge}>
-                <MaterialCommunityIcons name="snowflake" size={20} color="#00CCFF" />
-                <Text style={styles.frozenBadgeText}>CARD FROZEN</Text>
+            <View style={styles.cardNumberContainer}>
+              <Text style={[styles.cardNumber, isFrozen && { color: 'rgba(255,255,255,0.2)' }]}>
+                {isRevealed ? twinCard.card_number : `•••• •••• •••• ${twinCard.card_number.slice(-4)}`}
+              </Text>
+              {!isFrozen && (
+                <Ionicons 
+                  name={isRevealed ? "eye-off" : "eye"} 
+                  size={18} 
+                  color="rgba(255,255,255,0.3)" 
+                  style={styles.revealIcon}
+                />
+              )}
+            </View>
+
+            <View style={styles.cardFooter}>
+              <View>
+                <Text style={styles.footerLabel}>CARD HOLDER</Text>
+                <Text style={[styles.footerValue, isFrozen && { color: 'rgba(255,255,255,0.4)' }]}>
+                  {twinCard.card_holder.toUpperCase()}
+                </Text>
+              </View>
+              
+              {isRevealed && !isFrozen && (
+                <View style={styles.credentialsRow}>
+                  <View style={{ marginRight: 16 }}>
+                    <Text style={styles.footerLabel}>EXPIRY</Text>
+                    <Text style={styles.footerValue}>{twinCard.expiration_date}</Text>
+                  </View>
+                  <View>
+                    <Text style={styles.footerLabel}>CVV</Text>
+                    <Text style={styles.footerValue}>{twinCard.cvv}</Text>
+                  </View>
+                </View>
+              )}
+
+              <View style={styles.logoContainer}>
+                 <View style={[styles.circle, { backgroundColor: isFrozen ? '#555' : '#8B5CF6', opacity: isFrozen ? 0.4 : 0.8 }]} />
+                 <View style={[styles.circle, { backgroundColor: isFrozen ? '#333' : '#3B82F6', opacity: isFrozen ? 0.4 : 0.8, marginLeft: -12 }]} />
               </View>
             </View>
-          )}
-        </BlurView>
-      </TouchableOpacity>
+
+            {isFrozen && (
+              <View style={styles.frozenOverlay}>
+                <BlurView intensity={Platform.OS === 'ios' ? 50 : 30} tint="dark" style={StyleSheet.absoluteFill} />
+                <View style={styles.frozenBadge}>
+                  <MaterialCommunityIcons name="snowflake" size={20} color="#00CCFF" />
+                  <Text style={styles.frozenBadgeText}>CARD FROZEN</Text>
+                </View>
+              </View>
+            )}
+          </BlurView>
+        </TouchableOpacity>
+      ) : (
+        // RENDER CARD APPLICATION PROMO
+        <TouchableOpacity activeOpacity={0.8} onPress={() => setAppModalVisible(true)}>
+          <BlurView intensity={Platform.OS === 'ios' ? 80 : 40} tint="dark" style={[styles.card, styles.promoCard]}>
+            <LinearGradient
+              colors={['rgba(255, 51, 153, 0.15)', 'rgba(139, 92, 246, 0.05)', 'rgba(0, 229, 255, 0.15)']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.promoHeader}>
+              <MaterialCommunityIcons name="wallet-giftcard" size={36} color="#FF3399" />
+              <Text style={styles.promoTitle}>TWINWORLD FINANCIAL</Text>
+            </View>
+            <View style={styles.promoBody}>
+              <Text style={styles.promoHeading}>GET YOUR TWINWORLD CREDIT CARD</Text>
+              <Text style={styles.promoText}>
+                Unlock credit lines, stake rewards, and fund neural boosts. Free virtual cards are automatically provisioned when you become a creator node.
+              </Text>
+            </View>
+            <View style={styles.promoFooter}>
+              <LinearGradient
+                colors={['#FF3399', '#8B5CF6']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.applyBtn}
+              >
+                <Text style={styles.applyBtnText}>APPLY FOR CREDIT CARD</Text>
+                <Ionicons name="sparkles" size={14} color="#000" />
+              </LinearGradient>
+            </View>
+          </BlurView>
+        </TouchableOpacity>
+      )}
       
-      <View style={styles.actionRow}>
-        <TouchableOpacity 
-          style={[
-            styles.cardAction, 
-            isFrozen && styles.disabledAction,
-            isAddedToWallet && styles.addedAction
-          ]}
-          disabled={isFrozen || isAddedToWallet}
-          onPress={handleAddToAppleWallet}
-        >
-           <Ionicons 
-             name={isAddedToWallet ? "checkmark-done-circle" : "add-circle"} 
-             size={20} 
-             color={isFrozen ? "rgba(255,255,255,0.2)" : isAddedToWallet ? "#34C759" : "#3B82F6"} 
-           />
-           <Text style={[
-             styles.actionText, 
-             isFrozen && styles.disabledText,
-             isAddedToWallet && { color: '#34C759' }
-           ]}>
-             {isAddedToWallet ? 'ADDED TO WALLET' : 'ADD TO APPLE WALLET'}
-           </Text>
-        </TouchableOpacity>
-        <TouchableOpacity 
-          style={[styles.cardAction, isFrozen && styles.frozenAction]}
-          onPress={toggleFreeze}
-        >
-           <MaterialCommunityIcons 
-             name={isFrozen ? "lock-open-outline" : "snowflake"} 
-             size={20} 
-             color={isFrozen ? "#00CCFF" : "rgba(255,255,255,0.5)"} 
-           />
-           <Text style={[styles.actionText, isFrozen && { color: '#00CCFF' }]}>
-             {isFrozen ? 'UNFREEZE' : 'FREEZE'}
-           </Text>
-        </TouchableOpacity>
-      </View>
+      {twinCard && (
+        <View style={styles.actionRow}>
+          <TouchableOpacity 
+            style={[
+              styles.cardAction, 
+              isFrozen && styles.disabledAction,
+              isAddedToWallet && styles.addedAction
+            ]}
+            disabled={isFrozen || isAddedToWallet}
+            onPress={handleAddToAppleWallet}
+          >
+             <Ionicons 
+               name={isAddedToWallet ? "checkmark-done-circle" : "add-circle"} 
+               size={20} 
+               color={isFrozen ? "rgba(255,255,255,0.2)" : isAddedToWallet ? "#34C759" : "#3B82F6"} 
+             />
+             <Text style={[
+               styles.actionText, 
+               isFrozen && styles.disabledText,
+               isAddedToWallet && { color: '#34C759' }
+             ]}>
+               {isAddedToWallet ? 'ADDED TO WALLET' : 'ADD TO APPLE WALLET'}
+             </Text>
+          </TouchableOpacity>
+          <TouchableOpacity 
+            style={[styles.cardAction, isFrozen && styles.frozenAction]}
+            onPress={toggleFreeze}
+          >
+             <MaterialCommunityIcons 
+               name={isFrozen ? "lock-open-outline" : "snowflake"} 
+               size={20} 
+               color={isFrozen ? "#00CCFF" : "rgba(255,255,255,0.5)"} 
+             />
+             <Text style={[styles.actionText, isFrozen && { color: '#00CCFF' }]}>
+               {isFrozen ? 'UNFREEZE' : 'FREEZE'}
+             </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Credit Card Application Modal */}
+      <Modal
+        visible={appModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => {
+          if (!isAuditing) setAppModalVisible(false);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <BlurView intensity={Platform.OS === 'ios' ? 90 : 60} tint="dark" style={StyleSheet.absoluteFill} />
+          
+          <View style={styles.provisionContent}>
+            {!isAuditing ? (
+              <View style={{ width: '100%' }}>
+                <View style={{ alignItems: 'center', marginBottom: 20 }}>
+                  <LinearGradient colors={['#FF3399', '#8B5CF6']} style={styles.appIconContainer}>
+                    <MaterialCommunityIcons name="credit-card-plus" size={32} color="#000" />
+                  </LinearGradient>
+                  <Text style={styles.appTitle}>CREDIT CARD APPLICATION</Text>
+                  <Text style={styles.appSubtitle}>Apply for a Twinworld Credit Line. Auditing and approval executes instantly.</Text>
+                </View>
+
+                <Text style={styles.fieldLabel}>APPLICANT NAME</Text>
+                <TextInput
+                  style={styles.appInput}
+                  value={applicantName}
+                  onChangeText={setApplicantName}
+                  placeholder="Enter Full Name"
+                  placeholderTextColor="rgba(255,255,255,0.3)"
+                />
+
+                <Text style={styles.fieldLabel}>REQUESTED CREDIT LIMIT</Text>
+                <View style={styles.presetLimitRow}>
+                  {['$1,000', '$5,000', '$10,000'].map(lim => (
+                    <TouchableOpacity
+                      key={lim}
+                      style={[styles.limitPreset, requestedLimit === lim && styles.activeLimitPreset]}
+                      onPress={() => setRequestedLimit(lim)}
+                    >
+                      <Text style={[styles.limitText, requestedLimit === lim && { color: '#000' }]}>{lim}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>ANNUAL HOUSEHOLD INCOME</Text>
+                <View style={styles.presetLimitRow}>
+                  {['Under $50k', '$50k-$100k', '$100k+'].map(inc => (
+                    <TouchableOpacity
+                      key={inc}
+                      style={[styles.limitPreset, incomeRange === inc && styles.activeLimitPreset]}
+                      onPress={() => setIncomeRange(inc)}
+                    >
+                      <Text style={[styles.limitText, incomeRange === inc && { color: '#000' }]}>{inc}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <TouchableOpacity 
+                  style={styles.agreeRow}
+                  activeOpacity={0.8}
+                  onPress={() => setAgreementChecked(!agreementChecked)}
+                >
+                  <View style={[styles.checkbox, agreementChecked && { backgroundColor: '#FF3399', borderColor: '#FF3399' }]}>
+                    {agreementChecked && <Ionicons name="checkmark" size={14} color="#000" />}
+                  </View>
+                  <Text style={styles.agreeText}>
+                    I agree to link my neural profile registry with the Twinworld credit bureau and verify my income.
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity 
+                  style={styles.closeModalBtn}
+                  onPress={handleCreditApplication}
+                >
+                  <LinearGradient colors={['#FF3399', '#8B5CF6']} start={{x:0,y:0}} end={{x:1,y:0}} style={StyleSheet.absoluteFill} />
+                  <Text style={styles.closeModalBtnText}>SUBMIT APPLICATION</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity 
+                  style={styles.cancelAppBtn}
+                  onPress={() => setAppModalVisible(false)}
+                >
+                  <Text style={styles.cancelAppText}>CANCEL</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              // Cyber Audit Simulation
+              <View style={styles.auditSection}>
+                <ActivityIndicator size="large" color="#FF3399" style={{ marginBottom: 20 }} />
+                <Text style={styles.provisionTitle}>AUDITING APPLICATION...</Text>
+                
+                <View style={styles.consoleContainer}>
+                  {auditLogs.map((log, index) => (
+                    <Text key={index} style={[styles.consoleText, log.startsWith('✓') && { color: '#34C759' }]}>
+                      {log}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       {/* Simulated Apple Wallet Provisioning Modal */}
       <Modal
@@ -341,7 +505,7 @@ const VirtualDebitCard = ({
                 colors={
                   isFrozen 
                     ? ['#333', '#222'] 
-                    : [vibe.primary + '88', vibe.secondary ? vibe.secondary + '88' : '#FF339988']
+                    : ['#FF339988', '#8B5CF688']
                 }
                 style={StyleSheet.absoluteFill}
               />
@@ -351,15 +515,16 @@ const VirtualDebitCard = ({
                 <MaterialCommunityIcons name="contactless-payment" size={16} color="rgba(255,255,255,0.3)" />
               </View>
               
-              <Text style={styles.miniCardNumber}>•••• •••• •••• 9948</Text>
+              <Text style={styles.miniCardNumber}>
+                •••• •••• •••• {twinCard ? twinCard.card_number.slice(-4) : '9948'}
+              </Text>
             </Animated.View>
 
             {provisionStep < 5 ? (
               <View style={styles.loadingSection}>
-                <ActivityIndicator size="small" color={vibe.primary} style={{ marginBottom: 16 }} />
+                <ActivityIndicator size="small" color="#FF3399" style={{ marginBottom: 16 }} />
                 <Text style={styles.provisionTitle}>ADDING TO APPLE WALLET</Text>
                 
-                {/* Console Log Tracker */}
                 <View style={styles.consoleContainer}>
                   <Text style={[styles.consoleText, provisionStep >= 1 && { color: '#00CCFF' }]}>
                     {provisionStep >= 1 ? `✓ Handshake secure` : `• Initiating secure handshake...`}
@@ -384,7 +549,7 @@ const VirtualDebitCard = ({
                 </Text>
                 
                 <TouchableOpacity 
-                  style={[styles.closeModalBtn, { backgroundColor: vibe.primary }]}
+                  style={[styles.closeModalBtn, { backgroundColor: '#FF3399' }]}
                   onPress={() => setIsProvisioning(false)}
                 >
                   <Text style={styles.closeModalBtnText}>DONE</Text>
@@ -412,6 +577,54 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     justifyContent: 'space-between',
+  },
+  promoCard: {
+    justifyContent: 'space-between',
+    paddingBottom: 16
+  },
+  promoHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12
+  },
+  promoTitle: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2
+  },
+  promoBody: {
+    marginVertical: 8
+  },
+  promoHeading: {
+    color: '#FF3399',
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 1,
+    marginBottom: 4
+  },
+  promoText: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 9,
+    lineHeight: 14,
+    fontWeight: '600'
+  },
+  promoFooter: {
+    width: '100%',
+  },
+  applyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 38,
+    borderRadius: 12
+  },
+  applyBtnText: {
+    color: '#000',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1
   },
   cardHeader: {
     flexDirection: 'row',
@@ -477,9 +690,18 @@ const styles = StyleSheet.create({
   },
   footerValue: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
     marginTop: 2,
+  },
+  credentialsRow: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
   },
   logoContainer: {
     flexDirection: 'row',
@@ -550,7 +772,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(52, 199, 89, 0.1)',
   },
   
-  // Apple Wallet Modal Simulation Styles
+  // Modals Overlay Styles
   modalOverlay: {
     flex: 1,
     justifyContent: 'center',
@@ -572,6 +794,118 @@ const styles = StyleSheet.create({
     shadowRadius: 24,
     elevation: 12,
   },
+  
+  // Application Modal Styles
+  appIconContainer: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16
+  },
+  appTitle: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 6
+  },
+  appSubtitle: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 9,
+    textAlign: 'center',
+    lineHeight: 14,
+    paddingHorizontal: 12
+  },
+  fieldLabel: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+    marginTop: 16,
+    marginBottom: 6
+  },
+  appInput: {
+    width: '100%',
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    color: '#fff',
+    paddingHorizontal: 16,
+    fontSize: 12,
+    fontWeight: '700'
+  },
+  presetLimitRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    gap: 8
+  },
+  limitPreset: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  activeLimitPreset: {
+    backgroundColor: '#FF3399',
+    borderColor: '#FF3399'
+  },
+  limitText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '800'
+  },
+  agreeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginVertical: 20,
+    paddingHorizontal: 4
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.3)',
+    justifyContent: 'center',
+    alignItems: 'center'
+  },
+  agreeText: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 9,
+    flex: 1,
+    lineHeight: 14,
+    fontWeight: '600'
+  },
+  cancelAppBtn: {
+    width: '100%',
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 8
+  },
+  cancelAppText: {
+    color: 'rgba(255,255,255,0.3)',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2
+  },
+  
+  // Audit Simulation styles
+  auditSection: {
+    alignItems: 'center',
+    width: '100%'
+  },
+  
   miniCard: {
     width: 220,
     height: 135,
@@ -646,6 +980,7 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden'
   },
   closeModalBtnText: {
     color: '#000',
@@ -656,4 +991,3 @@ const styles = StyleSheet.create({
 });
 
 export default VirtualDebitCard;
-

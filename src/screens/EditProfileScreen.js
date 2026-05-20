@@ -13,7 +13,8 @@ import {
   Animated,
   KeyboardAvoidingView,
   Platform,
-  useWindowDimensions
+  useWindowDimensions,
+  Modal
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -23,6 +24,188 @@ import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const DAYS = Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0'));
+const YEARS = Array.from({ length: 80 }, (_, i) => String(2020 - i)); // 1940 to 2020
+
+const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
+  const parts = value ? value.split('-') : [];
+  const initialYear = parts[0] || '2000';
+  const initialMonth = parts[1] ? MONTHS[parseInt(parts[1], 10) - 1] : 'JAN';
+  const initialDay = parts[2] || '01';
+
+  const [selectedYear, setSelectedYear] = useState(initialYear);
+  const [selectedMonth, setSelectedMonth] = useState(initialMonth);
+  const [selectedDay, setSelectedDay] = useState(initialDay);
+
+  const monthRef = useRef(null);
+  const dayRef = useRef(null);
+  const yearRef = useRef(null);
+
+  useEffect(() => {
+    if (value) {
+      const p = value.split('-');
+      if (p.length === 3) {
+        setSelectedYear(p[0]);
+        setSelectedMonth(MONTHS[parseInt(p[1], 10) - 1] || 'JAN');
+        setSelectedDay(p[2]);
+      }
+    }
+  }, [value]);
+
+  useEffect(() => {
+    if (visible) {
+      setTimeout(() => {
+        const mIdx = MONTHS.indexOf(selectedMonth);
+        const dIdx = DAYS.indexOf(selectedDay);
+        const yIdx = YEARS.indexOf(selectedYear);
+
+        if (mIdx >= 0) monthRef.current?.scrollTo({ y: mIdx * 40, animated: false });
+        if (dIdx >= 0) dayRef.current?.scrollTo({ y: dIdx * 40, animated: false });
+        if (yIdx >= 0) yearRef.current?.scrollTo({ y: yIdx * 40, animated: false });
+      }, 100);
+    }
+  }, [visible]);
+
+  const handleConfirm = () => {
+    const monthIndex = MONTHS.indexOf(selectedMonth) + 1;
+    const formattedMonth = String(monthIndex).padStart(2, '0');
+    const formattedDay = String(selectedDay).padStart(2, '0');
+    const formattedDate = `${selectedYear}-${formattedMonth}-${formattedDay}`;
+    onSelect(formattedDate);
+    onClose();
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="slide">
+      <View style={pickerStyles.modalContainer}>
+        <BlurView intensity={25} tint="dark" style={StyleSheet.absoluteFill}>
+          <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} />
+        </BlurView>
+        
+        <View style={pickerStyles.sheetContainer}>
+          <LinearGradient colors={['rgba(20,20,30,0.95)', 'rgba(5,5,10,0.98)']} style={pickerStyles.sheetGradient} />
+          
+          <View style={pickerStyles.header}>
+            <Text style={pickerStyles.title}>IDENTITY SYNCHRONIZATION</Text>
+            <Text style={pickerStyles.subtitle}>SELECT DATE OF BIRTH</Text>
+          </View>
+          
+          <View style={pickerStyles.pickerRow}>
+            {/* Highlights selected row */}
+            <View style={pickerStyles.selectionBar}>
+              <LinearGradient colors={['rgba(0, 204, 255, 0.15)', 'transparent']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
+            </View>
+
+            {/* MONTH WHEEL */}
+            <View style={pickerStyles.wheelColumn}>
+              <Text style={pickerStyles.columnLabel}>MONTH</Text>
+              <ScrollView
+                ref={monthRef}
+                snapToInterval={40}
+                decelerationRate="fast"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingVertical: 60 }}
+                onMomentumScrollEnd={(e) => {
+                  const idx = Math.min(MONTHS.length - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.y / 40)));
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setSelectedMonth(MONTHS[idx]);
+                }}
+              >
+                {MONTHS.map((m) => (
+                  <View key={m} style={pickerStyles.itemContainer}>
+                    <Text style={[pickerStyles.itemText, selectedMonth === m && pickerStyles.itemSelectedText]}>{m}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* DAY WHEEL */}
+            <View style={pickerStyles.wheelColumn}>
+              <Text style={pickerStyles.columnLabel}>DAY</Text>
+              <ScrollView
+                ref={dayRef}
+                snapToInterval={40}
+                decelerationRate="fast"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingVertical: 60 }}
+                onMomentumScrollEnd={(e) => {
+                  const idx = Math.min(DAYS.length - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.y / 40)));
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setSelectedDay(DAYS[idx]);
+                }}
+              >
+                {DAYS.map((d) => (
+                  <View key={d} style={pickerStyles.itemContainer}>
+                    <Text style={[pickerStyles.itemText, selectedDay === d && pickerStyles.itemSelectedText]}>{d}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* YEAR WHEEL */}
+            <View style={pickerStyles.wheelColumn}>
+              <Text style={pickerStyles.columnLabel}>YEAR</Text>
+              <ScrollView
+                ref={yearRef}
+                snapToInterval={40}
+                decelerationRate="fast"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingVertical: 60 }}
+                onMomentumScrollEnd={(e) => {
+                  const idx = Math.min(YEARS.length - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.y / 40)));
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setSelectedYear(YEARS[idx]);
+                }}
+              >
+                {YEARS.map((y) => (
+                  <View key={y} style={pickerStyles.itemContainer}>
+                    <Text style={[pickerStyles.itemText, selectedYear === y && pickerStyles.itemSelectedText]}>{y}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+            </View>
+          </View>
+
+          <View style={pickerStyles.footer}>
+            <TouchableOpacity style={pickerStyles.cancelBtn} onPress={onClose}>
+              <Text style={pickerStyles.cancelBtnText}>ABORT</Text>
+            </TouchableOpacity>
+            
+            <TouchableOpacity style={pickerStyles.confirmBtn} onPress={handleConfirm}>
+              <LinearGradient colors={['#00CCFF', '#FF3399']} style={pickerStyles.confirmGradient}>
+                <Text style={pickerStyles.confirmBtnText}>CONFIRM</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+const pickerStyles = StyleSheet.create({
+  modalContainer: { flex: 1, justifyContent: 'flex-end' },
+  sheetContainer: { height: 350, borderTopLeftRadius: 30, borderTopRightRadius: 30, overflow: 'hidden', padding: 20 },
+  sheetGradient: { ...StyleSheet.absoluteFillObject, opacity: 0.95 },
+  header: { alignItems: 'center', marginBottom: 15 },
+  title: { color: 'rgba(255, 255, 255, 0.4)', fontSize: 9, fontWeight: '900', letterSpacing: 2 },
+  subtitle: { color: '#fff', fontSize: 16, fontWeight: '900', letterSpacing: 1, marginTop: 4 },
+  pickerRow: { flexDirection: 'row', height: 160, marginVertical: 10, justifyContent: 'space-between', position: 'relative' },
+  selectionBar: { position: 'absolute', top: 60, left: 0, right: 0, height: 40, borderWidth: 1, borderColor: 'rgba(0, 204, 255, 0.25)', borderRadius: 10, pointerEvents: 'none' },
+  wheelColumn: { flex: 1, height: '100%', alignItems: 'center' },
+  columnLabel: { color: 'rgba(255, 255, 255, 0.3)', fontSize: 9, fontWeight: '900', letterSpacing: 1, marginBottom: 5 },
+  itemContainer: { height: 40, justifyContent: 'center', alignItems: 'center', width: '100%' },
+  itemText: { color: 'rgba(255, 255, 255, 0.3)', fontSize: 15, fontWeight: '700' },
+  itemSelectedText: { color: '#00CCFF', fontSize: 18, fontWeight: '900', textShadowColor: 'rgba(0, 204, 255, 0.5)', textShadowRadius: 8 },
+  footer: { flexDirection: 'row', justifyContent: 'space-between', gap: 15, marginTop: 15 },
+  cancelBtn: { flex: 1, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.1)' },
+  cancelBtnText: { color: 'rgba(255, 255, 255, 0.5)', fontSize: 12, fontWeight: '800', letterSpacing: 1 },
+  confirmBtn: { flex: 1.5, height: 44, borderRadius: 12, overflow: 'hidden' },
+  confirmGradient: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  confirmBtnText: { color: '#fff', fontSize: 12, fontWeight: '900', letterSpacing: 1 }
+});
 
 // v2.9.1 "NEURAL_OVERHAUL" Edit Manifest
 const EditProfileScreen = ({ navigation }) => {
@@ -34,6 +217,8 @@ const EditProfileScreen = ({ navigation }) => {
   const [avatar, setAvatar] = useState(null);
   const [avatarExt, setAvatarExt] = useState('jpg');
   const [fullName, setFullName] = useState('');
+  const [dob, setDob] = useState('');
+  const [showDatePicker, setShowDatePicker] = useState(false);
   const [bio, setBio] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -42,6 +227,7 @@ const EditProfileScreen = ({ navigation }) => {
   const [isArtist, setIsArtist] = useState(false);
   const [isCreator, setIsCreator] = useState(false);
   const [isGamer, setIsGamer] = useState(false);
+  const [isBlogger, setIsBlogger] = useState(false);
 
   useEffect(() => {
     fetchProfile();
@@ -54,12 +240,14 @@ const EditProfileScreen = ({ navigation }) => {
       if (data) {
         setUsername(data.username || '');
         setFullName(data.full_name || '');
+        setDob(data.dob || '');
         setBio(data.bio || '');
         setAvatar(data.avatar_url || null);
         setVibeColor(data.vibe_color || '#00CCFF');
         setIsArtist(data.is_artist || false);
         setIsCreator(data.is_creator || false);
         setIsGamer(data.is_gamer || false);
+        setIsBlogger(data.is_blogger || data.blogger_mode_active || false);
       }
     } catch (e) {
       console.error('Profile fetch failed:', e);
@@ -87,6 +275,15 @@ const EditProfileScreen = ({ navigation }) => {
   };
 
   async function handleSave() {
+    if (dob) {
+      const dobRegex = /^\d{4}-\d{2}-\d{2}$/;
+      if (!dobRegex.test(dob)) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        Alert.alert('Malformed Date', 'Please specify Date of Birth in YYYY-MM-DD format (e.g. 1998-05-18).');
+        return;
+      }
+    }
+
     setSaving(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
@@ -105,12 +302,18 @@ const EditProfileScreen = ({ navigation }) => {
         id: user.id,
         username,
         full_name: fullName,
+        dob: dob || null,
         bio,
         avatar_url: avatarUrl,
         vibe_color: vibeColor,
         is_artist: isArtist,
+        artist_mode_active: isArtist,
         is_creator: isCreator,
+        creator_mode_active: isCreator,
         is_gamer: isGamer,
+        gamer_mode_active: isGamer,
+        is_blogger: isBlogger,
+        blogger_mode_active: isBlogger,
         updated_at: new Date(),
       };
 
@@ -173,12 +376,12 @@ const EditProfileScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.form}>
-          <Text style={styles.sectionLabel}>NEURAL PARAMETERS</Text>
+          <Text style={[styles.sectionLabel, { color: '#00CCFF' }]}>NEURAL PARAMETERS</Text>
           <BlurView intensity={20} tint="light" style={styles.glassCard}>
             <View style={styles.inputRow}>
               <Ionicons name="person-outline" size={18} color="#00CCFF" />
               <TextInput 
-                style={styles.input} 
+                style={[styles.input, { color: '#00CCFF' }]} 
                 value={fullName} 
                 onChangeText={setFullName} 
                 placeholder="Core Name" 
@@ -189,7 +392,7 @@ const EditProfileScreen = ({ navigation }) => {
             <View style={styles.inputRow}>
               <Ionicons name="at-outline" size={18} color="#FF3399" />
               <TextInput 
-                style={styles.input} 
+                style={[styles.input, { color: '#FF3399' }]} 
                 value={username} 
                 onChangeText={setUsername} 
                 placeholder="Neural Handle" 
@@ -197,21 +400,45 @@ const EditProfileScreen = ({ navigation }) => {
                 autoCapitalize="none"
               />
             </View>
+            <View style={styles.divider} />
+            <TouchableOpacity 
+              activeOpacity={0.8}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                setShowDatePicker(true);
+              }}
+              style={styles.inputRow}
+            >
+              <Ionicons name="calendar-outline" size={18} color="#00CCFF" />
+              <Text style={[styles.input, { color: dob ? '#00CCFF' : 'rgba(255,255,255,0.3)', paddingVertical: 8 }]}>
+                {dob || 'Date of Birth (YYYY-MM-DD)'}
+              </Text>
+            </TouchableOpacity>
+            <NeuralDatePickerModal 
+              visible={showDatePicker} 
+              onClose={() => setShowDatePicker(false)} 
+              value={dob || '2000-01-01'} 
+              onSelect={setDob} 
+            />
           </BlurView>
 
-          <Text style={styles.sectionLabel}>NODE CAPABILITIES</Text>
+          <Text style={[styles.sectionLabel, { color: '#FF3399' }]}>NODE CAPABILITIES</Text>
           <View style={styles.nodeRow}>
             {[
               { id: 'artist', icon: 'musical-notes', color: '#FF3399', active: isArtist, set: setIsArtist, label: 'ARTIST' },
               { id: 'creator', icon: 'videocam', color: '#00CCFF', active: isCreator, set: setIsCreator, label: 'CREATOR' },
-              { id: 'gamer', icon: 'game-controller', color: '#7B2FFF', active: isGamer, set: setIsGamer, label: 'GAMER' }
+              { id: 'gamer', icon: 'game-controller', color: '#7B2FFF', active: isGamer, set: setIsGamer, label: 'GAMER' },
+              { id: 'blogger', icon: 'reader', color: '#FFD700', active: isBlogger, set: setIsBlogger, label: 'BLOGGER' }
             ].map(node => (
               <TouchableOpacity 
                 key={node.id}
                 style={[styles.nodePill, node.active && { backgroundColor: node.color + '33', borderColor: node.color }]}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  node.set(!node.active);
+                  setIsArtist(node.id === 'artist' ? !isArtist : false);
+                  setIsCreator(node.id === 'creator' ? !isCreator : false);
+                  setIsGamer(node.id === 'gamer' ? !isGamer : false);
+                  setIsBlogger(node.id === 'blogger' ? !isBlogger : false);
                 }}
               >
                 <Ionicons name={node.icon} size={20} color={node.active ? node.color : 'rgba(255,255,255,0.2)'} />
@@ -220,10 +447,10 @@ const EditProfileScreen = ({ navigation }) => {
             ))}
           </View>
 
-          <Text style={styles.sectionLabel}>TRANSMISSION BIO</Text>
+          <Text style={[styles.sectionLabel, { color: '#00CCFF' }]}>TRANSMISSION BIO</Text>
           <BlurView intensity={20} tint="light" style={styles.glassCard}>
             <TextInput 
-              style={[styles.input, { height: 100, textAlignVertical: 'top' }]} 
+              style={[styles.input, { height: 100, textAlignVertical: 'top', color: '#FF3399' }]} 
               value={bio} 
               onChangeText={setBio} 
               placeholder="Broadcast your frequency..." 
@@ -232,7 +459,7 @@ const EditProfileScreen = ({ navigation }) => {
             />
           </BlurView>
 
-          <Text style={styles.sectionLabel}>AURA FREQUENCY</Text>
+          <Text style={[styles.sectionLabel, { color: '#FF3399' }]}>AURA FREQUENCY</Text>
           <View style={styles.vibeRow}>
             {['#00CCFF', '#FF3399', '#00FF99', '#7B2FFF', '#FFD700'].map(color => (
               <TouchableOpacity 
@@ -257,7 +484,7 @@ const styles = StyleSheet.create({
   glowPulse: { position: 'absolute', width: 300, height: 300, borderRadius: 150, opacity: 0.15, filter: 'blur(100px)' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingBottom: 15 },
   backBtn: { width: 44, height: 44, justifyContent: 'center' },
-  headerTitle: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 2 },
+  headerTitle: { color: '#00CCFF', fontSize: 14, fontWeight: '900', letterSpacing: 2 },
   saveBtn: { borderRadius: 12, overflow: 'hidden' },
   saveGradient: { paddingHorizontal: 16, paddingVertical: 8 },
   saveText: { color: '#fff', fontSize: 12, fontWeight: '900' },
@@ -266,7 +493,7 @@ const styles = StyleSheet.create({
   avatarAura: { width: 124, height: 124, borderRadius: 62, padding: 4, justifyContent: 'center', alignItems: 'center' },
   avatar: { width: 116, height: 116, borderRadius: 58, backgroundColor: '#111' },
   editBadge: { position: 'absolute', bottom: 5, right: 5, backgroundColor: '#fff', width: 28, height: 28, borderRadius: 14, justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: '#000' },
-  manifestTag: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', marginTop: 15, letterSpacing: 1 },
+  manifestTag: { color: '#FF3399', fontSize: 10, fontWeight: '900', marginTop: 15, letterSpacing: 1 },
   form: { gap: 20 },
   sectionLabel: { color: 'rgba(255,255,255,0.3)', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginLeft: 10 },
   glassCard: { borderRadius: 24, overflow: 'hidden', padding: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', backgroundColor: 'rgba(255,255,255,0.02)' },

@@ -5,7 +5,7 @@ import base64 from 'react-native-base64';
 import * as Speech from 'expo-speech';
 
 export const voiceService = {
-  async speak(text) {
+  async speak(text, pitch = 1.0) {
     if (!API_KEYS.ELEVENLABS) {
       console.error('CRITICAL ERROR: Missing ELEVENLABS_API_KEY secret. Vocal synthesis aborted.');
       return;
@@ -84,7 +84,7 @@ export const voiceService = {
       try {
         await Speech.speak(text, {
           rate: 1.0,
-          pitch: 1.0,
+          pitch: parseFloat(pitch),
           language: 'en-US'
         });
       } catch (speechError) {

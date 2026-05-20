@@ -100,7 +100,9 @@ const CameraScreen = ({ navigation, route }) => {
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [zoom, setZoom] = useState(0);
-  const initialMode = route.params?.initialMode || 'CREATE';
+  const isAuthorized = profile?.username?.toLowerCase() === 'kendall' || profile?.username?.toLowerCase() === 'hoodtv' || user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
+  const modes = isAuthorized ? ['STORY 2.0', 'CREATE', 'LIVE'] : ['STORY 2.0', 'CREATE'];
+  const initialMode = isAuthorized ? (route.params?.initialMode || 'CREATE') : 'CREATE';
   const [cameraMode, setCameraMode] = useState(initialMode); // 'STORY 2.0', 'CREATE', 'LIVE'
   const [videoDuration, setVideoDuration] = useState('60s'); // '10m', '60s', '15s'
   const [activeFilter, setActiveFilter] = useState('NONE');
@@ -196,15 +198,14 @@ const CameraScreen = ({ navigation, route }) => {
     opacity: interfaceOpacity.value,
   }));
 
-  const initialModeIdx = ['STORY 2.0', 'CREATE', 'LIVE'].indexOf(initialMode);
+  const initialModeIdx = modes.indexOf(initialMode);
   const modeIndicator = useSharedValue(initialModeIdx !== -1 ? initialModeIdx : 1); // Default to initialMode
   
   useEffect(() => {
     setIsCameraReady(false);
-  }, [cameraMode, isLive]);
+  }, [cameraMode]);
 
   useEffect(() => {
-    const modes = ['STORY 2.0', 'CREATE', 'LIVE'];
     const idx = modes.indexOf(cameraMode);
     if (idx !== -1) {
       modeIndicator.value = withSpring(idx, { damping: 15, stiffness: 100 });
@@ -212,7 +213,6 @@ const CameraScreen = ({ navigation, route }) => {
   }, [cameraMode]);
 
   const modeIndicatorStyle = useAnimatedStyle(() => {
-    const modes = ['STORY 2.0', 'CREATE', 'LIVE'];
     const tabWidth = width / modes.length;
     return {
       transform: [{ translateX: tabWidth * modeIndicator.value }],
@@ -233,6 +233,13 @@ const CameraScreen = ({ navigation, route }) => {
   }, [isRecording]);
 
   const toggleCameraType = () => {
+    if (isLive && agoraService.engine) {
+      try {
+        agoraService.engine.switchCamera();
+      } catch (e) {
+        console.warn('[Camera] Agora camera switch failed:', e.message);
+      }
+    }
     setCameraType(prev => prev === 'back' ? 'front' : 'back');
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
@@ -243,6 +250,11 @@ const CameraScreen = ({ navigation, route }) => {
   useEffect(() => {
     if (audioPlayer) {
       audioPlayer.loop = true;
+      try {
+        audioPlayer.seekTo(selectedMusic?.startTime || 0);
+      } catch (e) {
+        console.warn('[Camera] Audio seek failed:', e.message);
+      }
     }
     return () => {
       try {
@@ -253,7 +265,7 @@ const CameraScreen = ({ navigation, route }) => {
         console.log('[Camera] Safe cleanup: Audio player already released.');
       }
     };
-  }, [audioPlayer]);
+  }, [audioPlayer, selectedMusic]);
 
   const startRecording = async () => {
     if (cameraMode === 'LIVE') {
@@ -277,7 +289,7 @@ const CameraScreen = ({ navigation, route }) => {
       // Feature 7: Synchronized Audio Manifestation
       if (audioPlayer && selectedMusic) {
         try {
-          audioPlayer.seekTo(0);
+          audioPlayer.seekTo(selectedMusic.startTime || 0);
           audioPlayer.play();
         } catch (e) {
           console.warn('[Camera] Audio sync failed:', e.message);
@@ -752,11 +764,11 @@ const CameraScreen = ({ navigation, route }) => {
 
             {/* Main Mode Switcher */}
             <View style={styles.mainModes}>
-              <Animated.View style={[styles.modeIndicator, modeIndicatorStyle, { width: width / 3 - 40, left: (width / 3 - (width / 3 - 40)) / 2 }]} />
-              {['STORY 2.0', 'CREATE', 'LIVE'].map((m, i) => (
+              <Animated.View style={[styles.modeIndicator, modeIndicatorStyle, { width: width / modes.length - 40, left: (width / modes.length - (width / modes.length - 40)) / 2 }]} />
+              {modes.map((m, i) => (
                 <TouchableOpacity 
                   key={m} 
-                  style={[styles.modeTab, { width: width / 3 }]}
+                  style={[styles.modeTab, { width: width / modes.length }]}
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     setCameraMode(m);

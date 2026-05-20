@@ -59,10 +59,19 @@ export function useLivePresence(streamId, userId) {
       if (mounted) setViewerCount(Object.keys(state).length);
     };
 
-    // IMPORTANT: register handlers BEFORE subscribe()
     ch.on('presence', { event: 'sync' }, updateCount)
       .on('presence', { event: 'join' }, updateCount)
       .on('presence', { event: 'leave' }, updateCount)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'live_streams',
+        filter: `id=eq.${streamId}`
+      }, payload => {
+        if (mounted && payload.new) {
+          setViewerCount(payload.new.viewer_count || 0);
+        }
+      })
       .subscribe(async (status) => {
         if (!mounted) return;
         if (status === 'SUBSCRIBED') {
@@ -135,6 +144,16 @@ export function useObserveLiveViewers(streamId) {
       .on('presence', { event: 'sync' }, recalc)
       .on('presence', { event: 'join' }, recalc)
       .on('presence', { event: 'leave' }, recalc)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'live_streams',
+        filter: `id=eq.${streamId}`
+      }, payload => {
+        if (active && payload.new) {
+          setViewerCount(payload.new.viewer_count || 0);
+        }
+      })
       .subscribe((status) => {
         if (!active) return;
         if (status === 'SUBSCRIBED') setConnected(true);

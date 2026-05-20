@@ -7,6 +7,7 @@ import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import { neuralSecurityService } from '../services/neuralSecurityService';
 import { notificationService } from '../services/notificationService';
 import { useNeuralStore } from './useNeuralStore';
+import * as Device from 'expo-device';
 
 const withTimeout = (promise, ms = 12000) =>
   Promise.race([
@@ -171,6 +172,10 @@ export const useAuthStore = create((set, get) => ({
         isUpToDate: upToDate
       });
 
+      if (userProfile) {
+        get().profileDevice().catch(e => console.warn('[Smart RAM AI] Init profiling error:', e));
+      }
+
       // Register for push notifications after successful manifestation
       if (session?.user?.id && notificationService?.registerForPushNotificationsAsync) {
         notificationService.registerForPushNotificationsAsync(session.user.id);
@@ -192,9 +197,14 @@ export const useAuthStore = create((set, get) => ({
             .maybeSingle();
           userProfile = profile;
           onboarded = !!(profile?.bio || profile?.avatar_url);
-          if (userProfile) HapticEngine.updateSettings(userProfile);
+          if (userProfile) {
+            HapticEngine.updateSettings(userProfile);
+          }
         }
         set({ session, user: session?.user ?? null, profile: userProfile, isOnboarded: onboarded, loading: false });
+        if (userProfile) {
+          get().profileDevice().catch(e => console.warn('[Smart RAM AI] Auth change profiling error:', e));
+        }
       } catch (e) {
         console.error('Auth state change error:', e);
       }
@@ -246,7 +256,7 @@ export const useAuthStore = create((set, get) => ({
     return verified;
   },
 
-  signUp: async (email, password, username, isArtist = false) => {
+  signUp: async (email, password, username, isArtist = false, dob = null) => {
     set({ loading: true });
     try {
       const { data, error } = await supabase.auth.signUp({
@@ -257,6 +267,7 @@ export const useAuthStore = create((set, get) => ({
             username, 
             full_name: username, 
             is_artist: isArtist,
+            dob,
             referral_id: get().referralInfo?.referrerId
           },
         },
@@ -272,6 +283,7 @@ export const useAuthStore = create((set, get) => ({
             username: username,
             full_name: username,
             is_artist: isArtist,
+            dob,
             software_version: SOFTWARE_VERSION.version
           },
           isOnboarded: false
@@ -282,6 +294,53 @@ export const useAuthStore = create((set, get) => ({
       throw error;
     } finally {
       set({ loading: false });
+    }
+  },
+
+  profileDevice: async () => {
+    const profile = get().profile;
+    if (!profile?.id) return;
+    
+    try {
+      const totalMem = Device.totalMemory;
+      const memoryGB = totalMem ? totalMem / (1024 * 1024 * 1024) : null;
+      
+      let tier = 'high-end';
+      if (memoryGB) {
+        tier = memoryGB <= 4.1 ? 'low-end' : 'high-end';
+      } else {
+        // Fallback for devices/simulators where Device.totalMemory is 0 or null
+        const model = Device.modelName || '';
+        const isOlderIphone = /iPhone (6|7|8|X|XS|XR|11)/i.test(model);
+        if (isOlderIphone || Platform.OS === 'android') {
+          tier = 'low-end';
+        }
+      }
+      
+      console.log(`[Smart RAM AI] Profiling Complete. RAM: ${memoryGB ? memoryGB.toFixed(2) + ' GB' : 'Unknown'}, Tier: ${tier.toUpperCase()}`);
+      
+      const patch = {
+        smart_ram_ai_enabled: true,
+        detected_device_tier: tier,
+        device_memory_gb: memoryGB ? parseFloat(memoryGB.toFixed(2)) : null,
+        optimized_at: new Date().toISOString()
+      };
+
+      // Automatically apply dynamic performance presets for low-end device optimization
+      if (tier === 'low-end') {
+        // Force performance overrides to save battery & RAM
+        patch.fidelity_mode = 'performance';
+        patch.rendering_quality = 'low';
+        patch.ray_tracing_enabled = false;
+        patch.dynamic_body_reflections = false;
+        patch.realistic_glow_enabled = false;
+        patch.ui_depth_enabled = false;
+      }
+      
+      await get().updateProfile(patch);
+      
+    } catch (err) {
+      console.warn('[Smart RAM AI] Optimization profiling failed:', err);
     }
   },
 
@@ -298,12 +357,18 @@ export const useAuthStore = create((set, get) => ({
 
     // Whitelist allowed keys for neural synchronization
     const allowed = [
-      'software_version', 
+      'software_version',
+      'autonomous_curation_enabled',
       'full_name', 
       'avatar_url', 
       'bio', 
       'username', 
       'is_artist', 
+      'is_creator',
+      'is_gamer',
+      'is_blogger',
+      'blogger_mode_active',
+      'dob',
       'preferred_resolution',
       'haptic_feedback_enabled',
       'haptic_feedback_intensity',
@@ -314,6 +379,8 @@ export const useAuthStore = create((set, get) => ({
       'experimental_mode',
       'incognito_mode',
       'artist_mode_active',
+      'creator_mode_active',
+      'gamer_mode_active',
       'is_private_profile',
       'muted_words',
       'vibe_color',
@@ -347,7 +414,16 @@ export const useAuthStore = create((set, get) => ({
       'languages',
       'aura_intensity_val',
       'pulse_speed_val',
-      'dynamic_body_reflections'
+      'dynamic_body_reflections',
+      'smart_ram_ai_enabled',
+      'detected_device_tier',
+      'device_memory_gb',
+      'optimized_at',
+      'core_orb_video_enabled',
+      'sentient_ui_beta',
+      'predictive_sync_v3',
+      'quantum_rendering',
+      'spectral_engine_v111'
     ];
     
     const safePatch = Object.fromEntries(

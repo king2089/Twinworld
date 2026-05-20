@@ -280,11 +280,11 @@ const SoftwareUpdateScreen = ({ navigation }) => {
       setNodesCount(128 + Math.floor(Math.random() * 50));
 
       // Sentient Narration
-      if (progress > 0.1 && progress < 0.2) setSentientLog('Purifying dimension cache...');
-      if (progress > 0.3 && progress < 0.4) setSentientLog('Calibrating foldable dimension...');
-      if (progress > 0.5 && progress < 0.6) setSentientLog('Synchronizing neural auto-scroll...');
-      if (progress > 0.7 && progress < 0.8) setSentientLog('Hardening Android neural runtime...');
-      if (progress > 0.9 && progress < 1.0) setSentientLog('Manifesting Fold Resonance...');
+      if (progress > 0.1 && progress < 0.2) setSentientLog('Purifying monetization schemas...');
+      if (progress > 0.3 && progress < 0.4) setSentientLog('Provisioning creator virtual debit cards...');
+      if (progress > 0.5 && progress < 0.6) setSentientLog('Synchronizing neural cashout calculators...');
+      if (progress > 0.7 && progress < 0.8) setSentientLog('Hardening FaceID biometric security gates...');
+      if (progress > 0.9 && progress < 1.0) setSentientLog('Manifesting Earth Zoom cinematic entry...');
     }
   }, [progress, isUpdating]);
 
@@ -655,28 +655,28 @@ const SoftwareUpdateScreen = ({ navigation }) => {
               <Text style={styles.sectionHeader}>{`SYSTEM ENHANCEMENTS (v${SOFTWARE_VERSION.version})`}</Text>
               {(remoteFeatures && remoteFeatures.length > 0 ? remoteFeatures : [
                 {
-                  title: 'Story Isolation Grid',
-                  desc: 'Decoupled grid view preventing stories in feed.',
-                  note: 'Establishes database constraints and re-defines public.profile_grid_videos view to filter out stories strictly.',
-                  icon: 'filmstrip'
+                  title: 'Unified Monetization Hub',
+                  desc: 'Consolidated wallet cash and TwinCredit balances.',
+                  note: 'Combines multiple financial streams into a single asset dashboard, featuring side-by-side ledgers and real-time network transaction sweeps.',
+                  icon: 'wallet'
                 },
                 {
-                  title: 'Cyber-Neon Aura Ring',
-                  desc: 'Gradient story border rings.',
-                  note: 'Wires vibrant electric color rings, drop shadows, and automatic touch-gating camera triggers for stories.',
-                  icon: 'radar'
+                  title: 'Virtual Creator Cards',
+                  desc: 'Auto-provisioned cyber-debit card credentials.',
+                  note: 'Wires dynamic DB triggers to auto-issue cards for creators with security reveals, freeze states, and virtual Apple Wallet provisioning.',
+                  icon: 'credit-card'
                 },
                 {
-                  title: 'QuantumSync Zero-Drift',
-                  desc: 'Case-insensitive update check.',
-                  note: 'Prevents runtime app check-timeouts by handling network delays and string-matches correctly.',
-                  icon: 'sync'
+                  title: 'Immersive Earth Boot Cinematic',
+                  desc: 'High-fidelity cinematic zoom intro sequence.',
+                  note: 'Plays progressive orbital animations, theme glows, tactile haptic handshakes, and smart returning-user direct bypass logic.',
+                  icon: 'earth'
                 },
                 {
-                  title: 'Enforced Reflections Schema',
-                  desc: 'NOT NULL reflections database.',
-                  note: 'Pushes profiles.dynamic_body_reflections constraint updates into the postgres database.',
-                  icon: 'reflect-horizontal'
+                  title: 'Custom Swap Calculator',
+                  desc: 'Interactive TC-to-USD conversion presets.',
+                  note: 'Integrated real-time valuation inputs with 50% and MAX sliders, matching local currency rates with double-entry ledger audits.',
+                  icon: 'calculator'
                 }
               ]).map((f, index) => (
                 <FeatureCard

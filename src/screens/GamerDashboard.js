@@ -36,13 +36,84 @@ const GamerDashboard = ({ navigation }) => {
   const GAMES = ['CYBERPUNK 2077', 'ELDEN RING', 'VALORANT', 'WARZONE', 'MINECRAFT'];
 
   const [earnings, setEarnings] = useState(0);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
   const [activeTournaments, setActiveTournaments] = useState([]);
+
+  const handleCashout = async () => {
+    if (earnings < 10) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      alert('Minimum threshold of $10.00 is required for instant settled cashout.');
+      return;
+    }
+    
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setShowWithdrawModal(true);
+  };
+
+  const confirmCashout = async () => {
+    try {
+      setIsWithdrawing(true);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+
+      const { data, error } = await supabase.rpc('withdraw_gamer_earnings', {
+        p_user_id: profile.id,
+        p_amount: parseFloat(earnings)
+      });
+
+      if (error) throw error;
+
+      if (data) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        alert(`Successfully cashed out $${earnings.toFixed(2)} settled balance to Clover Express Gateway!`);
+        setEarnings(0);
+      } else {
+        throw new Error('Transaction failed in secure ledger handshake.');
+      }
+    } catch (err) {
+      console.warn('[GamerDashboard] Payout failed:', err.message);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      alert('Settlement failed: ' + err.message);
+    } finally {
+      setIsWithdrawing(false);
+      setShowWithdrawModal(false);
+    }
+  };
 
   useEffect(() => {
     fetchRealGamerData();
     if (profile?.id) {
       const presenceSub = subscribeToPresence(profile.id);
-      return () => presenceSub.unsubscribe();
+
+      // Real-time Postgres changes sync for Gamer Stats
+      const statsSubscription = supabase
+        .channel(`gamer-stats-sync-${profile.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'gamer_stats',
+            filter: `user_id=eq.${profile.id}`
+          },
+          (payload) => {
+            console.log('[Gamer Sync] Real-time stats update:', payload.new);
+            if (payload.new.current_balance !== undefined) {
+              setEarnings(parseFloat(payload.new.current_balance));
+            }
+            setStats(prev => ({
+              ...prev,
+              followersHr: payload.new.followers_this_hour || 0,
+              velocity: payload.new.follower_velocity || 0.0
+            }));
+          }
+        )
+        .subscribe();
+
+      return () => {
+        presenceSub.unsubscribe();
+        supabase.removeChannel(statsSubscription);
+      };
     }
   }, [profile?.id]);
 
@@ -121,7 +192,7 @@ const GamerDashboard = ({ navigation }) => {
 
   return (
     <View style={styles.container}>
-      <LinearGradient colors={['#000', '#0a0a1a', '#000']} style={StyleSheet.absoluteFillObject} />
+      <LinearGradient colors={['#050510', '#100c25', '#020208']} style={StyleSheet.absoluteFillObject} />
       
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         <View style={styles.header}>
@@ -129,8 +200,8 @@ const GamerDashboard = ({ navigation }) => {
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
           <View>
-            <Text style={styles.headerTitle}>GAMER PROTOCOL</Text>
-            <Text style={styles.headerSubtitle}>v{SOFTWARE_VERSION.version} • ACTIVE</Text>
+            <Text style={styles.headerTitle}>THE HUB</Text>
+            <Text style={styles.headerSubtitle}>v{SOFTWARE_VERSION.version} • CYBERLINK ACTIVE</Text>
           </View>
           <TouchableOpacity style={styles.profileBtn}>
              <Image source={{ uri: profile?.avatar_url || 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/twin_placeholder.png' }} style={styles.avatar} />
@@ -141,11 +212,11 @@ const GamerDashboard = ({ navigation }) => {
         <View style={styles.syncCard}>
           <BlurView intensity={40} tint="dark" style={styles.syncBlur}>
             <View style={styles.syncInfo}>
-              <Text style={styles.syncLabel}>GAME SYNC ENGINE</Text>
+              <Text style={styles.syncLabel}>NEURAL SYNC ENGINE</Text>
               <Text style={styles.syncStatus}>{isSyncing ? `SYNCHRONIZED: ${activeGame}` : (presence[profile?.id] ? 'NEURAL LINK ACTIVE' : 'NEURAL LINK OFFLINE')}</Text>
             </View>
             <TouchableOpacity 
-              style={[styles.syncBtn, { backgroundColor: isSyncing ? '#00FF99' : vibe.primary }]}
+              style={[styles.syncBtn, { backgroundColor: isSyncing ? '#FF3399' : '#00CCFF' }]}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
                 if (!isSyncing) {
@@ -164,7 +235,7 @@ const GamerDashboard = ({ navigation }) => {
 
         {/* Neural Metrics */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>NEURAL METRICS</Text>
+          <Text style={styles.sectionTitle}>THE HUB METRICS</Text>
           <View style={styles.velocityBadge}>
             <Text style={styles.velocityText}>{stats.velocity} FPM</Text>
           </View>
@@ -172,8 +243,8 @@ const GamerDashboard = ({ navigation }) => {
         <View style={styles.statsGrid}>
           {renderStatCard('VIEWS', stats.views, 'eye-outline', '#00CCFF')}
           {renderStatCard('LIKES', stats.likes, 'heart-outline', '#FF3399')}
-          {renderStatCard('COMMENTS', stats.comments, 'comment-text-outline', '#7B2FFF')}
-          {renderStatCard('FOLLOWERS/HR', stats.followersHr, 'account-group-outline', '#FFD700')}
+          {renderStatCard('COMMENTS', stats.comments, 'comment-text-outline', '#00CCFF')}
+          {renderStatCard('FOLLOWERS/HR', stats.followersHr, 'account-group-outline', '#FF3399')}
         </View>
 
         <View style={styles.milestoneCard}>
@@ -184,14 +255,14 @@ const GamerDashboard = ({ navigation }) => {
              </Text>
           </View>
           <View style={styles.milestoneBarBg}>
-             <View style={[styles.milestoneBarFill, { width: `${Math.min(100, (stats.followersHr / 100) * 100)}%`, backgroundColor: stats.followersHr >= 100 ? '#00FF99' : vibe.primary }]} />
+             <View style={[styles.milestoneBarFill, { width: `${Math.min(100, (stats.followersHr / 100) * 100)}%`, backgroundColor: stats.followersHr >= 100 ? '#00FF99' : '#FF3399' }]} />
           </View>
         </View>
 
         {/* Monetization Engine */}
         <View style={styles.monetizationCard}>
           <LinearGradient
-            colors={[vibe.primary + '33', 'transparent']}
+            colors={['#FF339933', '#00CCFF33']}
             style={StyleSheet.absoluteFill}
             start={{x: 0, y: 0}}
             end={{x: 1, y: 1}}
@@ -201,8 +272,8 @@ const GamerDashboard = ({ navigation }) => {
             <Text style={styles.walletBalance}>${earnings.toFixed(2)}</Text>
           </View>
           <TouchableOpacity 
-            style={[styles.payoutBtn, { backgroundColor: vibe.primary }]}
-            onPress={() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)}
+            style={[styles.payoutBtn, { backgroundColor: '#00CCFF' }]}
+            onPress={handleCashout}
           >
             <Text style={styles.payoutBtnText}>INSTANT PAYOUT</Text>
             <Ionicons name="flash" size={16} color="#000" />
@@ -218,7 +289,7 @@ const GamerDashboard = ({ navigation }) => {
                 <MaterialCommunityIcons 
                   name={idx === 1 ? 'crown' : (idx === 3 ? 'heart-multiple' : 'star-four-points')} 
                   size={32} 
-                  color={vibe.primary} 
+                  color={idx % 2 === 0 ? '#00CCFF' : '#FF3399'} 
                 />
                 <Text style={styles.giftName}>{gift.toUpperCase()}</Text>
                 <Text style={styles.giftPrice}>+${(idx + 1) * 5}.00</Text>
@@ -229,7 +300,7 @@ const GamerDashboard = ({ navigation }) => {
 
         {/* Tournaments */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>NEURAL TOURNAMENTS</Text>
+          <Text style={styles.sectionTitle}>THE HUB TOURNAMENTS</Text>
           <TouchableOpacity onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             navigation.navigate('GamerTournaments');
@@ -264,7 +335,7 @@ const GamerDashboard = ({ navigation }) => {
           }}
         >
           <LinearGradient
-            colors={['#7B2FFF', '#FF3399']}
+            colors={['#FF3399', '#00CCFF']}
             style={styles.forgeGradient}
             start={{x: 0, y: 0}}
             end={{x: 1, y: 1}}
@@ -279,6 +350,46 @@ const GamerDashboard = ({ navigation }) => {
         </TouchableOpacity>
 
       </ScrollView>
+
+      {/* Instant settled cashout confirmation overlay */}
+      {showWithdrawModal && (
+        <View style={styles.modalOverlay} zIndex={2000}>
+          <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFillObject} onPress={() => setShowWithdrawModal(false)} />
+          <BlurView intensity={45} tint="dark" style={styles.modalCard}>
+            <LinearGradient
+              colors={['rgba(255,51,153,0.15)', 'rgba(0,204,255,0.15)']}
+              style={StyleSheet.absoluteFillObject}
+            />
+            
+            <MaterialCommunityIcons name="wallet-giftcard" size={48} color="#00CCFF" style={{ marginBottom: 16 }} />
+            <Text style={styles.modalTitle}>CLOVER INSTANT CASHOUT</Text>
+            <Text style={styles.modalDesc}>
+              You are about to cash out your entire settled balance of <Text style={{ color: '#00FFCC', fontWeight: 'bold' }}>${earnings.toFixed(2)}</Text> directly to your registered bank account via Clover Express Settlement.
+            </Text>
+
+            <View style={styles.modalButtons}>
+              <TouchableOpacity 
+                style={[styles.modalBtn, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)' }]} 
+                onPress={() => setShowWithdrawModal(false)}
+              >
+                <Text style={[styles.modalBtnText, { color: '#fff' }]}>CANCEL</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={[styles.modalBtn, { backgroundColor: '#00CCFF', borderColor: '#00CCFF' }]} 
+                disabled={isWithdrawing}
+                onPress={confirmCashout}
+              >
+                {isWithdrawing ? (
+                  <ActivityIndicator size="small" color="#000" />
+                ) : (
+                  <Text style={[styles.modalBtnText, { color: '#000' }]}>CONFIRM CASHOUT</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </BlurView>
+        </View>
+      )}
     </View>
   );
 };
@@ -348,7 +459,55 @@ const styles = StyleSheet.create({
   forgeTitle: { color: '#fff', fontSize: 18, fontWeight: '900', letterSpacing: 2 },
   forgeSubtitle: { color: 'rgba(255,255,255,0.6)', fontSize: 8, fontWeight: '800', marginTop: 4 },
   comingSoonBadge: { backgroundColor: '#000', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
-  comingSoonText: { color: '#fff', fontSize: 7, fontWeight: '900' }
+  comingSoonText: { color: '#fff', fontSize: 7, fontWeight: '900' },
+  modalOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 30,
+  },
+  modalCard: {
+    width: '100%',
+    borderRadius: 32,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.25)',
+    padding: 30,
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  modalTitle: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 12,
+  },
+  modalDesc: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 11,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  modalButtons: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  modalBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 16,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalBtnText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
 });
 
 export default GamerDashboard;
