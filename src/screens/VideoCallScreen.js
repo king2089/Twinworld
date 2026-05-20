@@ -573,7 +573,7 @@ const VideoCallScreen = ({ route, navigation }) => {
   const handleSendChatMessage = async (text) => {
     if (!text.trim()) return;
     const newMessage = {
-      id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}_${Math.floor(Math.random() * 99999)}`,
       sender_id: user?.id,
       sender_name: user?.username || profile?.username || 'viewer',
       text: text.trim()
@@ -1026,14 +1026,22 @@ const VideoCallScreen = ({ route, navigation }) => {
             </TouchableOpacity>
           </View>
 
-          {/* Bottom Chat Input */}
+          {/* Bottom Chat Input — Bluish-Pinkish Design */}
           <TouchableOpacity 
             style={styles.bottomInputBar} 
-            activeOpacity={0.9}
+            activeOpacity={0.85}
             onPress={() => setShowChatInput(true)}
           >
-            <Text style={styles.bottomInputPlaceholder}>Chat...</Text>
-            <Ionicons name="happy-outline" size={20} color="rgba(255,255,255,0.6)" />
+            <LinearGradient
+              colors={['rgba(0,180,255,0.15)', 'rgba(255,51,153,0.12)']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.bottomInputBarGradient}
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={16} color="rgba(100,200,255,0.8)" style={{ marginRight: 8 }} />
+              <Text style={styles.bottomInputPlaceholder}>Say something...</Text>
+              <Ionicons name="happy-outline" size={18} color="rgba(255,120,200,0.8)" />
+            </LinearGradient>
           </TouchableOpacity>
 
           {/* Real-time typing overlay */}
@@ -1048,26 +1056,35 @@ const VideoCallScreen = ({ route, navigation }) => {
                   onPress={() => setShowChatInput(false)} 
                 />
                 <BlurView intensity={95} tint="dark" style={styles.chatInputBarBlur}>
-                  <TextInput
-                    style={styles.chatTextInput}
-                    value={chatInputText}
-                    onChangeText={setChatInputText}
-                    placeholder="Type a message..."
-                    placeholderTextColor="rgba(255,255,255,0.4)"
-                    autoFocus
-                    maxLength={100}
-                    returnKeyType="send"
-                    onSubmitEditing={() => handleSendChatMessage(chatInputText)}
-                  />
+                  <LinearGradient
+                    colors={['rgba(0,150,255,0.08)', 'rgba(255,51,153,0.08)']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={styles.chatInputGradientWrap}
+                  >
+                    <TextInput
+                      style={styles.chatTextInput}
+                      value={chatInputText}
+                      onChangeText={setChatInputText}
+                      placeholder="Say something..."
+                      placeholderTextColor="rgba(160,220,255,0.45)"
+                      autoFocus
+                      maxLength={100}
+                      returnKeyType="send"
+                      onSubmitEditing={() => handleSendChatMessage(chatInputText)}
+                    />
+                  </LinearGradient>
                   <TouchableOpacity 
                     style={styles.chatInputSendBtn}
                     onPress={() => handleSendChatMessage(chatInputText)}
                   >
                     <LinearGradient
-                      colors={['#FF3366', '#FF3399']}
+                      colors={['#00AAFF', '#FF3399']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
                       style={styles.chatInputSendGradient}
                     >
-                      <Ionicons name="send" size={16} color="#fff" />
+                      <Ionicons name="send" size={15} color="#fff" />
                     </LinearGradient>
                   </TouchableOpacity>
                 </BlurView>
@@ -1656,18 +1673,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   bottomInputBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(0,180,255,0.25)',
     borderRadius: 24,
-    paddingHorizontal: 16,
-    height: 46,
+    overflow: 'hidden',
+    shadowColor: '#00AAFF',
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
   },
   bottomInputPlaceholder: {
-    color: 'rgba(255, 255, 255, 0.5)',
+    flex: 1,
+    color: 'rgba(160,220,255,0.7)',
     fontSize: 13,
     fontWeight: '500',
   },
@@ -1816,37 +1832,55 @@ const styles = StyleSheet.create({
   chatInputModalContainer: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: 'rgba(0,0,0,0.5)',
   },
   chatInputBarBlur: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
+    borderTopColor: 'rgba(0,180,255,0.2)',
+  },
+  chatInputGradientWrap: {
+    flex: 1,
+    borderRadius: 24,
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(0,180,255,0.35)',
+    shadowColor: '#00AAFF',
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    overflow: 'hidden',
   },
   chatTextInput: {
     flex: 1,
     height: 44,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 22,
     paddingHorizontal: 16,
     color: '#fff',
     fontSize: 14,
-    marginRight: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
   },
   chatInputSendBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,
     overflow: 'hidden',
+    shadowColor: '#FF3399',
+    shadowOpacity: 0.5,
+    shadowRadius: 8,
   },
   chatInputSendGradient: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bottomInputBarGradient: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 24,
   }
 });
 
