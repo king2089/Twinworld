@@ -263,8 +263,8 @@ const VideoItem = React.memo(({
   const isLargeScreen = windowWidth > 600; 
   const isLandscape = windowWidth > windowHeight;
   
-  // Android Foldable Optimization: TikTok-style full screen (no side panel on Android)
-  const useSidePanel = isLargeScreen && Platform.OS !== 'android'; 
+  // Force full-screen video overlay layout on all platforms (including iPads)
+  const useSidePanel = false; 
   
   // Calculate optimal video dimensions
   const videoWidth = useSidePanel ? (containerHeight || windowHeight) * (9/16) : windowWidth;
@@ -1045,7 +1045,7 @@ const VideoItem = React.memo(({
                   key={video.id}
                   player={player}
                   style={styles.video}
-                  contentFit="contain"
+                  contentFit="cover"
                   fullscreenOptions={{ enabled: false }}
                   allowsPictureInPicture={false}
                 />
