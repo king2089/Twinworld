@@ -137,19 +137,21 @@ export {
  * In production, this should call your backend token server.
  * For now, it returns null (which allows Agora to use App ID mode for dev/testing).
  */
-export const fetchAgoraToken = async (channelName, uid) => {
+export const fetchAgoraToken = async (channelName, uid, role = 'publisher') => {
   try {
-    // TODO: Replace with your production token server endpoint
-    // const response = await fetch(`https://your-token-server/rtc/${channelName}/publisher/uid/${uid}`);
-    // const data = await response.json();
-    // return data.token;
+    const { supabase } = require('../utils/supabase');
+    const { data, error } = await supabase.functions.invoke('agora-token', {
+      body: { channelName, uid, role },
+    });
+
+    if (error) throw error;
     
-    // Development mode: Use empty string token (App ID authentication)
-    console.log(`[Agora] Token Fetch: Channel=${channelName}, UID=${uid} (Dev Mode - Empty String Token)`);
-    return "";
+    const token = data?.token || '';
+    console.log(`[Agora] Token Fetched: Channel=${channelName}, UID=${uid}, Mode=${data?.mode || 'signed'}`);
+    return token;
   } catch (e) {
-    console.warn('[Agora] Token Fetch Failed, using empty string token:', e?.message);
-    return "";
+    console.warn('[Agora] Token Fetch Failed, using empty token (App ID mode):', e?.message);
+    return '';
   }
 };
 

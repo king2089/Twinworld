@@ -74,7 +74,9 @@ export const useNeuralStore = create((set, get) => ({
           neural_translation_enabled: profile.neural_translation_enabled !== undefined ? profile.neural_translation_enabled : state.config.AUDIO.neural_translation_enabled,
           adaptive_normalization: profile.adaptive_normalization !== undefined ? profile.adaptive_normalization : state.config.AUDIO.adaptive_normalization,
           cross_fade_ms: profile.cross_fade_ms !== undefined ? profile.cross_fade_ms : state.config.AUDIO.cross_fade_ms,
-          reverb_preset: profile.reverb_preset || state.config.AUDIO.reverb_preset,
+          reverb_preset: (['none', 'room', 'hall', 'cathedral', 'void'].includes(profile.reverb_preset))
+            ? profile.reverb_preset
+            : (state.config.AUDIO.reverb_preset || 'room'),
           i_audio_sync_enabled: profile.i_audio_sync_enabled !== undefined ? profile.i_audio_sync_enabled : state.config.AUDIO.i_audio_sync_enabled,
           cinematic_mode: profile.cinematic_mode !== undefined ? profile.cinematic_mode : state.config.AUDIO.cinematic_mode,
           vibe_sync_visuals: profile.vibe_sync_visuals !== undefined ? profile.vibe_sync_visuals : state.config.AUDIO.vibe_sync_visuals,
@@ -125,6 +127,12 @@ export const useNeuralStore = create((set, get) => ({
       
       if (data?.config_json) {
         console.log(`[NeuralStore] Dimensional Handshake Established (v${data.version})`);
+        
+        // Sanitize known enum fields before Zod validation to prevent drift errors
+        const VALID_REVERB = ['none', 'room', 'hall', 'cathedral', 'void'];
+        if (data.config_json?.AUDIO?.reverb_preset && !VALID_REVERB.includes(data.config_json.AUDIO.reverb_preset)) {
+          data.config_json.AUDIO.reverb_preset = 'room';
+        }
         
         // Validate and merge with local manifest
         try {

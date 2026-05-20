@@ -18,8 +18,31 @@ serve(async (req) => {
       throw new Error("Missing required parameters")
     }
 
-    // Here we would typically generate an Agora RTC token securely on the server
-    const rtcToken = "agora_token_mock_" + Date.now();
+    // Generate a real Agora RTC token via the token server
+    let rtcToken = '';
+    try {
+      const tokenRes = await fetch(
+        `${Deno.env.get('SUPABASE_URL')}/functions/v1/agora-token`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${Deno.env.get('SUPABASE_ANON_KEY')}`,
+          },
+          body: JSON.stringify({
+            channelName: `live_${liveRoomId}`,
+            uid: 0,
+            role: 'audience',
+          }),
+        }
+      );
+      if (tokenRes.ok) {
+        const tokenData = await tokenRes.json();
+        rtcToken = tokenData.token || '';
+      }
+    } catch (tokenErr) {
+      console.warn('[join-live] Token fetch failed, using empty token:', tokenErr.message);
+    }
     
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
