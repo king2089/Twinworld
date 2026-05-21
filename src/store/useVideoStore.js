@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { Platform } from 'react-native';
+import { Platform, NativeModules } from 'react-native';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { mediaCache } from '../utils/MediaCache';
@@ -7,8 +7,6 @@ import * as Haptics from 'expo-haptics';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { supabase } from '../utils/supabase';
-import LiveUploadActivity from '../native/LiveUploadActivity';
-
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -974,7 +972,7 @@ export const useVideoStore = create(
   postVideo: async (videoUri, caption, userId, username, musicData = null, collabProjectId = null) => {
     const activityId = `video_${Date.now()}`;
     set({ isUploading: true, loading: true, uploadProgress: 5 });
-    LiveUploadActivity.start(activityId, 'New Vibe');
+    
     try {
       // Manifest a dynamic, highly inspiring default caption if empty or blank
       let finalCaption = caption;
@@ -1005,7 +1003,6 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 15 });
-      LiveUploadActivity.update(0.15, 'Preparing...');
       
       // Better extension detection
       const extension = videoUri.split('.').pop().toLowerCase();
@@ -1024,11 +1021,15 @@ export const useVideoStore = create(
       });
 
       set({ uploadProgress: 50 });
-      LiveUploadActivity.update(0.50, 'Uploading...');
       
       let uploadResult;
-      if (Platform.OS === 'ios') {
-        uploadResult = await LiveUploadActivity.startBackgroundUpload(uploadUrl, videoUri, session.access_token, contentType);
+      if (Platform.OS === 'ios' && NativeModules.TwinUpload) {
+        uploadResult = await NativeModules.TwinUpload.startUpload(videoUri, uploadUrl, {
+          token: session.access_token,
+          contentType: contentType,
+          fileName: 'New Vibe',
+          uploadId: activityId
+        });
       } else {
         uploadResult = await FileSystem.uploadAsync(uploadUrl, videoUri, {
           httpMethod: 'POST',
@@ -1046,14 +1047,12 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 85 });
-      LiveUploadActivity.update(0.85, 'Processing...');
       const { data: { publicUrl } } = supabase.storage
         .from('videos')
         .getPublicUrl(finalFileName);
 
       // 3. Finalizing (Insert into database)
       set({ uploadProgress: 95 });
-      LiveUploadActivity.update(0.95, 'Finalizing...');
       const { data, error: tableError } = await supabase
         .from('videos')
         .insert([{
@@ -1084,7 +1083,9 @@ export const useVideoStore = create(
 
       // 4. Refresh & Success
       set({ uploadProgress: 100 });
-      LiveUploadActivity.end('Manifested! 🍀');
+      if (Platform.OS === 'ios' && NativeModules.TwinUpload) {
+        NativeModules.TwinUpload.finalizeActivity('Manifested! 🍀');
+      }
       const { fetchVideos, fetchDiscoverVideos } = get();
       await Promise.all([fetchVideos(), fetchDiscoverVideos()]);
 
@@ -1104,7 +1105,9 @@ export const useVideoStore = create(
         trigger: null,
       });
 
-      LiveUploadActivity.end('Upload Failed');
+      if (Platform.OS === 'ios' && NativeModules.TwinUpload) {
+        NativeModules.TwinUpload.finalizeActivity('Upload Failed');
+      }
       set({ loading: false, uploadProgress: 0, isUploading: false });
       throw e;
     }
@@ -1113,7 +1116,7 @@ export const useVideoStore = create(
   postStory: async (videoUri, caption, userId, musicData = null, collabProjectId = null, isStoryAI = false) => {
     const storyActivityId = `story_${Date.now()}`;
     set({ isUploading: true, loading: true, uploadProgress: 5 });
-    LiveUploadActivity.start(storyActivityId, 'New Story');
+    
     try {
       // Manifest a dynamic, highly inspiring default caption if empty or blank
       let finalCaption = caption;
@@ -1144,7 +1147,6 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 15 });
-      LiveUploadActivity.update(0.15, 'Preparing Story...');
       
       const extension = videoUri.split('.').pop().toLowerCase();
       const isMov = extension === 'mov';
@@ -1162,11 +1164,15 @@ export const useVideoStore = create(
       });
 
       set({ uploadProgress: 50 });
-      LiveUploadActivity.update(0.50, 'Uploading Story...');
       
       let uploadResult;
-      if (Platform.OS === 'ios') {
-        uploadResult = await LiveUploadActivity.startBackgroundUpload(uploadUrl, videoUri, session.access_token, contentType);
+      if (Platform.OS === 'ios' && NativeModules.TwinUpload) {
+        uploadResult = await NativeModules.TwinUpload.startUpload(videoUri, uploadUrl, {
+          token: session.access_token,
+          contentType: contentType,
+          fileName: 'New Story',
+          uploadId: storyActivityId
+        });
       } else {
         uploadResult = await FileSystem.uploadAsync(uploadUrl, videoUri, {
           httpMethod: 'POST',
@@ -1184,13 +1190,11 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 85 });
-      LiveUploadActivity.update(0.85, 'Processing Story...');
       const { data: { publicUrl } } = supabase.storage
         .from('videos')
         .getPublicUrl(finalFileName);
 
       set({ uploadProgress: 95 });
-      LiveUploadActivity.update(0.95, 'Finalizing Story...');
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       
       const { data, error: tableError } = await supabase
@@ -1225,7 +1229,9 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 100 });
-      LiveUploadActivity.end('Story Live! 🍀');
+      if (Platform.OS === 'ios' && NativeModules.TwinUpload) {
+        NativeModules.TwinUpload.finalizeActivity('Story Live! 🍀');
+      }
       const { fetchUserStories, fetchFollowingStories, fetchStories } = get();
       try {
         await Promise.all([
@@ -1241,7 +1247,9 @@ export const useVideoStore = create(
     } catch (e) {
       console.log('UPLOAD ERROR RAW:', e);
       console.log('UPLOAD ERROR JSON:', JSON.stringify(e, null, 2));
-      LiveUploadActivity.end('Story Failed');
+      if (Platform.OS === 'ios' && NativeModules.TwinUpload) {
+        NativeModules.TwinUpload.finalizeActivity('Story Failed');
+      }
       set({ loading: false, uploadProgress: 0, isUploading: false });
       throw e;
     }
