@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 54;
+	objectVersion = 70;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -13,9 +13,36 @@
 		553E45C2C0D1E59268FF9338 /* Pods_TwinWorld.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 69514889A152FBF4DD2DD113 /* Pods_TwinWorld.framework */; };
 		95FA0F551E53EE2D843022F1 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 189D345A2B432E47A2BD33AD /* ExpoModulesProvider.swift */; };
 		A9FD06B76DDD1A8CBEE136D8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 641DF132991C415B014A1CDB /* PrivacyInfo.xcprivacy */; };
+		ADA68A382FBECE620090B880 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ADA68A372FBECE620090B880 /* WidgetKit.framework */; };
+		ADA68A3A2FBECE620090B880 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ADA68A392FBECE620090B880 /* SwiftUI.framework */; };
+		ADA68A4B2FBECE650090B880 /* twinworldExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ADA68A362FBECE620090B880 /* twinworldExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		ADA68A492FBECE650090B880 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = ADA68A352FBECE620090B880;
+			remoteInfo = twinworldExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		ADA68A4C2FBECE650090B880 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				ADA68A4B2FBECE650090B880 /* twinworldExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		13B07F961A680F5B00A75B9A /* TwinWorld.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TwinWorld.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -24,15 +51,32 @@
 		189D345A2B432E47A2BD33AD /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-TwinWorld/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		1FF87E530E04252EB0489141 /* Pods-TwinWorld.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-TwinWorld.debug.xcconfig"; path = "Target Support Files/Pods-TwinWorld/Pods-TwinWorld.debug.xcconfig"; sourceTree = "<group>"; };
 		55028A3BC2354590A4B272D2 /* noop-file.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = "noop-file.swift"; path = "TwinWorld/noop-file.swift"; sourceTree = "<group>"; };
-		641DF132991C415B014A1CDB /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; name = PrivacyInfo.xcprivacy; path = TwinWorld/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		641DF132991C415B014A1CDB /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = TwinWorld/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		69514889A152FBF4DD2DD113 /* Pods_TwinWorld.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_TwinWorld.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		A7040FD12B9FB8B7A1A62AEC /* Pods-TwinWorld.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-TwinWorld.release.xcconfig"; path = "Target Support Files/Pods-TwinWorld/Pods-TwinWorld.release.xcconfig"; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = TwinWorld/SplashScreen.storyboard; sourceTree = "<group>"; };
+		ADA68A362FBECE620090B880 /* twinworldExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = twinworldExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		ADA68A372FBECE620090B880 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		ADA68A392FBECE620090B880 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = TwinWorld/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* TwinWorld-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "TwinWorld-Bridging-Header.h"; path = "TwinWorld/TwinWorld-Bridging-Header.h"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		ADA68A4F2FBECE650090B880 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = ADA68A352FBECE620090B880 /* twinworldExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		ADA68A3B2FBECE630090B880 /* twinworld */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (ADA68A4F2FBECE650090B880 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = twinworld; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		13B07F8C1A680F5B00A75B9A /* Frameworks */ = {
@@ -40,6 +84,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				553E45C2C0D1E59268FF9338 /* Pods_TwinWorld.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ADA68A332FBECE620090B880 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				ADA68A3A2FBECE620090B880 /* SwiftUI.framework in Frameworks */,
+				ADA68A382FBECE620090B880 /* WidgetKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -74,6 +127,8 @@
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
 				69514889A152FBF4DD2DD113 /* Pods_TwinWorld.framework */,
+				ADA68A372FBECE620090B880 /* WidgetKit.framework */,
+				ADA68A392FBECE620090B880 /* SwiftUI.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -90,6 +145,7 @@
 			children = (
 				13B07FAE1A68108700A75B9A /* TwinWorld */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
+				ADA68A3B2FBECE630090B880 /* twinworld */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				D0C911010D4B518389EDD944 /* Pods */,
@@ -104,6 +160,7 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* TwinWorld.app */,
+				ADA68A362FBECE620090B880 /* twinworldExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -131,7 +188,6 @@
 				1FF87E530E04252EB0489141 /* Pods-TwinWorld.debug.xcconfig */,
 				A7040FD12B9FB8B7A1A62AEC /* Pods-TwinWorld.release.xcconfig */,
 			);
-			name = Pods;
 			path = Pods;
 			sourceTree = "<group>";
 		};
@@ -150,15 +206,39 @@
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */,
 				AAEB6DFD5AB4130547B0937F /* [CP] Embed Pods Frameworks */,
+				ADA68A4C2FBECE650090B880 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				ADA68A4A2FBECE650090B880 /* PBXTargetDependency */,
 			);
 			name = TwinWorld;
 			productName = TwinWorld;
 			productReference = 13B07F961A680F5B00A75B9A /* TwinWorld.app */;
 			productType = "com.apple.product-type.application";
+		};
+		ADA68A352FBECE620090B880 /* twinworldExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = ADA68A502FBECE650090B880 /* Build configuration list for PBXNativeTarget "twinworldExtension" */;
+			buildPhases = (
+				ADA68A322FBECE620090B880 /* Sources */,
+				ADA68A332FBECE620090B880 /* Frameworks */,
+				ADA68A342FBECE620090B880 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				ADA68A3B2FBECE630090B880 /* twinworld */,
+			);
+			name = twinworldExtension;
+			packageProductDependencies = (
+			);
+			productName = twinworldExtension;
+			productReference = ADA68A362FBECE620090B880 /* twinworldExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -166,10 +246,14 @@
 		83CBB9F71A601CBA00E9B192 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
+				LastSwiftUpdateCheck = 2630;
 				LastUpgradeCheck = 1130;
 				TargetAttributes = {
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1250;
+					};
+					ADA68A352FBECE620090B880 = {
+						CreatedOnToolsVersion = 26.3;
 					};
 				};
 			};
@@ -187,6 +271,7 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* TwinWorld */,
+				ADA68A352FBECE620090B880 /* twinworldExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -200,6 +285,13 @@
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
 				A9FD06B76DDD1A8CBEE136D8 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		ADA68A342FBECE620090B880 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -450,7 +542,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		ADA68A322FBECE620090B880 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		ADA68A4A2FBECE650090B880 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = ADA68A352FBECE620090B880 /* twinworldExtension */;
+			targetProxy = ADA68A492FBECE650090B880 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
@@ -667,6 +774,98 @@
 			};
 			name = Release;
 		};
+		ADA68A4D2FBECE650090B880 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YX28KZ28AJ;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = twinworld/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = twinworld;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.music.twinwinworld.app.twinworld;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		ADA68A4E2FBECE650090B880 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = YX28KZ28AJ;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = twinworld/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = twinworld;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.music.twinwinworld.app.twinworld;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -684,6 +883,15 @@
 			buildConfigurations = (
 				83CBBA201A601CBA00E9B192 /* Debug */,
 				83CBBA211A601CBA00E9B192 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		ADA68A502FBECE650090B880 /* Build configuration list for PBXNativeTarget "twinworldExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ADA68A4D2FBECE650090B880 /* Debug */,
+				ADA68A4E2FBECE650090B880 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

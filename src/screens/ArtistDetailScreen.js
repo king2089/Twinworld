@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
@@ -162,7 +163,7 @@ const ArtistDetailScreen = ({ route, navigation }) => {
     return (
       <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Synchronizing Artist Neural Profile...</Text>
+        <Text style={[styles.loadingText, { color: colors.textSecondary }]}>{i18n.t('synchronizing_artist_neural_profile')}</Text>
       </View>
     );
   }
@@ -251,22 +252,20 @@ const ArtistDetailScreen = ({ route, navigation }) => {
           {/* Stats Hub - Glassmorphic Manifest */}
           <NeuralBlur intensity={40} tint={isDark ? "dark" : "light"} style={[styles.statsCard, { borderColor: vibe.primary + '22' }]}>
             <View style={styles.statItem}>
-              <Text style={[styles.statNumber, { color: vibe.primary }]}>
-                APPLE
-              </Text>
-              <Text style={[styles.statLabel, { color: colors.textSecondary }]}>NEURAL SOURCE</Text>
+              <Text style={[styles.statNumber, { color: vibe.primary }]}>{i18n.t('apple')}</Text>
+              <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{i18n.t('neural_source')}</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statItem}>
               <Ionicons name="stats-chart" size={18} color={vibe.primary} />
-              <Text style={[styles.statLabel, { color: colors.textSecondary, marginTop: 4 }]}>RESISTANCE ACTIVE</Text>
+              <Text style={[styles.statLabel, { color: colors.textSecondary, marginTop: 4 }]}>{i18n.t('resistance_active')}</Text>
             </View>
           </NeuralBlur>
 
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>TOP RESONANCE</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('top_resonance')}</Text>
             <TouchableOpacity onPress={() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)}>
-              <Text style={[styles.seeAll, { color: colors.primary }]}>EXPLORE ALL</Text>
+              <Text style={[styles.seeAll, { color: colors.primary }]}>{i18n.t('explore_all')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -295,7 +294,7 @@ const ArtistDetailScreen = ({ route, navigation }) => {
           </ScrollView>
 
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>POPULAR TRACKS</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('popular_tracks')}</Text>
           </View>
 
           {/* Top Tracks List */}
@@ -323,7 +322,7 @@ const ArtistDetailScreen = ({ route, navigation }) => {
               end={{x: 1, y: 1}}
             >
               <MaterialCommunityIcons name="apple" size={20} color="#fff" />
-              <Text style={styles.appleButtonText}>OPEN IN APPLE MUSIC</Text>
+              <Text style={styles.appleButtonText}>{i18n.t('open_in_apple_music')}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </View>

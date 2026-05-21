@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { View, StyleSheet, Dimensions, Text, TouchableOpacity, Image, Animated, Easing, ScrollView, ActivityIndicator, Platform, Alert, Share } from 'react-native';
 import ReAnimated, { useSharedValue, withTiming, interpolate, useAnimatedStyle } from 'react-native-reanimated';
@@ -1021,7 +1022,7 @@ const VideoItem = React.memo(({
                       {isJoining ? (
                         <ActivityIndicator color="#fff" size="small" />
                       ) : (
-                        <Text style={styles.joinBtnText}>JOIN DIMENSION</Text>
+                        <Text style={styles.joinBtnText}>{i18n.t('join_dimension')}</Text>
                       )}
                     </TouchableOpacity>
                   </>
@@ -1029,10 +1030,10 @@ const VideoItem = React.memo(({
                   <>
                     <View style={styles.liveBadgeRow}>
                        <View style={[styles.liveIndicator, { backgroundColor: 'rgba(255,255,255,0.3)', shadowOpacity: 0 }]} />
-                       <Text style={[styles.liveViewerCount, { color: 'rgba(255,255,255,0.4)' }]}>OFFLINE</Text>
+                       <Text style={[styles.liveViewerCount, { color: 'rgba(255,255,255,0.4)' }]}>{i18n.t('offline')}</Text>
                     </View>
                     <View style={[styles.joinLiveBtn, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1 }]}>
-                      <Text style={[styles.joinBtnText, { color: 'rgba(255,255,255,0.3)', letterSpacing: 1 }]}>TRANSMISSION OFFLINE</Text>
+                      <Text style={[styles.joinBtnText, { color: 'rgba(255,255,255,0.3)', letterSpacing: 1 }]}>{i18n.t('transmission_offline')}</Text>
                     </View>
                   </>
                 )}
@@ -1067,7 +1068,7 @@ const VideoItem = React.memo(({
             <BlurView intensity={95} tint="dark" style={styles.exclusiveGate}>
               <LinearGradient colors={[vibe.primary + '33', 'transparent']} style={StyleSheet.absoluteFill} />
               <MaterialCommunityIcons name="star-circle" size={80} color="#FFD700" style={{ marginBottom: 20 }} />
-              <Text style={styles.exclusiveTitle}>INNER CIRCLE EXCLUSIVE</Text>
+              <Text style={styles.exclusiveTitle}>{i18n.t('inner_circle_exclusive')}</Text>
               <Text style={styles.exclusiveDesc}>
                 This vibration is reserved for {video.user.display_name}'s Inner Circle. 
                 Join to unlock high-fidelity access and exclusive synergy.
@@ -1077,7 +1078,7 @@ const VideoItem = React.memo(({
                 onPress={() => navigation.navigate('UserProfile', { userId: video.user.id, autoSubscribe: true })}
               >
                 <LinearGradient colors={['#FFD700', '#FFA500']} style={styles.joinGradient}>
-                  <Text style={styles.joinText}>JOIN INNER CIRCLE</Text>
+                  <Text style={styles.joinText}>{i18n.t('join_inner_circle')}</Text>
                 </LinearGradient>
               </TouchableOpacity>
             </BlurView>
@@ -1205,7 +1206,7 @@ const VideoItem = React.memo(({
               <View>
                 <Text style={styles.landscapeUsername}>{video.user.username}</Text>
                 <TouchableOpacity style={styles.landscapeFollowBtn}>
-                  <Text style={styles.landscapeFollowText}>Follow</Text>
+                  <Text style={styles.landscapeFollowText}>{i18n.t('follow')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1248,9 +1249,9 @@ const VideoItem = React.memo(({
             </View>
 
             <View style={styles.landscapeDivider} />
-            <Text style={styles.landscapeSectionTitle}>Comments</Text>
+            <Text style={styles.landscapeSectionTitle}>{i18n.t('comments_1')}</Text>
             <View style={styles.landscapeMockComments}>
-               <Text style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>Tap the chat icon to view and post comments</Text>
+               <Text style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>{i18n.t('tap_the_chat_icon_to_view_and_post_comme')}</Text>
             </View>
           </ScrollView>
           

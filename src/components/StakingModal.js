@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState } from 'react';
 import { 
   View, 
@@ -67,14 +68,14 @@ const StakingModal = ({ visible, onClose, onStake, currentCoins }) => {
             style={styles.modalGradient}
           >
             <View style={styles.header}>
-              <Text style={styles.title}>INITIATE NEURAL STAKE</Text>
+              <Text style={styles.title}>{i18n.t('initiate_neural_stake')}</Text>
               <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                 <Ionicons name="close" size={20} color="rgba(255,255,255,0.4)" />
               </TouchableOpacity>
             </View>
 
             <View style={styles.inputSection}>
-              <Text style={styles.label}>STAKING AMOUNT</Text>
+              <Text style={styles.label}>{i18n.t('staking_amount')}</Text>
               <View style={styles.inputWrapper}>
                 <MaterialCommunityIcons name="molecule" size={24} color={vibe.primary} />
                 <TextInput
@@ -87,14 +88,14 @@ const StakingModal = ({ visible, onClose, onStake, currentCoins }) => {
                   autoFocus
                 />
                 <TouchableOpacity onPress={() => setAmount(currentCoins.toString())}>
-                  <Text style={[styles.maxBtn, { color: vibe.primary }]}>MAX</Text>
+                  <Text style={[styles.maxBtn, { color: vibe.primary }]}>{i18n.t('max')}</Text>
                 </TouchableOpacity>
               </View>
               <Text style={styles.balanceText}>AVAILABLE: {currentCoins} COINS</Text>
             </View>
 
             <View style={styles.durationSection}>
-              <Text style={styles.label}>CHOOSE DIMENSIONAL DURATION</Text>
+              <Text style={styles.label}>{i18n.t('choose_dimensional_duration')}</Text>
               <View style={styles.optionsRow}>
                 {options.map((opt) => (
                   <TouchableOpacity 
@@ -118,13 +119,13 @@ const StakingModal = ({ visible, onClose, onStake, currentCoins }) => {
             <View style={styles.summaryBox}>
               <BlurView intensity={20} tint="light" style={styles.summaryBlur}>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>EXPECTED YIELD</Text>
+                  <Text style={styles.summaryLabel}>{i18n.t('expected_yield')}</Text>
                   <Text style={[styles.summaryValue, { color: '#00FF99' }]}>
                     +{( (parseInt(amount) || 0) * (options.find(o => o.days === duration).apy.replace('%','') / 100) * (duration / 365) ).toFixed(2)} COINS
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
-                  <Text style={styles.summaryLabel}>UNLOCK DATE</Text>
+                  <Text style={styles.summaryLabel}>{i18n.t('unlock_date')}</Text>
                   <Text style={styles.summaryValue}>
                     {new Date(Date.now() + duration * 24 * 60 * 60 * 1000).toLocaleDateString()}
                   </Text>
@@ -146,7 +147,7 @@ const StakingModal = ({ visible, onClose, onStake, currentCoins }) => {
                   <ActivityIndicator color="#000" />
                 ) : (
                   <>
-                    <Text style={styles.stakeBtnText}>LOCK ASSETS</Text>
+                    <Text style={styles.stakeBtnText}>{i18n.t('lock_assets')}</Text>
                     <MaterialCommunityIcons name="lock-plus" size={18} color="#000" />
                   </>
                 )}
@@ -155,7 +156,7 @@ const StakingModal = ({ visible, onClose, onStake, currentCoins }) => {
 
             <View style={styles.footer}>
               <MaterialCommunityIcons name="shield-lock" size={14} color="rgba(255,255,255,0.3)" />
-              <Text style={styles.footerText}>ASSETS ARE HELD IN THE NEURAL VAULT UNTIL UNLOCK</Text>
+              <Text style={styles.footerText}>{i18n.t('assets_are_held_in_the_neural_vault_unti')}</Text>
             </View>
           </LinearGradient>
         </View>

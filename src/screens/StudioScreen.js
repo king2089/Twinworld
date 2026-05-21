@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   View, 
@@ -289,7 +291,7 @@ const StudioScreen = ({ navigation }) => {
       stopSpeakerAnimation();
       voiceTimersRef.current.forEach(clearTimeout);
       voiceTimersRef.current = [];
-      setVoiceLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] [ABORT] Calibration stopped by user.`]);
+      setVoiceLogs(prev => [...prev, `[${formatSmartTime()}] [ABORT] Calibration stopped by user.`]);
     } else {
       setIsVoiceListening(true);
       setVocalTrained(false);
@@ -299,8 +301,8 @@ const StudioScreen = ({ navigation }) => {
       voiceTimersRef.current = [];
 
       setVoiceLogs([
-        `[${new Date().toLocaleTimeString()}] [SYS] Initializing vocal capture array...`,
-        `[${new Date().toLocaleTimeString()}] [SYS] Listening in real-time... Speak now.`
+        `[${formatSmartTime()}] [SYS] Initializing vocal capture array...`,
+        `[${formatSmartTime()}] [SYS] Listening in real-time... Speak now.`
       ]);
 
       const targetLabel = selectedSelf ? `Twin "${selectedSelf.name}"` : 'Default Twin';
@@ -319,7 +321,7 @@ const StudioScreen = ({ navigation }) => {
           setIsVoiceListening(current => {
             if (current) {
               setVoiceLogs(prev => {
-                const updated = [...prev, `[${new Date().toLocaleTimeString()}] ${step.msg}`];
+                const updated = [...prev, `[${formatSmartTime()}] ${step.msg}`];
                 setTimeout(() => {
                   terminalLogRef.current?.scrollToEnd({ animated: true });
                 }, 50);
@@ -405,7 +407,7 @@ const StudioScreen = ({ navigation }) => {
       }
       
       setVocalTrained(false);
-      setVoiceLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] [SUCCESS] Sync connection closed cleanly.`]);
+      setVoiceLogs(prev => [...prev, `[${formatSmartTime()}] [SUCCESS] Sync connection closed cleanly.`]);
     } catch (err) {
       console.error('[Voice Calibrator] Commit failed:', err);
       Alert.alert('Calibration Upload Failure', 'Connection to Twin Neural Cloud timed out.');
@@ -504,8 +506,8 @@ const StudioScreen = ({ navigation }) => {
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
           <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerSubtitle}>CREATOR STUDIO</Text>
-            <Text style={styles.headerTitle}>HUB 2.0</Text>
+            <Text style={styles.headerSubtitle}>{i18n.t('creator_studio')}</Text>
+            <Text style={styles.headerTitle}>{i18n.t('hub_2_0')}</Text>
           </View>
           <TouchableOpacity 
             style={styles.profileBtn}
@@ -534,8 +536,8 @@ const StudioScreen = ({ navigation }) => {
             
             <View style={styles.dashHeader}>
               <View>
-                <Text style={styles.dashLabel}>NEURAL FREQUENCY</Text>
-                <Text style={styles.dashValue}>{neuralFrequency}% <Text style={styles.dashSubValue}>SYNC</Text></Text>
+                <Text style={styles.dashLabel}>{i18n.t('neural_frequency')}</Text>
+                <Text style={styles.dashValue}>{neuralFrequency}% <Text style={styles.dashSubValue}>{i18n.t('sync')}</Text></Text>
               </View>
               <MaterialCommunityIcons name="sine-wave" size={42} color="#00CCFF" />
             </View>
@@ -567,7 +569,7 @@ const StudioScreen = ({ navigation }) => {
               <View style={styles.vibeHeader}>
                 <View style={styles.vibeHeaderLeft}>
                   <View style={styles.vibePulseDot} />
-                  <Text style={styles.vibeTitle}>NEURAL VIBE CALIBRATOR</Text>
+                  <Text style={styles.vibeTitle}>{i18n.t('neural_vibe_calibrator')}</Text>
                 </View>
                 <View style={styles.syncStatus}>
                   <Text style={styles.syncStatusText}>
@@ -585,9 +587,7 @@ const StudioScreen = ({ navigation }) => {
                     setCalibratorMode('sliders');
                   }}
                 >
-                  <Text style={[styles.calibratorModeText, calibratorMode === 'sliders' && styles.calibratorModeTextActive]}>
-                    SLIDERS
-                  </Text>
+                  <Text style={[styles.calibratorModeText, calibratorMode === 'sliders' && styles.calibratorModeTextActive]}>{i18n.t('sliders')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity 
                   style={[styles.calibratorModeBtn, calibratorMode === 'terminal' && styles.calibratorModeBtnActive]}
@@ -596,9 +596,7 @@ const StudioScreen = ({ navigation }) => {
                     setCalibratorMode('terminal');
                   }}
                 >
-                  <Text style={[styles.calibratorModeText, calibratorMode === 'terminal' && styles.calibratorModeTextActive]}>
-                    VOICE TERMINAL
-                  </Text>
+                  <Text style={[styles.calibratorModeText, calibratorMode === 'terminal' && styles.calibratorModeTextActive]}>{i18n.t('voice_terminal')}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -713,9 +711,9 @@ const StudioScreen = ({ navigation }) => {
 
           {/* IDENTITY HUB: AI SELVES */}
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>MY NEURAL IDENTITIES</Text>
+            <Text style={styles.sectionTitle}>{i18n.t('my_neural_identities')}</Text>
             <TouchableOpacity onPress={() => navigation.navigate('AISelfCreator')}>
-              <Text style={styles.sectionAction}>CREATE NEW</Text>
+              <Text style={styles.sectionAction}>{i18n.t('create_new')}</Text>
             </TouchableOpacity>
           </View>
           
@@ -730,7 +728,7 @@ const StudioScreen = ({ navigation }) => {
               <BlurView intensity={20} tint="dark" style={styles.addSelfBlur}>
                 <Ionicons name="add" size={32} color="#fff" />
               </BlurView>
-              <Text style={styles.selfLabel}>MANIFEST</Text>
+              <Text style={styles.selfLabel}>{i18n.t('manifest')}</Text>
             </TouchableOpacity>
 
             {aiSelves.map((self) => {
@@ -810,7 +808,7 @@ const StudioScreen = ({ navigation }) => {
                 <View style={styles.consoleHeader}>
                   <View style={styles.consoleHeaderLeft}>
                     <ActivityIndicator size="small" color="#FFE600" />
-                    <Text style={styles.consoleTitle}>NEURAL TRAINING CONSOLE</Text>
+                    <Text style={styles.consoleTitle}>{i18n.t('neural_training_console')}</Text>
                   </View>
                   <Text style={styles.consoleProgress}>{progress}%</Text>
                 </View>
@@ -829,7 +827,7 @@ const StudioScreen = ({ navigation }) => {
           })()}
 
           {/* CREATIVE NODES */}
-          <Text style={styles.sectionTitle}>CREATIVE NODES</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('creative_nodes')}</Text>
           <View style={styles.nodesGrid}>
             {[
               { id: 'stage', label: 'THE STAGE', icon: 'movie-open-play', color: '#FF3399', screen: 'Stage' },
@@ -853,7 +851,7 @@ const StudioScreen = ({ navigation }) => {
           </View>
 
           {/* RECENT CASTS */}
-          <Text style={styles.sectionTitle}>RECENT CASTS</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('recent_casts')}</Text>
           <View style={styles.recentCasts}>
             {profileVideos.slice(0, 3).map(video => (
               <TouchableOpacity 
@@ -881,7 +879,7 @@ const StudioScreen = ({ navigation }) => {
             {profileVideos.length === 0 && !loading && (
               <View style={styles.emptyCasts}>
                 <MaterialCommunityIcons name="movie-open-outline" size={32} color="rgba(255,255,255,0.1)" />
-                <Text style={styles.emptyText}>NO NEURAL CASTS RECORDED</Text>
+                <Text style={styles.emptyText}>{i18n.t('no_neural_casts_recorded')}</Text>
               </View>
             )}
           </View>
@@ -889,7 +887,7 @@ const StudioScreen = ({ navigation }) => {
           <View style={styles.footer}>
             <Text style={styles.footerText}>NEURAL STUDIO HUB V{SOFTWARE_VERSION.version}</Text>
             <View style={[styles.footerDot, { backgroundColor: '#00CCFF' }]} />
-            <Text style={styles.footerStatus}>STABLE REALITY ACTIVE</Text>
+            <Text style={styles.footerStatus}>{i18n.t('stable_reality_active')}</Text>
           </View>
 
         </Animated.ScrollView>
@@ -932,19 +930,19 @@ const StudioScreen = ({ navigation }) => {
                   style={[styles.tabItem, activeTab === 'calibrate' && styles.tabItemActive]}
                   onPress={() => setActiveTab('calibrate')}
                 >
-                  <Text style={[styles.tabText, activeTab === 'calibrate' && styles.tabTextActive]}>CALIBRATE</Text>
+                  <Text style={[styles.tabText, activeTab === 'calibrate' && styles.tabTextActive]}>{i18n.t('calibrate')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity 
                   style={[styles.tabItem, activeTab === 'chat' && styles.tabItemActive]}
                   onPress={() => setActiveTab('chat')}
                 >
-                  <Text style={[styles.tabText, activeTab === 'chat' && styles.tabTextActive]}>NEURAL DIALOG</Text>
+                  <Text style={[styles.tabText, activeTab === 'chat' && styles.tabTextActive]}>{i18n.t('neural_dialog')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity 
                   style={[styles.tabItem, activeTab === 'show' && styles.tabItemActive]}
                   onPress={() => setActiveTab('show')}
                 >
-                  <Text style={[styles.tabText, activeTab === 'show' && styles.tabTextActive]}>🎙️ SYNTH SHOW</Text>
+                  <Text style={[styles.tabText, activeTab === 'show' && styles.tabTextActive]}>{i18n.t('synth_show')}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -954,7 +952,7 @@ const StudioScreen = ({ navigation }) => {
                   <View style={styles.calibrationPanel}>
                     {/* Voice Resonance Picker */}
                     <View style={styles.inputContainer}>
-                      <Text style={styles.sliderLabel}>VOICE PROFILE RESONANCE</Text>
+                      <Text style={styles.sliderLabel}>{i18n.t('voice_profile_resonance')}</Text>
                       <View style={styles.voicePickerRow}>
                         {['Warm Ethereal', 'Deep Space', 'Neo-Jazz', 'Robotic'].map((voice) => {
                           const isSelected = voiceProfile === voice;
@@ -1004,7 +1002,7 @@ const StudioScreen = ({ navigation }) => {
 
                     {/* HeyGen Avatar ID Custom Input */}
                     <View style={[styles.inputContainer, { marginTop: 15 }]}>
-                      <Text style={styles.sliderLabel}>HEYGEN AVATAR ID (FOR USER IMAGE)</Text>
+                      <Text style={styles.sliderLabel}>{i18n.t('heygen_avatar_id_for_user_image')}</Text>
                       <View style={styles.chatInputRow}>
                         <TextInput
                           style={styles.chatTextInput}
@@ -1065,7 +1063,7 @@ const StudioScreen = ({ navigation }) => {
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 0 }}
                       >
-                        <Text style={styles.saveMatrixText}>SAVE PERSONALITY MATRIX</Text>
+                        <Text style={styles.saveMatrixText}>{i18n.t('save_personality_matrix')}</Text>
                       </LinearGradient>
                     </TouchableOpacity>
 
@@ -1085,7 +1083,7 @@ const StudioScreen = ({ navigation }) => {
                         ) : (
                           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                             <Ionicons name="flash" size={16} color="#00FFCC" style={{ marginRight: 8 }} />
-                            <Text style={[styles.saveMatrixText, { color: '#00FFCC' }]}>SUMMON INTERACTIVE TWIN</Text>
+                            <Text style={[styles.saveMatrixText, { color: '#00FFCC' }]}>{i18n.t('summon_interactive_twin')}</Text>
                           </View>
                         )}
                       </LinearGradient>
@@ -1108,7 +1106,7 @@ const StudioScreen = ({ navigation }) => {
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
                           <MaterialCommunityIcons name="movie-open-play" size={16} color="#FF3399" style={{ marginRight: 8 }} />
-                          <Text style={[styles.saveMatrixText, { color: '#FF3399' }]}>ROUTE TO STAGE</Text>
+                          <Text style={[styles.saveMatrixText, { color: '#FF3399' }]}>{i18n.t('route_to_stage')}</Text>
                         </View>
                       </LinearGradient>
                     </TouchableOpacity>
@@ -1131,7 +1129,7 @@ const StudioScreen = ({ navigation }) => {
                         <View style={[styles.chatBubbleContainer, styles.chatBubbleAi]}>
                           <View style={[styles.chatBubble, styles.chatBubbleAiBg, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
                             <ActivityIndicator size="small" color="#00CCFF" />
-                            <Text style={[styles.chatBubbleText, { color: 'rgba(255,255,255,0.5)' }]}>Clone calibrating response...</Text>
+                            <Text style={[styles.chatBubbleText, { color: 'rgba(255,255,255,0.5)' }]}>{i18n.t('clone_calibrating_response')}</Text>
                           </View>
                         </View>
                       )}
@@ -1159,7 +1157,7 @@ const StudioScreen = ({ navigation }) => {
                   </View>
                 ) : (
                   <View style={styles.showPanel}>
-                    <Text style={styles.sliderLabel}>TOPIC / BROADCAST PROMPT</Text>
+                    <Text style={styles.sliderLabel}>{i18n.t('topic_broadcast_prompt')}</Text>
                     <View style={[styles.chatInputRow, { marginTop: 10, borderColor: 'rgba(255, 230, 0, 0.15)' }]}>
                       <TextInput
                         style={styles.chatTextInput}
@@ -1182,17 +1180,17 @@ const StudioScreen = ({ navigation }) => {
                     {isSynthesizingPodcast && (
                       <View style={styles.podcastCompilingContainer}>
                         <ActivityIndicator size="large" color="#FFE600" />
-                        <Text style={styles.podcastCompilingText}>CLONING VOCAL VECTORS & SYNTHESIZING MP3...</Text>
+                        <Text style={styles.podcastCompilingText}>{i18n.t('cloning_vocal_vectors_synthesizing_mp3')}</Text>
                       </View>
                     )}
 
                     {podcastScript ? (
                       <View style={styles.podcastSuccessContainer}>
                         <MaterialCommunityIcons name="broadcast" size={40} color="#FFE600" style={{ alignSelf: 'center', marginBottom: 15 }} />
-                        <Text style={styles.podcastSuccessTitle}>BROADCAST SEGMENT LIVE! 🎙️</Text>
+                        <Text style={styles.podcastSuccessTitle}>{i18n.t('broadcast_segment_live')}</Text>
                         <Text style={styles.podcastSuccessScript}>"{podcastScript}"</Text>
                         <View style={styles.podcastSuccessBadge}>
-                          <Text style={styles.podcastSuccessBadgeText}>VOCAL RESONANCE ACTIVE</Text>
+                          <Text style={styles.podcastSuccessBadgeText}>{i18n.t('vocal_resonance_active')}</Text>
                         </View>
                       </View>
                     ) : null}
@@ -1209,7 +1207,7 @@ const StudioScreen = ({ navigation }) => {
           <LinearGradient colors={['rgba(5, 8, 22, 0.98)', '#030206']} style={StyleSheet.absoluteFillObject} />
           <SafeAreaView style={{ flex: 1 }}>
             <View style={styles.portalHeader}>
-              <Text style={styles.portalHeaderTitle}>HEYGEN ACTIVE PORTAL</Text>
+              <Text style={styles.portalHeaderTitle}>{i18n.t('heygen_active_portal')}</Text>
               <TouchableOpacity 
                 style={styles.portalCloseBtn} 
                 onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setShowSummonModal(false); setHeygenHTML(''); }}
@@ -1260,7 +1258,7 @@ const StudioScreen = ({ navigation }) => {
               {/* Header */}
               <View style={styles.modalHeader}>
                 <View style={styles.modalHeaderInfo}>
-                  <Text style={styles.modalTitle}>CAST PREVIEW</Text>
+                  <Text style={styles.modalTitle}>{i18n.t('cast_preview')}</Text>
                   <Text style={styles.modalSubtitle}>PROCESSED ON {new Date(selectedCast.created_at).toLocaleDateString()}</Text>
                 </View>
                 <TouchableOpacity 
@@ -1305,7 +1303,7 @@ const StudioScreen = ({ navigation }) => {
                       <Text style={styles.castPreviewStatValue}>
                         {selectedCast.views >= 1000 ? (selectedCast.views/1000).toFixed(1) + 'K' : selectedCast.views}
                       </Text>
-                      <Text style={styles.castPreviewStatLabel}>VIEWS</Text>
+                      <Text style={styles.castPreviewStatLabel}>{i18n.t('views')}</Text>
                     </View>
 
                     <View style={styles.castPreviewStatItem}>
@@ -1313,7 +1311,7 @@ const StudioScreen = ({ navigation }) => {
                       <Text style={styles.castPreviewStatValue}>
                         {selectedCast.likes || 0}
                       </Text>
-                      <Text style={styles.castPreviewStatLabel}>LIKES</Text>
+                      <Text style={styles.castPreviewStatLabel}>{i18n.t('likes_1')}</Text>
                     </View>
 
                     <View style={styles.castPreviewStatItem}>
@@ -1321,7 +1319,7 @@ const StudioScreen = ({ navigation }) => {
                       <Text style={styles.castPreviewStatValue}>
                         {selectedCast.comments || 0}
                       </Text>
-                      <Text style={styles.castPreviewStatLabel}>COMMENTS</Text>
+                      <Text style={styles.castPreviewStatLabel}>{i18n.t('comments')}</Text>
                     </View>
 
                     <View style={styles.castPreviewStatItem}>
@@ -1334,7 +1332,7 @@ const StudioScreen = ({ navigation }) => {
                           return ((total / views) * 100).toFixed(1) + '%';
                         })()}
                       </Text>
-                      <Text style={styles.castPreviewStatLabel}>ENGAGEMENT</Text>
+                      <Text style={styles.castPreviewStatLabel}>{i18n.t('engagement')}</Text>
                     </View>
                   </View>
                 </View>
@@ -1360,7 +1358,7 @@ const StudioScreen = ({ navigation }) => {
                       end={{ x: 1, y: 0 }}
                     >
                       <Ionicons name="play" size={18} color="#fff" style={{ marginRight: 6 }} />
-                      <Text style={styles.castPreviewBtnText}>OPEN IN HUB FEED</Text>
+                      <Text style={styles.castPreviewBtnText}>{i18n.t('open_in_hub_feed')}</Text>
                     </LinearGradient>
                   </TouchableOpacity>
 
@@ -1397,7 +1395,7 @@ const StudioScreen = ({ navigation }) => {
                     }}
                   >
                     <Ionicons name="trash-outline" size={18} color="#FF3399" style={{ marginRight: 6 }} />
-                    <Text style={styles.castPreviewDeleteText}>DELETE CAST</Text>
+                    <Text style={styles.castPreviewDeleteText}>{i18n.t('delete_cast')}</Text>
                   </TouchableOpacity>
                   
                 </View>

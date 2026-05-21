@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState } from 'react';
 import { 
   View, 
@@ -86,7 +87,7 @@ const SubscriptionGate = ({ creatorId, creatorName, onSubscribe }) => {
       
       <View style={styles.header}>
         <MaterialCommunityIcons name="star-shooting" size={40} color={vibe.primary} />
-        <Text style={styles.title}>ESTABLISH NEURAL TRIBUTE</Text>
+        <Text style={styles.title}>{i18n.t('establish_neural_tribute')}</Text>
         <Text style={styles.subtitle}>Support @{creatorName} and unlock dimensional perks.</Text>
       </View>
 
@@ -115,7 +116,7 @@ const SubscriptionGate = ({ creatorId, creatorName, onSubscribe }) => {
       </View>
 
       <View style={styles.benefitsBox}>
-        <Text style={styles.benefitsTitle}>ACTIVE PERKS:</Text>
+        <Text style={styles.benefitsTitle}>{i18n.t('active_perks')}</Text>
         {tiers[selectedTierIndex].benefits.map((benefit, idx) => (
           <View key={idx} style={styles.benefitItem}>
              <Ionicons name="checkmark-circle" size={16} color={vibe.primary} />

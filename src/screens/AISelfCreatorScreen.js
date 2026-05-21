@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -246,7 +247,7 @@ export default function AISelfCreatorScreen({ navigation }) {
         >
           <Ionicons name="chevron-back" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>NEURAL TASK FORGE</Text>
+        <Text style={styles.headerTitle}>{i18n.t('neural_task_forge')}</Text>
         <View style={{ width: 44 }} />
       </View>
 
@@ -268,7 +269,7 @@ export default function AISelfCreatorScreen({ navigation }) {
             {/* Sync Progress HUD */}
             <View style={styles.progressHud}>
               <View style={styles.progressHudHeader}>
-                <Text style={styles.progressLabel}>TWIN INTEGRITY MATRIX</Text>
+                <Text style={styles.progressLabel}>{i18n.t('twin_integrity_matrix')}</Text>
                 <Text style={[styles.progressVal, { color: vibe.primary }]}>{syncPercentage}% SYNC</Text>
               </View>
               <View style={styles.progressBarBg}>
@@ -286,7 +287,7 @@ export default function AISelfCreatorScreen({ navigation }) {
 
             {/* Add Task Control Center */}
             <BlurView intensity={25} tint="dark" style={styles.addTaskCard}>
-              <Text style={styles.sectionLabel}>NEW NEURAL TASK</Text>
+              <Text style={styles.sectionLabel}>{i18n.t('new_neural_task')}</Text>
               <TextInput
                 style={styles.input}
                 placeholder="Enter cognitive task description..."
@@ -357,8 +358,8 @@ export default function AISelfCreatorScreen({ navigation }) {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <MaterialCommunityIcons name="clipboard-check-outline" size={48} color="rgba(255,255,255,0.2)" />
-            <Text style={styles.emptyText}>No neural tasks in this registry.</Text>
-            <Text style={styles.emptySub}>All calibration systems are clear.</Text>
+            <Text style={styles.emptyText}>{i18n.t('no_neural_tasks_in_this_registry')}</Text>
+            <Text style={styles.emptySub}>{i18n.t('all_calibration_systems_are_clear')}</Text>
           </View>
         }
       />
@@ -369,7 +370,7 @@ export default function AISelfCreatorScreen({ navigation }) {
           <LinearGradient colors={['rgba(5, 8, 22, 0.99)', '#030206']} style={StyleSheet.absoluteFillObject} />
           <SafeAreaView style={{ flex: 1 }}>
             <View style={styles.portalHeader}>
-              <Text style={styles.portalHeaderTitle}>HEYGEN ACTIVE PORTAL</Text>
+              <Text style={styles.portalHeaderTitle}>{i18n.t('heygen_active_portal')}</Text>
               <TouchableOpacity 
                 style={styles.portalCloseBtn} 
                 onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setShowSummonModal(false); setHeygenHTML(''); }}
@@ -410,12 +411,10 @@ function NeuralBlurHero({ loading, onPress, vibe }) {
       />
       <View style={styles.heroContent}>
         <View style={styles.heroBadge}>
-          <Text style={styles.heroBadgeText}>LIVE HEYGEN CALIBRATOR</Text>
+          <Text style={styles.heroBadgeText}>{i18n.t('live_heygen_calibrator')}</Text>
         </View>
-        <Text style={styles.heroTitle}>Summon Interactive Avatar</Text>
-        <Text style={styles.heroSubtitle}>
-          Audit speech, response latency, and vocal sync in real time over WebRTC.
-        </Text>
+        <Text style={styles.heroTitle}>{i18n.t('summon_interactive_avatar')}</Text>
+        <Text style={styles.heroSubtitle}>{i18n.t('audit_speech_response_latency_and_vocal_')}</Text>
         <TouchableOpacity 
           style={styles.summonBtn} 
           onPress={onPress}
@@ -432,7 +431,7 @@ function NeuralBlurHero({ loading, onPress, vibe }) {
             ) : (
               <>
                 <Ionicons name="flash" size={16} color="#000" style={{ marginRight: 6 }} />
-                <Text style={styles.summonBtnText}>SUMMON AVATAR</Text>
+                <Text style={styles.summonBtnText}>{i18n.t('summon_avatar')}</Text>
               </>
             )}
           </LinearGradient>

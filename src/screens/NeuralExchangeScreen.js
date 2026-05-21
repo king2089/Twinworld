@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   View, 
@@ -157,7 +158,7 @@ const NeuralExchangeScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>NEURAL <Text style={{ color: vibe.primary }}>EXCHANGE</Text></Text>
+          <Text style={styles.headerTitle}>NEURAL <Text style={{ color: vibe.primary }}>{i18n.t('exchange')}</Text></Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -166,20 +167,20 @@ const NeuralExchangeScreen = ({ navigation }) => {
             style={[styles.tabBtn, activeTab === 'sync' && { borderBottomColor: vibe.primary }]} 
             onPress={() => { setActiveTab('sync'); Haptics.selectionAsync(); }}
           >
-            <Text style={[styles.tabText, activeTab === 'sync' && { color: vibe.primary }]}>NODE SYNC</Text>
+            <Text style={[styles.tabText, activeTab === 'sync' && { color: vibe.primary }]}>{i18n.t('node_sync')}</Text>
           </TouchableOpacity>
           <TouchableOpacity 
             style={[styles.tabBtn, activeTab === 'market' && { borderBottomColor: '#FFD700' }]} 
             onPress={() => { setActiveTab('market'); Haptics.selectionAsync(); }}
           >
-            <Text style={[styles.tabText, activeTab === 'market' && { color: '#FFD700' }]}>ASSET MARKET</Text>
+            <Text style={[styles.tabText, activeTab === 'market' && { color: '#FFD700' }]}>{i18n.t('asset_market')}</Text>
           </TouchableOpacity>
         </View>
 
         <Animated.View style={[styles.content, animatedContentStyle]}>
           {activeTab === 'sync' ? (
             <>
-              <Text style={styles.sectionTitle}>FIND NEURAL NODE</Text>
+              <Text style={styles.sectionTitle}>{i18n.t('find_neural_node')}</Text>
               <View style={styles.searchContainer}>
                 <Ionicons name="search" size={20} color="rgba(255,255,255,0.3)" style={styles.searchIcon} />
                 <TextInput
@@ -200,7 +201,7 @@ const NeuralExchangeScreen = ({ navigation }) => {
                   keyExtractor={item => item.id}
                   style={styles.nodeList}
                   ListEmptyComponent={() => searchQuery.length > 1 ? (
-                    <Text style={styles.emptyText}>No nodes found in this dimension.</Text>
+                    <Text style={styles.emptyText}>{i18n.t('no_nodes_found_in_this_dimension')}</Text>
                   ) : null}
                 />
               )}
@@ -209,7 +210,7 @@ const NeuralExchangeScreen = ({ navigation }) => {
                 <BlurView intensity={showEffects ? 40 : 15} tint="dark" style={styles.transferCard}>
                   <View style={styles.transferHeader}>
                     <MaterialCommunityIcons name="molecule" size={32} color={vibe.primary} />
-                    <Text style={styles.transferTitle}>ASSET TRANSMISSION</Text>
+                    <Text style={styles.transferTitle}>{i18n.t('asset_transmission')}</Text>
                   </View>
                   
                   <View style={styles.amountInputContainer}>
@@ -239,7 +240,7 @@ const NeuralExchangeScreen = ({ navigation }) => {
                         <ActivityIndicator color="#000" />
                       ) : (
                         <>
-                          <Text style={styles.transmitText}>INITIATE TRANSMISSION</Text>
+                          <Text style={styles.transmitText}>{i18n.t('initiate_transmission')}</Text>
                           <Ionicons name="flash" size={18} color="#000" />
                         </>
                       )}
@@ -251,7 +252,7 @@ const NeuralExchangeScreen = ({ navigation }) => {
           ) : (
             <View style={styles.flex}>
               <View style={styles.marketHeader}>
-                <Text style={styles.sectionTitle}>DYNAMIC ASSET MARKET</Text>
+                <Text style={styles.sectionTitle}>{i18n.t('dynamic_asset_market')}</Text>
                 <View style={styles.riskTelemetry}>
                    <Text style={styles.riskLabel}>RISK: {useWalletStore.getState().riskLevel}/10</Text>
                    <View style={[styles.riskDot, { backgroundColor: useWalletStore.getState().riskLevel > 5 ? '#FF3399' : '#00FF99' }]} />
@@ -286,7 +287,7 @@ const NeuralExchangeScreen = ({ navigation }) => {
                           Alert.alert('ACQUIRE ASSET', `Manifest ${item.name} for ${item.price} Twin Coins?`);
                         }}
                       >
-                         <Text style={styles.buyText}>ACQUIRE</Text>
+                         <Text style={styles.buyText}>{i18n.t('acquire')}</Text>
                       </TouchableOpacity>
                     </BlurView>
                   </TouchableOpacity>

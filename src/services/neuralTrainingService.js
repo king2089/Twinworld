@@ -1,3 +1,4 @@
+import { formatSmartTime } from '../utils/timeFormatter';
 import { supabase } from '../utils/supabase';
 
 class NeuralTrainingService {
@@ -11,7 +12,7 @@ class NeuralTrainingService {
     let progress = 10;
 
     const pushLog = async (logText) => {
-      logs.push(`[${new Date().toLocaleTimeString()}] ${logText}`);
+      logs.push(`[${formatSmartTime()}] ${logText}`);
       if (onUpdate) {
         onUpdate({ progress, logs });
       }

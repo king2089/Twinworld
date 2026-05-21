@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
@@ -460,7 +461,7 @@ const WalletScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>{`NEURAL LEDGER `}<Text style={{ color: '#FF3399' }}>v2.0.0</Text></Text>
+          <Text style={styles.headerTitle}>{`NEURAL LEDGER `}<Text style={{ color: '#FF3399' }}>{i18n.t('v2_0_0')}</Text></Text>
           <TouchableOpacity style={styles.headerAction} onPress={() => fetchWallet(user?.id)}>
             <Ionicons name="refresh" size={20} color="#FF3399" />
           </TouchableOpacity>
@@ -472,7 +473,7 @@ const WalletScreen = ({ navigation }) => {
               <LinearGradient colors={['#FF3399', '#00CCFF']} start={{x:0,y:0}} end={{x:1,y:1}} style={styles.updateToastIcon}>
                 <Ionicons name="sparkles" size={14} color="#fff" />
               </LinearGradient>
-              <Text style={styles.updateToastText}>NEURAL BALANCES SYNCHRONIZED</Text>
+              <Text style={styles.updateToastText}>{i18n.t('neural_balances_synchronized')}</Text>
             </BlurView>
           </Animated.View>
         )}
@@ -505,7 +506,7 @@ const WalletScreen = ({ navigation }) => {
               style={styles.connectBankGradient}
             >
               <MaterialCommunityIcons name="bank-plus" size={18} color="#FF3399" />
-              <Text style={styles.connectBankLinkText}>LINK EXTERNAL BANK / STRIPE</Text>
+              <Text style={styles.connectBankLinkText}>{i18n.t('link_external_bank_stripe')}</Text>
               <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.3)" />
             </LinearGradient>
           </TouchableOpacity>
@@ -513,7 +514,7 @@ const WalletScreen = ({ navigation }) => {
           {/* Social Credit bar */}
           <View style={styles.creditRow}>
              <View style={styles.creditInfo}>
-                <Text style={styles.creditLabel}>FINANCIAL RESONANCE</Text>
+                <Text style={styles.creditLabel}>{i18n.t('financial_resonance')}</Text>
                 <Text style={[styles.creditValue, { color: '#FF3399' }]}>{socialCreditScore}</Text>
              </View>
              <View style={styles.creditBarContainer}>
@@ -525,14 +526,14 @@ const WalletScreen = ({ navigation }) => {
           <View style={styles.dualBalancesGrid}>
             <BlurView intensity={20} tint="dark" style={styles.balanceNodeCard}>
               <LinearGradient colors={['rgba(0, 229, 255, 0.1)', 'transparent']} style={StyleSheet.absoluteFill} />
-              <Text style={styles.nodeLabel}>USD EARNINGS</Text>
+              <Text style={styles.nodeLabel}>{i18n.t('usd_earnings')}</Text>
               <Text style={styles.nodeValue}>${earnings.toFixed(2)}</Text>
-              <Text style={styles.nodeSubText}>Settled & Cashout Ready</Text>
+              <Text style={styles.nodeSubText}>{i18n.t('settled_cashout_ready')}</Text>
             </BlurView>
 
             <BlurView intensity={20} tint="dark" style={[styles.balanceNodeCard, { borderColor: '#FF3399' }]}>
               <LinearGradient colors={['rgba(255, 51, 153, 0.1)', 'transparent']} style={StyleSheet.absoluteFill} />
-              <Text style={styles.nodeLabel}>TWINCREDITS</Text>
+              <Text style={styles.nodeLabel}>{i18n.t('twincredits')}</Text>
               <Text style={[styles.nodeValue, { color: '#FF3399' }]}>{coins.toLocaleString()} TC</Text>
               <Text style={[styles.nodeSubText, { color: 'rgba(255,255,255,0.4)' }]}>
                 Est. <Text style={{ color: '#FF3399', fontWeight: '800' }}>${(coins * 0.01).toFixed(2)}</Text> USD
@@ -553,13 +554,13 @@ const WalletScreen = ({ navigation }) => {
                 <View style={styles.hubPayoutHeader}>
                   <View style={styles.hubPayoutBadge}>
                     <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FF3399" />
-                    <Text style={styles.hubPayoutBadgeText}>HUB INSTANT PAY ACTIVE</Text>
+                    <Text style={styles.hubPayoutBadgeText}>{i18n.t('hub_instant_pay_active')}</Text>
                   </View>
-                  <Text style={styles.hubPayoutPercent}>5% AD REVENUE & TIPS</Text>
+                  <Text style={styles.hubPayoutPercent}>{i18n.t('5_ad_revenue_tips')}</Text>
                 </View>
                 <View style={styles.hubPayoutBody}>
                   <View>
-                    <Text style={styles.hubPayoutLabel}>UNCLAIMED HUB EARNINGS</Text>
+                    <Text style={styles.hubPayoutLabel}>{i18n.t('unclaimed_hub_earnings')}</Text>
                     <Text style={styles.hubPayoutValue}>${hubEarnings.toFixed(2)}</Text>
                   </View>
                   <TouchableOpacity 
@@ -572,7 +573,7 @@ const WalletScreen = ({ navigation }) => {
                       end={{x: 1, y: 0}}
                       style={styles.claimInstantPayGradient}
                     >
-                      <Text style={styles.claimInstantPayBtnText}>CLAIM INSTANT PAY</Text>
+                      <Text style={styles.claimInstantPayBtnText}>{i18n.t('claim_instant_pay')}</Text>
                       <Ionicons name="sparkles" size={14} color="#000" />
                     </LinearGradient>
                   </TouchableOpacity>
@@ -587,7 +588,7 @@ const WalletScreen = ({ navigation }) => {
               <BlurView intensity={25} tint="dark" style={styles.actionBtnBlur}>
                 <LinearGradient colors={['rgba(255, 51, 153, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
                 <MaterialCommunityIcons name="bank-transfer-out" size={24} color="#FF3399" />
-                <Text style={styles.actionBtnLabel}>WITHDRAW</Text>
+                <Text style={styles.actionBtnLabel}>{i18n.t('withdraw')}</Text>
               </BlurView>
             </TouchableOpacity>
 
@@ -595,7 +596,7 @@ const WalletScreen = ({ navigation }) => {
               <BlurView intensity={25} tint="dark" style={styles.actionBtnBlur}>
                 <LinearGradient colors={['rgba(0, 204, 255, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
                 <MaterialCommunityIcons name="swap-horizontal" size={24} color="#00CCFF" />
-                <Text style={styles.actionBtnLabel}>SWAP TC</Text>
+                <Text style={styles.actionBtnLabel}>{i18n.t('swap_tc')}</Text>
               </BlurView>
             </TouchableOpacity>
 
@@ -603,7 +604,7 @@ const WalletScreen = ({ navigation }) => {
               <BlurView intensity={25} tint="dark" style={styles.actionBtnBlur}>
                 <LinearGradient colors={['rgba(255, 215, 0, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
                 <MaterialCommunityIcons name="rocket-launch" size={24} color="#FFD700" />
-                <Text style={styles.actionBtnLabel}>NEURAL BOOST</Text>
+                <Text style={styles.actionBtnLabel}>{i18n.t('neural_boost')}</Text>
               </BlurView>
             </TouchableOpacity>
 
@@ -611,7 +612,7 @@ const WalletScreen = ({ navigation }) => {
               <BlurView intensity={25} tint="dark" style={styles.actionBtnBlur}>
                 <LinearGradient colors={['rgba(139, 92, 246, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
                 <MaterialCommunityIcons name="molecule" size={24} color="#8B5CF6" />
-                <Text style={styles.actionBtnLabel}>NEURAL STAKE</Text>
+                <Text style={styles.actionBtnLabel}>{i18n.t('neural_stake')}</Text>
               </BlurView>
             </TouchableOpacity>
           </View>
@@ -619,7 +620,7 @@ const WalletScreen = ({ navigation }) => {
           {/* Active Staked Assets Summary */}
           {stakedAssets.length > 0 && (
             <View style={styles.stakingInterface}>
-              <Text style={styles.sectionTitle}>ACTIVE STAKES</Text>
+              <Text style={styles.sectionTitle}>{i18n.t('active_stakes')}</Text>
               {stakedAssets.map((stake, idx) => (
                 <BlurView key={idx} intensity={20} tint="dark" style={styles.stakeItem}>
                   <View style={styles.stakeInfo}>
@@ -637,7 +638,7 @@ const WalletScreen = ({ navigation }) => {
           {/* Sentinel Badge */}
           <View style={styles.sentinelBar}>
              <MaterialCommunityIcons name="shield-check" size={16} color="#FF3399" />
-             <Text style={styles.sentinelText}>SENTINEL SHIELD: INTEGRITY SECURED</Text>
+             <Text style={styles.sentinelText}>{i18n.t('sentinel_shield_integrity_secured')}</Text>
           </View>
 
           {/* Oracle Typewriter card */}
@@ -645,7 +646,7 @@ const WalletScreen = ({ navigation }) => {
             <LinearGradient colors={['rgba(255, 51, 153, 0.1)', 'rgba(59, 130, 246, 0.1)']} style={styles.oracleGradient}>
               <View style={styles.oracleHeader}>
                 <MaterialCommunityIcons name="crystal-ball" size={24} color="#FF3399" />
-                <Text style={styles.oracleTitle}>WEALTH ORACLE INSIGHT</Text>
+                <Text style={styles.oracleTitle}>{i18n.t('wealth_oracle_insight')}</Text>
               </View>
               {isOracleLoading ? (
                 <ActivityIndicator color="#FF3399" style={{ marginVertical: 10 }} />
@@ -658,7 +659,7 @@ const WalletScreen = ({ navigation }) => {
           </TouchableOpacity>
 
           {/* Unified chronological ledger feed */}
-          <Text style={styles.sectionTitle}>TRANSMISSION HISTORY</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('transmission_history')}</Text>
           {loading && combinedFeed.length === 0 ? (
             <ActivityIndicator size="large" color="#FF3399" style={{ marginTop: 40 }} />
           ) : (
@@ -668,7 +669,7 @@ const WalletScreen = ({ navigation }) => {
               ) : (
                 <View style={styles.emptyState}>
                   <MaterialCommunityIcons name="molecule" size={48} color="rgba(255,255,255,0.1)" />
-                  <Text style={styles.emptyText}>No transmissions detected in this dimension.</Text>
+                  <Text style={styles.emptyText}>{i18n.t('no_transmissions_detected_in_this_dimens')}</Text>
                 </View>
               )}
             </View>
@@ -680,7 +681,7 @@ const WalletScreen = ({ navigation }) => {
         <View style={styles.verifyingOverlay}>
           <BlurView intensity={80} tint="dark" style={styles.verifyingContent}>
              <ActivityIndicator size="large" color="#FF3399" />
-             <Text style={styles.verifyingText}>SYNCHRONIZING WITH LEDGER Bureau...</Text>
+             <Text style={styles.verifyingText}>{i18n.t('synchronizing_with_ledger_bureau')}</Text>
           </BlurView>
         </View>
       )}
@@ -709,10 +710,8 @@ const WalletScreen = ({ navigation }) => {
           <BlurView intensity={Platform.OS === 'ios' ? 90 : 60} tint="dark" style={StyleSheet.absoluteFill} />
           <View style={styles.swapContent}>
             <MaterialCommunityIcons name="swap-horizontal" size={48} color="#00CCFF" style={{ marginBottom: 15 }} />
-            <Text style={styles.swapTitle}>NEURAL CONVERSION</Text>
-            <Text style={styles.swapSubtitle}>
-              Convert accumulated Twin Credits into settled USD cash balance instantly ($0.01 per TC).
-            </Text>
+            <Text style={styles.swapTitle}>{i18n.t('neural_conversion')}</Text>
+            <Text style={styles.swapSubtitle}>{i18n.t('convert_accumulated_twin_credits_into_se')}</Text>
 
             <Text style={styles.currentCoinsText}>
               Available Balance: <Text style={{ color: '#FF3399' }}>{coins.toLocaleString()} TC</Text>
@@ -727,7 +726,7 @@ const WalletScreen = ({ navigation }) => {
                 value={customSwapAmount}
                 onChangeText={setCustomSwapAmount}
               />
-              <Text style={styles.inputSuffix}>TC</Text>
+              <Text style={styles.inputSuffix}>{i18n.t('tc')}</Text>
             </View>
 
             {/* Presets Grid */}
@@ -739,7 +738,7 @@ const WalletScreen = ({ navigation }) => {
                   setCustomSwapAmount('500');
                 }}
               >
-                <Text style={styles.presetText}>MIN (500)</Text>
+                <Text style={styles.presetText}>{i18n.t('min_500')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.presetBtn}
@@ -748,7 +747,7 @@ const WalletScreen = ({ navigation }) => {
                   setCustomSwapAmount(Math.max(500, Math.floor(coins / 2)).toString());
                 }}
               >
-                <Text style={styles.presetText}>50%</Text>
+                <Text style={styles.presetText}>{i18n.t('50')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.presetBtn}
@@ -757,13 +756,13 @@ const WalletScreen = ({ navigation }) => {
                   setCustomSwapAmount(coins.toString());
                 }}
               >
-                <Text style={styles.presetText}>MAX</Text>
+                <Text style={styles.presetText}>{i18n.t('max')}</Text>
               </TouchableOpacity>
             </View>
 
             {/* Dynamic USD ticker */}
             <View style={styles.valuationBox}>
-              <Text style={styles.valuationLabel}>ESTIMATED VALUE</Text>
+              <Text style={styles.valuationLabel}>{i18n.t('estimated_value')}</Text>
               <Text style={styles.valuationValue}>
                 ${(parseInt(customSwapAmount, 10) ? (parseInt(customSwapAmount, 10) * 0.01) : 0.0).toFixed(2)} USD
               </Text>
@@ -779,16 +778,14 @@ const WalletScreen = ({ navigation }) => {
               onPress={handleSwap}
             >
               <LinearGradient colors={getSwapError() ? ['#333', '#222'] : ['#00CCFF', '#007FFF']} style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:0}} />
-              <Text style={[styles.executeSwapBtnText, getSwapError() && { color: 'rgba(255,255,255,0.2)' }]}>
-                EXECUTE CONVERSION
-              </Text>
+              <Text style={[styles.executeSwapBtnText, getSwapError() && { color: 'rgba(255,255,255,0.2)' }]}>{i18n.t('execute_conversion')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity 
               style={styles.cancelSwapBtn}
               onPress={() => setSwapModalVisible(false)}
             >
-              <Text style={styles.cancelSwapBtnText}>CANCEL</Text>
+              <Text style={styles.cancelSwapBtnText}>{i18n.t('cancel')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -805,10 +802,8 @@ const WalletScreen = ({ navigation }) => {
           <BlurView intensity={Platform.OS === 'ios' ? 90 : 60} tint="dark" style={StyleSheet.absoluteFill} />
           <View style={styles.swapContent}>
             <MaterialCommunityIcons name="bank-transfer" size={48} color="#FF3399" style={{ marginBottom: 15 }} />
-            <Text style={styles.swapTitle}>CASH OUT USD</Text>
-            <Text style={styles.swapSubtitle}>
-              Withdraw settled US Dollars to your linked external bank account or Stripe card node.
-            </Text>
+            <Text style={styles.swapTitle}>{i18n.t('cash_out_usd')}</Text>
+            <Text style={styles.swapSubtitle}>{i18n.t('withdraw_settled_us_dollars_to_your_link')}</Text>
 
             <Text style={styles.currentCoinsText}>
               Settled Cash: <Text style={{ color: '#00CCFF' }}>${earnings.toFixed(2)}</Text>
@@ -824,7 +819,7 @@ const WalletScreen = ({ navigation }) => {
                 value={withdrawAmount}
                 onChangeText={setWithdrawAmount}
               />
-              <Text style={styles.inputSuffix}>USD</Text>
+              <Text style={styles.inputSuffix}>{i18n.t('usd')}</Text>
             </View>
 
             <View style={styles.presetContainer}>
@@ -847,14 +842,14 @@ const WalletScreen = ({ navigation }) => {
                   setWithdrawAmount(earnings.toFixed(2));
                 }}
               >
-                <Text style={styles.presetText}>MAX</Text>
+                <Text style={styles.presetText}>{i18n.t('max')}</Text>
               </TouchableOpacity>
             </View>
 
             <View style={styles.destinationCard}>
               <Ionicons name="card-outline" size={20} color="#FF3399" />
               <View style={styles.destinationInfo}>
-                <Text style={styles.destinationLabel}>PAYOUT DESTINATION</Text>
+                <Text style={styles.destinationLabel}>{i18n.t('payout_destination')}</Text>
                 <Text style={styles.destinationValue}>
                   {bankAccount ? `${bankAccount.bank_name || 'Verified Link'} ending in ${bankAccount.last4 || 'xxxx'}` : 'No linked bank/Stripe account'}
                 </Text>
@@ -866,7 +861,7 @@ const WalletScreen = ({ navigation }) => {
               onPress={handleWithdraw}
             >
               <LinearGradient colors={['#FF3399', '#8B5CF6']} style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:0}} />
-              <Text style={styles.executeSwapBtnText}>CONFIRM Payout</Text>
+              <Text style={styles.executeSwapBtnText}>{i18n.t('confirm_payout')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity 
@@ -876,7 +871,7 @@ const WalletScreen = ({ navigation }) => {
                 setWithdrawModalVisible(false);
               }}
             >
-              <Text style={styles.cancelSwapBtnText}>CANCEL</Text>
+              <Text style={styles.cancelSwapBtnText}>{i18n.t('cancel')}</Text>
             </TouchableOpacity>
           </View>
         </View>

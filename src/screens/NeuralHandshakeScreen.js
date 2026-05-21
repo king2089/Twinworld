@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
@@ -130,8 +131,8 @@ const NeuralHandshakeScreen = ({ navigation }) => {
       </View>
 
       <Animated.View style={[{ alignItems: 'center', marginTop: 100 }, textStyle]}>
-        <Text style={styles.successTitle}>SYNCHRONIZATION COMPLETE</Text>
-        <Text style={styles.successAmount}>+ 500 CLOVER</Text>
+        <Text style={styles.successTitle}>{i18n.t('synchronization_complete')}</Text>
+        <Text style={styles.successAmount}>{i18n.t('500_twinworld')}</Text>
       </Animated.View>
     </View>
   );
@@ -144,8 +145,8 @@ const NeuralHandshakeScreen = ({ navigation }) => {
        }}>
           <LinearGradient colors={['#FF3399', '#7B2FFF']} style={styles.choiceGradient}>
              <MaterialCommunityIcons name="qrcode" size={40} color="#fff" />
-             <Text style={styles.choiceLabel}>GENERATE CODE</Text>
-             <Text style={styles.choiceSub}>Receive a handshake</Text>
+             <Text style={styles.choiceLabel}>{i18n.t('generate_code')}</Text>
+             <Text style={styles.choiceSub}>{i18n.t('receive_a_handshake')}</Text>
           </LinearGradient>
        </TouchableOpacity>
 
@@ -155,8 +156,8 @@ const NeuralHandshakeScreen = ({ navigation }) => {
        }}>
           <LinearGradient colors={['#00CCFF', '#7B2FFF']} style={styles.choiceGradient}>
              <MaterialCommunityIcons name="keypad" size={40} color="#fff" />
-             <Text style={styles.choiceLabel}>ENTER CODE</Text>
-             <Text style={styles.choiceSub}>Initiate synchronization</Text>
+             <Text style={styles.choiceLabel}>{i18n.t('enter_code')}</Text>
+             <Text style={styles.choiceSub}>{i18n.t('initiate_synchronization')}</Text>
           </LinearGradient>
        </TouchableOpacity>
     </Animated.View>
@@ -165,11 +166,11 @@ const NeuralHandshakeScreen = ({ navigation }) => {
   const GenerateView = () => (
     <Animated.View entering={FadeInDown} style={styles.generateContainer}>
        <BlurView intensity={30} tint="dark" style={styles.codePill}>
-          <Text style={styles.codeText}>829 441</Text>
+          <Text style={styles.codeText}>{i18n.t('829_441')}</Text>
        </BlurView>
-       <Text style={styles.timerText}>EXPIRES IN 04:59</Text>
+       <Text style={styles.timerText}>{i18n.t('expires_in_04_59')}</Text>
        <ActivityIndicator size="small" color="#FF3399" style={{ marginTop: 20 }} />
-       <Text style={styles.waitingText}>WAITING FOR SYNCHRONIZATION...</Text>
+       <Text style={styles.waitingText}>{i18n.t('waiting_for_synchronization')}</Text>
     </Animated.View>
   );
 
@@ -190,7 +191,7 @@ const NeuralHandshakeScreen = ({ navigation }) => {
          onPress={handleHandshake}
          disabled={inputCode.length !== 6 || loading}
        >
-          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.syncBtnText}>INITIATE SYNC</Text>}
+          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.syncBtnText}>{i18n.t('initiate_sync')}</Text>}
        </TouchableOpacity>
     </Animated.View>
   );
@@ -204,7 +205,7 @@ const NeuralHandshakeScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>NEURAL <Text style={{ color: vibe.primary }}>HANDSHAKE</Text></Text>
+          <Text style={styles.headerTitle}>NEURAL <Text style={{ color: vibe.primary }}>{i18n.t('handshake')}</Text></Text>
           <View style={{ width: 40 }} />
         </View>
       )}

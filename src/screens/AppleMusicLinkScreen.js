@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -108,23 +109,21 @@ const AppleMusicLinkScreen = ({ navigation }) => {
             <MaterialCommunityIcons name="apple" size={100} color="#fff" />
           </Animated.View>
 
-          <Text style={styles.title}>APPLE MUSIC SYNC</Text>
-          <Text style={styles.subtitle}>
-            Synchronize your digital twin with the global Apple Music catalog and your personal library.
-          </Text>
+          <Text style={styles.title}>{i18n.t('apple_music_sync')}</Text>
+          <Text style={styles.subtitle}>{i18n.t('synchronize_your_digital_twin_with_the_g')}</Text>
 
           <BlurView intensity={30} tint="dark" style={styles.featuresPill}>
             <View style={styles.featureRow}>
               <Ionicons name="musical-notes" size={20} color="#FF2D55" />
-              <Text style={styles.featureText}>Full MusicKit Integration</Text>
+              <Text style={styles.featureText}>{i18n.t('full_musickit_integration')}</Text>
             </View>
             <View style={styles.featureRow}>
               <Ionicons name="library" size={20} color="#FF2D55" />
-              <Text style={styles.featureText}>Personal Library Access</Text>
+              <Text style={styles.featureText}>{i18n.t('personal_library_access')}</Text>
             </View>
             <View style={styles.featureRow}>
               <Ionicons name="pulse" size={20} color="#FF2D55" />
-              <Text style={styles.featureText}>Neural Vibe Calibration</Text>
+              <Text style={styles.featureText}>{i18n.t('neural_vibe_calibration')}</Text>
             </View>
           </BlurView>
 
@@ -144,15 +143,13 @@ const AppleMusicLinkScreen = ({ navigation }) => {
               ) : (
                 <>
                   <MaterialCommunityIcons name="apple" size={24} color="#fff" style={{ marginRight: 10 }} />
-                  <Text style={styles.buttonText}>CONNECT APPLE MUSIC</Text>
+                  <Text style={styles.buttonText}>{i18n.t('connect_apple_music')}</Text>
                 </>
               )}
             </LinearGradient>
           </TouchableOpacity>
 
-          <Text style={styles.disclaimer}>
-            Twin World uses MusicKit to analyze your vibe and enhance your neural experience.
-          </Text>
+          <Text style={styles.disclaimer}>{i18n.t('twin_world_uses_musickit_to_analyze_your')}</Text>
         </View>
       </SafeAreaView>
     </View>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, 
@@ -86,7 +87,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
 
       if (data) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Alert.alert('Cashout Successful', `Successfully cashed out $${stats.balance.toFixed(2)} settled balance to Clover Express Gateway!`);
+        Alert.alert('Cashout Successful', `Successfully cashed out $${stats.balance.toFixed(2)} settled balance to Twin World Express Gateway!`);
         setStats(prev => ({ ...prev, balance: 0 }));
       } else {
         throw new Error('Transaction failed in secure ledger handshake.');
@@ -308,15 +309,15 @@ const BloggerDashboardScreen = ({ navigation }) => {
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
           <View style={{ alignItems: 'center' }}>
-            <Text style={styles.headerTitle}>BLOGGER ENGINE</Text>
-            <Text style={{ color: '#FFCC00', fontSize: 9, fontWeight: '900', letterSpacing: 2 }}>v2.7.8 • SYNCED</Text>
+            <Text style={styles.headerTitle}>{i18n.t('blogger_engine')}</Text>
+            <Text style={{ color: '#FFCC00', fontSize: 9, fontWeight: '900', letterSpacing: 2 }}>{i18n.t('v2_7_8_synced')}</Text>
           </View>
           <View style={{ width: 40 }} />
         </View>
 
         <View style={styles.balanceCard}>
           <LinearGradient colors={['#FFCC00', '#FF3399']} start={{x:0, y:0}} end={{x:1, y:1}} style={styles.balanceGradient} />
-          <Text style={styles.balanceLabel}>NEURAL EARNINGS</Text>
+          <Text style={styles.balanceLabel}>{i18n.t('neural_earnings')}</Text>
           <Text style={styles.balanceValue}>${stats.balance.toFixed(2)}</Text>
           <View style={styles.pendingRow}>
             <MaterialCommunityIcons name="clock-outline" size={14} color="rgba(255,255,255,0.6)" />
@@ -327,7 +328,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
             style={styles.balancePayoutBtn}
             onPress={handleCashout}
           >
-            <Text style={styles.balancePayoutBtnText}>INSTANT CASHOUT</Text>
+            <Text style={styles.balancePayoutBtnText}>{i18n.t('instant_cashout')}</Text>
             <Ionicons name="flash" size={12} color="#FF3399" />
           </TouchableOpacity>
         </View>
@@ -340,12 +341,12 @@ const BloggerDashboardScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>SYNERGY PROTOCOL</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('synergy_protocol')}</Text>
         </View>
 
         <BlurView intensity={30} tint="dark" style={styles.eligibilityCard}>
           <View style={styles.progressHeader}>
-            <Text style={styles.progressTitle}>NEURAL BRIDGE PROGRESS</Text>
+            <Text style={styles.progressTitle}>{i18n.t('neural_bridge_progress')}</Text>
             <Text style={styles.progressValue}>{Math.min(100, (followerCount / 5000) * 100).toFixed(1)}%</Text>
           </View>
           <View style={styles.progressBarBg}>
@@ -379,7 +380,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
           {!isEligible ? (
             <View style={styles.lockMessage}>
               <MaterialCommunityIcons name="lock" size={16} color="rgba(255,255,255,0.4)" />
-              <Text style={styles.lockText}>REACH 5,000 FOLLOWERS TO UNLOCK SYNERGY</Text>
+              <Text style={styles.lockText}>{i18n.t('reach_5_000_followers_to_unlock_synergy')}</Text>
             </View>
           ) : (
             <TouchableOpacity style={styles.applyButton} onPress={handleInitializeSynergy}>
@@ -397,7 +398,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
         </BlurView>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>ACTIVE MONETIZATION PROTOCOLS</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('active_monetization_protocols')}</Text>
         </View>
 
         <View style={styles.campaignList}>
@@ -426,7 +427,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
                 </View>
                 <Text style={styles.campaignDesc}>{camp.details}</Text>
                 <View style={styles.campaignFooter}>
-                  <Text style={styles.campaignRateLabel}>ESTIMATED PAYOUT</Text>
+                  <Text style={styles.campaignRateLabel}>{i18n.t('estimated_payout')}</Text>
                   <Text style={[styles.campaignRateVal, { color: camp.color }]}>{camp.rate}</Text>
                 </View>
               </BlurView>
@@ -449,7 +450,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
               {synergyStep < 4 ? (
                 <View style={{ alignItems: 'center', padding: 30, width: '100%' }}>
                   <ActivityIndicator size="large" color="#00FF99" style={{ marginBottom: 25 }} />
-                  <Text style={styles.modalTitle}>CALIBRATING SYNERGY BRIDGE</Text>
+                  <Text style={styles.modalTitle}>{i18n.t('calibrating_synergy_bridge')}</Text>
                   
                   <View style={styles.stepsContainer}>
                     <View style={styles.stepItem}>
@@ -458,9 +459,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
                         size={18} 
                         color={synergyStep >= 1 ? "#00FF99" : "rgba(255,255,255,0.2)"} 
                       />
-                      <Text style={[styles.stepText, synergyStep === 1 && { color: '#fff', fontWeight: '800' }]}>
-                        AUTHENTICATING CREATOR NODE...
-                      </Text>
+                      <Text style={[styles.stepText, synergyStep === 1 && { color: '#fff', fontWeight: '800' }]}>{i18n.t('authenticating_creator_node')}</Text>
                     </View>
 
                     <View style={styles.stepItem}>
@@ -469,9 +468,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
                         size={18} 
                         color={synergyStep >= 2 ? "#00FF99" : "rgba(255,255,255,0.2)"} 
                       />
-                      <Text style={[styles.stepText, synergyStep === 2 && { color: '#fff', fontWeight: '800' }]}>
-                        ANALYZING SOCIAL RESONANCE...
-                      </Text>
+                      <Text style={[styles.stepText, synergyStep === 2 && { color: '#fff', fontWeight: '800' }]}>{i18n.t('analyzing_social_resonance')}</Text>
                     </View>
 
                     <View style={styles.stepItem}>
@@ -480,9 +477,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
                         size={18} 
                         color={synergyStep >= 3 ? "#00FF99" : "rgba(255,255,255,0.2)"} 
                       />
-                      <Text style={[styles.stepText, synergyStep === 3 && { color: '#fff', fontWeight: '800' }]}>
-                        CALIBRATING QUANTUM SYNERGY LINK...
-                      </Text>
+                      <Text style={[styles.stepText, synergyStep === 3 && { color: '#fff', fontWeight: '800' }]}>{i18n.t('calibrating_quantum_synergy_link')}</Text>
                     </View>
                   </View>
                 </View>
@@ -501,7 +496,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
                     style={styles.closeModalBtn} 
                     onPress={() => setSynergyModalVisible(false)}
                   >
-                    <Text style={styles.closeModalText}>DISMISS MATRIX</Text>
+                    <Text style={styles.closeModalText}>{i18n.t('dismiss_matrix')}</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -521,9 +516,9 @@ const BloggerDashboardScreen = ({ navigation }) => {
             />
             
             <MaterialCommunityIcons name="wallet-giftcard" size={48} color="#FFCC00" style={{ marginBottom: 16 }} />
-            <Text style={styles.withdrawModalTitle}>CLOVER INSTANT CASHOUT</Text>
+            <Text style={styles.withdrawModalTitle}>{i18n.t('twinworld_instant_cashout')}</Text>
             <Text style={styles.withdrawModalDesc}>
-              You are about to cash out your entire settled balance of <Text style={{ color: '#00FFCC', fontWeight: 'bold' }}>${stats.balance.toFixed(2)}</Text> directly to your registered bank account via Clover Express Settlement.
+              You are about to cash out your entire settled balance of <Text style={{ color: '#00FFCC', fontWeight: 'bold' }}>${stats.balance.toFixed(2)}</Text> directly to your registered bank account via Twin World Express Settlement.
             </Text>
 
             <View style={styles.withdrawModalButtons}>
@@ -531,7 +526,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
                 style={[styles.withdrawModalBtn, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)' }]} 
                 onPress={() => setShowWithdrawModal(false)}
               >
-                <Text style={[styles.withdrawModalBtnText, { color: '#fff' }]}>CANCEL</Text>
+                <Text style={[styles.withdrawModalBtnText, { color: '#fff' }]}>{i18n.t('cancel')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity 
@@ -542,7 +537,7 @@ const BloggerDashboardScreen = ({ navigation }) => {
                 {isWithdrawing ? (
                   <ActivityIndicator size="small" color="#000" />
                 ) : (
-                  <Text style={[styles.withdrawModalBtnText, { color: '#000' }]}>CONFIRM CASHOUT</Text>
+                  <Text style={[styles.withdrawModalBtnText, { color: '#000' }]}>{i18n.t('confirm_cashout')}</Text>
                 )}
               </TouchableOpacity>
             </View>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   View, 
@@ -66,7 +67,7 @@ const WealthLeaderboardScreen = ({ navigation }) => {
 
       <View style={styles.earningContainer}>
          <Text style={styles.earningValue}>${item.earnings?.toLocaleString()}</Text>
-         <Text style={styles.earningLabel}>LIFETIME</Text>
+         <Text style={styles.earningLabel}>{i18n.t('lifetime')}</Text>
       </View>
     </BlurView>
   );
@@ -80,7 +81,7 @@ const WealthLeaderboardScreen = ({ navigation }) => {
            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
               <Ionicons name="chevron-back" size={28} color={isDark ? "#fff" : "#000"} />
            </TouchableOpacity>
-           <Text style={[styles.headerTitle, { color: isDark ? "#fff" : "#000" }]}>WEALTH <Text style={{ color: vibe.primary }}>RESONANCE</Text></Text>
+           <Text style={[styles.headerTitle, { color: isDark ? "#fff" : "#000" }]}>WEALTH <Text style={{ color: vibe.primary }}>{i18n.t('resonance')}</Text></Text>
            <TouchableOpacity onPress={fetchLeaderboard}>
               <Ionicons name="sync" size={24} color={vibe.primary} />
            </TouchableOpacity>
@@ -89,8 +90,8 @@ const WealthLeaderboardScreen = ({ navigation }) => {
         <View style={styles.topBanner}>
            <LinearGradient colors={[vibe.primary, vibe.secondary || '#FF3399']} style={styles.bannerGradient}>
               <MaterialCommunityIcons name="trophy-variant" size={48} color="#fff" />
-              <Text style={styles.bannerTitle}>THE FINANCIAL ELITE</Text>
-              <Text style={styles.bannerSubtitle}>Nodes with the highest dimensional resonance</Text>
+              <Text style={styles.bannerTitle}>{i18n.t('the_financial_elite')}</Text>
+              <Text style={styles.bannerSubtitle}>{i18n.t('nodes_with_the_highest_dimensional_reson')}</Text>
            </LinearGradient>
         </View>
 

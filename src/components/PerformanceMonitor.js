@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, Dimensions, Platform } from 'react-native';
 import { BlurView } from 'expo-blur';
@@ -42,7 +43,7 @@ const PerformanceMonitor = () => {
           <Text style={styles.text}>{fps} FPS</Text>
         </View>
         <View style={styles.row}>
-          <Text style={[styles.text, { fontSize: 8, opacity: 0.5 }]}>v2.9.4 NEURAL_SYNC</Text>
+          <Text style={[styles.text, { fontSize: 8, opacity: 0.5 }]}>{i18n.t('v2_9_4_neural_sync')}</Text>
         </View>
       </BlurView>
     </View>

@@ -1,4 +1,5 @@
-import { Directory, File, cacheDirectory } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
+import { cacheDirectory } from 'expo-file-system/legacy';
 import { Crypto } from 'expo-crypto';
 
 const CACHE_DIR_PATH = `${cacheDirectory}video_manifests/`;

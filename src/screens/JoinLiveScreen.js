@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useState } from 'react';
 import {
   View,
@@ -142,14 +143,14 @@ export default function JoinLiveScreen({ route, navigation }) {
               </View>
             </View>
 
-            <Text style={styles.title}>CALIBRATING SYNC</Text>
+            <Text style={styles.title}>{i18n.t('calibrating_sync')}</Text>
             <Text style={styles.subtitle}>
               Aligning frequencies with live transmission #{liveRoomId?.slice(0, 8)}...
             </Text>
 
             <View style={styles.loaderStatusRow}>
               <MaterialCommunityIcons name="transit-connection-variant" size={16} color="#00FFCC" />
-              <Text style={styles.loaderStatusText}>Connecting to Twin Network...</Text>
+              <Text style={styles.loaderStatusText}>{i18n.t('connecting_to_twin_network')}</Text>
             </View>
           </View>
         )}
@@ -160,7 +161,7 @@ export default function JoinLiveScreen({ route, navigation }) {
               <Ionicons name="flash-outline" size={40} color="#FF3366" />
             </View>
 
-            <Text style={styles.errorHeader}>SYNC DISRUPTED</Text>
+            <Text style={styles.errorHeader}>{i18n.t('sync_disrupted')}</Text>
             <Text style={styles.errorText}>{error}</Text>
 
             <TouchableOpacity 
@@ -175,7 +176,7 @@ export default function JoinLiveScreen({ route, navigation }) {
                 style={styles.gradientButton}
               >
                 <Ionicons name="refresh" size={18} color="#fff" style={{ marginRight: 6 }} />
-                <Text style={styles.buttonText}>RE-SYNC DIMENSION</Text>
+                <Text style={styles.buttonText}>{i18n.t('re_sync_dimension')}</Text>
               </LinearGradient>
             </TouchableOpacity>
 
@@ -184,7 +185,7 @@ export default function JoinLiveScreen({ route, navigation }) {
               style={styles.cancelBtn} 
               onPress={() => navigation.goBack()}
             >
-              <Text style={styles.cancelText}>ABORT手</Text>
+              <Text style={styles.cancelText}>{i18n.t('abort_1')}</Text>
             </TouchableOpacity>
           </BlurView>
         )}

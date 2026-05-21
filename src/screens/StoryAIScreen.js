@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   View, 
@@ -80,10 +81,10 @@ const StoryAIScreen = ({ navigation }) => {
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
           <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerTitle}>STORY AI</Text>
+            <Text style={styles.headerTitle}>{i18n.t('story_ai')}</Text>
             <View style={styles.statusBadge}>
               <View style={[styles.statusDot, { backgroundColor: '#34C759' }]} />
-              <Text style={styles.statusText}>ACTIVE FREQUENCY</Text>
+              <Text style={styles.statusText}>{i18n.t('active_frequency')}</Text>
             </View>
           </View>
           <TouchableOpacity 
@@ -106,14 +107,14 @@ const StoryAIScreen = ({ navigation }) => {
             style={styles.earningsCard}
           >
             <View style={styles.earningsHeader}>
-              <Text style={styles.earningsTitle}>MANIFESTED REVENUE</Text>
+              <Text style={styles.earningsTitle}>{i18n.t('manifested_revenue')}</Text>
               <MaterialCommunityIcons name="molecule" size={24} color="rgba(255,255,255,0.6)" />
             </View>
             <Text style={styles.earningsValue}>${storyAiEarnings.toFixed(2)}</Text>
             <View style={styles.earningsFooter}>
               <View style={styles.trendRow}>
                 <Ionicons name="trending-up" size={16} color="#00FF99" />
-                <Text style={styles.trendText}>+12.4% THIS SYNC</Text>
+                <Text style={styles.trendText}>{i18n.t('12_4_this_sync')}</Text>
               </View>
               <TouchableOpacity 
                 style={styles.withdrawBtn}
@@ -122,7 +123,7 @@ const StoryAIScreen = ({ navigation }) => {
                   navigation.navigate('CreatorMonetization');
                 }}
               >
-                <Text style={styles.withdrawText}>WITHDRAW</Text>
+                <Text style={styles.withdrawText}>{i18n.t('withdraw')}</Text>
               </TouchableOpacity>
             </View>
           </LinearGradient>
@@ -134,14 +135,14 @@ const StoryAIScreen = ({ navigation }) => {
 
           {/* Configuration Section */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>AI CALIBRATION</Text>
+            <Text style={styles.sectionTitle}>{i18n.t('ai_calibration')}</Text>
             <BlurView intensity={20} tint="dark" style={styles.configCard}>
               <View style={styles.configItem}>
                 <View style={styles.configLeft}>
                   <MaterialCommunityIcons name="brain" size={22} color={vibe.primary} />
                   <View>
-                    <Text style={styles.configLabel}>Adaptive Ad Insertion</Text>
-                    <Text style={styles.configDesc}>AI intelligently places ads in your vibes</Text>
+                    <Text style={styles.configLabel}>{i18n.t('adaptive_ad_insertion')}</Text>
+                    <Text style={styles.configDesc}>{i18n.t('ai_intelligently_places_ads_in_your_vibe')}</Text>
                   </View>
                 </View>
                 <View style={[styles.toggleActive, { backgroundColor: vibe.primary }]} />
@@ -151,8 +152,8 @@ const StoryAIScreen = ({ navigation }) => {
                 <View style={styles.configLeft}>
                   <MaterialCommunityIcons name="security" size={22} color={vibe.accent} />
                   <View>
-                    <Text style={styles.configLabel}>Safe Content Shield</Text>
-                    <Text style={styles.configDesc}>Ensures only top-tier ads manifest</Text>
+                    <Text style={styles.configLabel}>{i18n.t('safe_content_shield')}</Text>
+                    <Text style={styles.configDesc}>{i18n.t('ensures_only_top_tier_ads_manifest')}</Text>
                   </View>
                 </View>
                 <View style={[styles.toggleActive, { backgroundColor: vibe.primary }]} />
@@ -162,19 +163,19 @@ const StoryAIScreen = ({ navigation }) => {
 
           {/* Guidelines Section */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>COMMUNITY PROTOCOLS</Text>
+            <Text style={styles.sectionTitle}>{i18n.t('community_protocols')}</Text>
             <BlurView intensity={10} tint="dark" style={styles.guidelineCard}>
               <View style={styles.guidelineItem}>
                 <Ionicons name="checkmark-circle" size={18} color="#34C759" />
-                <Text style={styles.guidelineText}>Maintain high neural resonance (Guidelines)</Text>
+                <Text style={styles.guidelineText}>{i18n.t('maintain_high_neural_resonance_guideline')}</Text>
               </View>
               <View style={styles.guidelineItem}>
                 <Ionicons name="checkmark-circle" size={18} color="#34C759" />
-                <Text style={styles.guidelineText}>Minimum 1 story manifestation per week</Text>
+                <Text style={styles.guidelineText}>{i18n.t('minimum_1_story_manifestation_per_week')}</Text>
               </View>
               <View style={styles.guidelineItem}>
                 <Ionicons name="checkmark-circle" size={18} color="#34C759" />
-                <Text style={styles.guidelineText}>Authenticated identity verified</Text>
+                <Text style={styles.guidelineText}>{i18n.t('authenticated_identity_verified')}</Text>
               </View>
             </BlurView>
           </View>
@@ -185,7 +186,7 @@ const StoryAIScreen = ({ navigation }) => {
         <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#7B2FFF" />
-            <Text style={styles.loadingText}>SYNCHRONIZING STORY AI...</Text>
+            <Text style={styles.loadingText}>{i18n.t('synchronizing_story_ai')}</Text>
           </View>
         </BlurView>
       )}
@@ -194,7 +195,7 @@ const StoryAIScreen = ({ navigation }) => {
         <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill}>
           <SafeAreaView style={styles.helpContainer}>
             <View style={styles.helpHeader}>
-              <Text style={styles.helpTitle}>NEURAL GUIDE</Text>
+              <Text style={styles.helpTitle}>{i18n.t('neural_guide')}</Text>
               <TouchableOpacity onPress={() => setShowHelp(false)}>
                 <Ionicons name="close" size={28} color="#fff" />
               </TouchableOpacity>
@@ -203,15 +204,13 @@ const StoryAIScreen = ({ navigation }) => {
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.helpScroll}>
               <View style={styles.helpSection}>
                 <MaterialCommunityIcons name="molecule" size={32} color="#00CCFF" />
-                <Text style={styles.helpHeading}>What is Story AI?</Text>
-                <Text style={styles.helpPara}>
-                  Story AI is your professional monetization node. It intelligently synchronizes non-intrusive ads into your manifestations, allowing you to earn high-fidelity rewards while maintaining your vibe's aesthetic.
-                </Text>
+                <Text style={styles.helpHeading}>{i18n.t('what_is_story_ai')}</Text>
+                <Text style={styles.helpPara}>{i18n.t('story_ai_is_your_professional_monetizati')}</Text>
               </View>
 
               <View style={styles.helpSection}>
                 <MaterialCommunityIcons name="flash" size={32} color="#FF3399" />
-                <Text style={styles.helpHeading}>How to Earn?</Text>
+                <Text style={styles.helpHeading}>{i18n.t('how_to_earn')}</Text>
                 <Text style={styles.helpPara}>
                   1. Manifest a Story in the capture node.{"\n"}
                   2. Toggle "STORY AI" before syncing.{"\n"}
@@ -222,17 +221,15 @@ const StoryAIScreen = ({ navigation }) => {
 
               <View style={styles.helpSection}>
                 <MaterialCommunityIcons name="security" size={32} color="#FFD700" />
-                <Text style={styles.helpHeading}>Requirements</Text>
-                <Text style={styles.helpPara}>
-                  Professional AI access requires 20,000+ followers and 100,000+ views. Maintain high resonance and follow community protocols to keep your AI node active.
-                </Text>
+                <Text style={styles.helpHeading}>{i18n.t('requirements')}</Text>
+                <Text style={styles.helpPara}>{i18n.t('professional_ai_access_requires_20_000_f')}</Text>
               </View>
 
               <TouchableOpacity 
                 style={styles.closeHelpBtn}
                 onPress={() => setShowHelp(false)}
               >
-                <Text style={styles.closeHelpText}>ACKNOWLEDGE PROTOCOL</Text>
+                <Text style={styles.closeHelpText}>{i18n.t('acknowledge_protocol')}</Text>
               </TouchableOpacity>
             </ScrollView>
           </SafeAreaView>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React from 'react';
 import { StyleSheet, View, TouchableOpacity, Text, Platform, StatusBar, UIManager } from 'react-native';
 let WebView = null;
@@ -165,12 +166,10 @@ export default function CloudRigWebViewScreen({ route, navigation }) {
               <Ionicons name="game-controller" size={54} color="#00FFCC" />
             </View>
 
-            <Text style={styles.fallbackTitle}>NEURAL PLAY RIG PROTOCOL</Text>
-            <Text style={styles.fallbackSubtitle}>DOCKING STREAM CONSOLE OVERLAY...</Text>
+            <Text style={styles.fallbackTitle}>{i18n.t('neural_play_rig_protocol')}</Text>
+            <Text style={styles.fallbackSubtitle}>{i18n.t('docking_stream_console_overlay')}</Text>
             
-            <Text style={styles.fallbackDescription}>
-              Your live rig connection is established! In simulator / development modes, streams route directly through the system's high-performance native browser pipeline for maximum hardware accelerator and controller mapping support.
-            </Text>
+            <Text style={styles.fallbackDescription}>{i18n.t('your_live_rig_connection_is_established_')}</Text>
 
             <TouchableOpacity 
               style={styles.retryBtn} 
@@ -192,7 +191,7 @@ export default function CloudRigWebViewScreen({ route, navigation }) {
                 end={{ x: 1, y: 0 }}
               >
                 <Ionicons name="flash" size={14} color="#050515" />
-                <Text style={styles.retryText}>RE-LAUNCH PLAY RIG</Text>
+                <Text style={styles.retryText}>{i18n.t('re_launch_play_rig')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React from 'react';
 import { 
   StyleSheet, 
@@ -71,7 +72,7 @@ const BrandSponsorshipsScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>BRAND SPONSORSHIPS</Text>
+          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>{i18n.t('brand_sponsorships')}</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -82,14 +83,14 @@ const BrandSponsorshipsScreen = ({ navigation }) => {
               style={styles.heroGradient}
             >
               <MaterialCommunityIcons name="star" size={48} color="#fff" />
-              <Text style={styles.heroTitle}>GLOBAL PARTNERS</Text>
-              <Text style={styles.heroSubtitle}>Monetize your influence with world-class brands</Text>
+              <Text style={styles.heroTitle}>{i18n.t('global_partners')}</Text>
+              <Text style={styles.heroSubtitle}>{i18n.t('monetize_your_influence_with_world_class')}</Text>
             </LinearGradient>
           </View>
 
           <View style={styles.statsRow}>
             <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.activeCard}>
-              <Text style={[styles.activeLabel, { color: colors.textMuted }]}>ACTIVE APPLICATIONS</Text>
+              <Text style={[styles.activeLabel, { color: colors.textMuted }]}>{i18n.t('active_applications')}</Text>
               <Text style={[styles.activeValue, { color: colors.textPrimary }]}>
                 {sponsorshipApplications.filter(a => a.status !== 'rejected').length}
               </Text>
@@ -102,7 +103,7 @@ const BrandSponsorshipsScreen = ({ navigation }) => {
             </BlurView>
           </View>
 
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>AVAILABLE OFFERS</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('available_offers')}</Text>
           {sponsorshipOffers.map((deal) => {
             const status = getApplicationStatus(deal.id);
             const isApplied = !!status;
@@ -148,12 +149,10 @@ const BrandSponsorshipsScreen = ({ navigation }) => {
               colors={['rgba(255,255,255,0.05)', 'transparent']}
               style={styles.kitGradient}
             >
-              <Text style={[styles.kitTitle, { color: colors.textPrimary }]}>Media Kit</Text>
-              <Text style={[styles.kitDesc, { color: colors.textMuted }]}>
-                Your neural analytics are automatically updated in your media kit for brands to see.
-              </Text>
+              <Text style={[styles.kitTitle, { color: colors.textPrimary }]}>{i18n.t('media_kit')}</Text>
+              <Text style={[styles.kitDesc, { color: colors.textMuted }]}>{i18n.t('your_neural_analytics_are_automatically_')}</Text>
               <TouchableOpacity style={[styles.kitBtn, { backgroundColor: colors.primary }]}>
-                <Text style={styles.kitBtnText}>VIEW MEDIA KIT</Text>
+                <Text style={styles.kitBtnText}>{i18n.t('view_media_kit')}</Text>
               </TouchableOpacity>
             </LinearGradient>
           </View>
@@ -166,7 +165,7 @@ const BrandSponsorshipsScreen = ({ navigation }) => {
               colors={['#00CCFF', '#0099FF']}
               style={styles.findGradient}
             >
-              <Text style={styles.findText}>EXPLORE MARKETPLACE</Text>
+              <Text style={styles.findText}>{i18n.t('explore_marketplace')}</Text>
               <Ionicons name="search" size={20} color="#fff" />
             </LinearGradient>
           </TouchableOpacity>

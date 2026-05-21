@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { 
   View, 
@@ -343,7 +344,7 @@ const SettingsSheet = ({
       <NeuralBlur intensity={40} tint="dark" style={styles.subMenuHeaderBlur}>
         <TouchableOpacity style={styles.backToOrbit} onPress={() => { useHapticStore.getState().trigger('light'); setActiveCategory(null); }}>
           <Ionicons name="apps-outline" size={20} color="#00CCFF" />
-          <Text style={[styles.backToOrbitText, { color: '#00CCFF' }]}>RETURN TO HUB</Text>
+          <Text style={[styles.backToOrbitText, { color: '#00CCFF' }]}>{i18n.t('return_to_hub')}</Text>
         </TouchableOpacity>
         <Text style={[styles.categoryTitle, { color: '#FF3399' }]}>{activeCategory?.toUpperCase()}</Text>
       </NeuralBlur>
@@ -352,7 +353,7 @@ const SettingsSheet = ({
         <View style={styles.holographicList}>
           {activeCategory === 'identity' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Profile Identity</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('profile_identity')}</Text>
               <SettingItem index={0} icon="person-outline" label="Edit Profile" action={() => handleNavigation(onEditProfile)} colors={colors} />
               <SettingItem index={1} icon="cube-outline" label="Creator Portal" action={() => handleNavigation(onCreatorPortal)} colors={colors} />
               <SettingItem index={2} icon="stats-chart-outline" label="Neural Analytics" action={() => handleNavigation(onCreatorAnalytics)} colors={colors} />
@@ -361,7 +362,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'artist' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>Artist Protocols</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>{i18n.t('artist_protocols')}</Text>
               <SettingItem index={0} icon="radio-outline" label="Artist Mode" action={async () => {
                 const newState = !profile?.artist_mode_active;
                 await updateProfile({ ...profile, artist_mode_active: newState });
@@ -376,7 +377,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'blogger' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Blogger Protocols</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('blogger_protocols')}</Text>
               <SettingItem index={0} icon="grid-outline" label="Blogger Dashboard" action={() => handleNavigation(() => navigation.navigate('BloggerDashboard'))} colors={colors} />
               <SettingItem index={1} icon="flash-outline" label="Synergy Optimization" action={() => {}} colors={colors} />
               <SettingItem index={2} icon="reader-outline" label="Content Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
@@ -384,7 +385,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'support' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>Neural Support</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>{i18n.t('neural_support')}</Text>
               <SettingItem index={0} icon="rocket-outline" label="Get Started Guide" action={() => { useHapticStore.getState().trigger('success'); setShowGuide(true); setGuideStep(0); }} colors={colors} />
               <SettingItem index={1} icon="help-circle-outline" label="Help Center" action={() => handleNavigation(onHelpCenter)} colors={colors} />
               <SettingItem index={2} icon="chatbubbles-outline" label="Twin AI Assistant" action={() => handleNavigation(() => navigation.navigate('TwinAI', { mode: 'support' }))} colors={colors} />
@@ -393,7 +394,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'audio' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Neural Audio Engine</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('neural_audio_engine')}</Text>
               <SettingItem index={0} icon="musical-note-outline" label="Neural Music" action={() => {
                 const newState = !config.AUDIO?.music_enabled;
                 updateConfig('AUDIO', { music_enabled: newState });
@@ -405,7 +406,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Volume Calibration</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>{i18n.t('volume_calibration')}</Text>
               <View style={styles.themeRow}>
                 {[0, 0.25, 0.5, 0.75, 1].map(vol => (
                   <TouchableOpacity 
@@ -444,7 +445,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>Neural Transitions</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>{i18n.t('neural_transitions')}</Text>
               <View style={styles.themeRow}>
                 {[0, 250, 500, 1000].map(ms => (
                   <TouchableOpacity 
@@ -461,7 +462,7 @@ const SettingsSheet = ({
                 ))}
               </View>
 
-              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Dimensional Reverb</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>{i18n.t('dimensional_reverb')}</Text>
               <View style={styles.hapticProfileGrid}>
                 {['none', 'room', 'hall', 'cathedral', 'void'].map(r => (
                   <TouchableOpacity 
@@ -478,7 +479,7 @@ const SettingsSheet = ({
                 ))}
               </View>
               
-              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>Spatial Fidelity</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>{i18n.t('spatial_fidelity')}</Text>
               <View style={styles.themeRow}>
                 {[44100, 48000, 96000].map(freq => (
                   <TouchableOpacity 
@@ -503,7 +504,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Omni-Vision Protocols</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>{i18n.t('omni_vision_protocols')}</Text>
               <SettingItem index={4} icon="film-outline" label="Cinematic Gating (21:9)" action={() => {
                 const newState = !config.AUDIO?.cinematic_mode;
                 updateConfig('AUDIO', { cinematic_mode: newState });
@@ -529,7 +530,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'graphics' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Fidelity Presets</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('fidelity_presets')}</Text>
               <View style={styles.hapticProfileGrid}>
                 {['performance', 'balanced', 'fidelity'].map(m => (
                   <TouchableOpacity 
@@ -554,7 +555,7 @@ const SettingsSheet = ({
                 ))}
               </View>
  
-              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 15 }]}>Quality Overrides</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 15 }]}>{i18n.t('quality_overrides')}</Text>
               <View style={styles.hapticProfileGrid}>
                 {['low', 'medium', 'high', 'ultra_4k'].map(t => (
                   <TouchableOpacity 
@@ -641,7 +642,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'haptic' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Neural Security</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('neural_security')}</Text>
               <SettingItem 
                 index={0}
                 icon="finger-print-outline" 
@@ -680,7 +681,7 @@ const SettingsSheet = ({
                 }
               />
 
-              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Spatial Haptics</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>{i18n.t('spatial_haptics')}</Text>
               <View style={styles.hapticProfileGrid}>
                 {['serene', 'kinetic', 'aggressive'].map(p => (
                   <TouchableOpacity key={p} style={[styles.hapticPill, hapticProfile === p && { backgroundColor: vibe.primary }]} onPress={() => { setHapticProfile(p); setTimeout(() => useHapticStore.getState().trigger('success'), 100); }}>
@@ -693,7 +694,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'system' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Dimensional Core</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('dimensional_core')}</Text>
               <SettingItem index={0} icon="sync-outline" label="Registry Audit" action={() => handleNavigation(onUpdateCommandCenter)} colors={colors} />
               {user?.id === '6c845bf5-9005-4f40-a193-471241951551' && (
                 <TouchableOpacity onLongPress={() => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); Alert.alert('GOD MODE ACTIVE', 'Dimensional terminal unlocked.'); }} delayLongPress={2000}>
@@ -766,7 +767,7 @@ const SettingsSheet = ({
                 } 
               />
 
-              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>Neural Visuals</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 20 }]}>{i18n.t('neural_visuals')}</Text>
               <SettingItem 
                 index={8}
                 icon="videocam-outline" 
@@ -785,7 +786,7 @@ const SettingsSheet = ({
               />
 
 
-              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>Experimental Manifestations</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF', marginTop: 20 }]}>{i18n.t('experimental_manifestations')}</Text>
               {Object.keys(config.EXPERIMENTAL_FLAGS).map((flag, idx) => (
                 <SettingItem 
                   key={flag}
@@ -808,7 +809,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'privacy' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Neural Stealth</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('neural_stealth')}</Text>
               <SettingItem index={0} icon="eye-off-outline" label="Incognito Mode" action={async () => {
                 const newState = !profile?.incognito_mode;
                 await updateProfile({ ...profile, incognito_mode: newState });
@@ -834,7 +835,7 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'legal' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>Legal Artifacts</Text>
+              <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>{i18n.t('legal_artifacts')}</Text>
               <SettingItem index={0} icon="document-text-outline" label="Terms of Service" action={() => handleNavigation(onTOS)} colors={colors} />
               <SettingItem index={1} icon="shield-checkmark-outline" label="Privacy Policy" action={() => handleNavigation(onPrivacy)} colors={colors} />
               <SettingItem index={2} icon="people-outline" label="Community Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
@@ -844,14 +845,14 @@ const SettingsSheet = ({
           )}
           {activeCategory === 'access' && (
             <>
-              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>Access Terminal</Text>
+              <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('access_terminal')}</Text>
               <TouchableOpacity style={styles.signOutBtn} onPress={onSignOut}>
                 <LinearGradient colors={['rgba(255,69,58,0.2)', 'rgba(255,69,58,0.05)']} style={styles.signOutGradient}>
-                  <Text style={styles.signOutText}>TERMINATE SESSION</Text>
+                  <Text style={styles.signOutText}>{i18n.t('terminate_session')}</Text>
                 </LinearGradient>
               </TouchableOpacity>
               <TouchableOpacity style={styles.deleteAccountLink} onPress={handleDeleteAccount}>
-                <Text style={styles.deleteAccountText}>Delete Account Protocol</Text>
+                <Text style={styles.deleteAccountText}>{i18n.t('delete_account_protocol')}</Text>
               </TouchableOpacity>
             </>
           )}

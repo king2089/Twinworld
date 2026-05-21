@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useRef, useState, useCallback, useEffect } from 'react';
 import { View, StyleSheet, useWindowDimensions, Text, Platform, InteractionManager, TouchableOpacity } from 'react-native';
 import { useVideoStore } from '../store/useVideoStore';
@@ -110,39 +111,62 @@ export default function ForYouFeed({
     return (
       <View style={[styles.emptyContainer, { height: containerHeight - 100 }]}>
         <LinearGradient
-          colors={isLive ? ['rgba(255, 51, 153, 0.15)', 'transparent', 'rgba(123, 47, 255, 0.15)'] : ['rgba(255, 51, 153, 0.05)', 'rgba(0, 204, 255, 0.05)']}
+          colors={isLive ? ['rgba(255, 51, 153, 0.12)', 'transparent', 'rgba(0, 180, 255, 0.12)'] : ['rgba(255, 51, 153, 0.05)', 'rgba(0, 204, 255, 0.05)']}
           style={StyleSheet.absoluteFill}
         />
         
         <BlurView intensity={Platform.OS === 'ios' ? 40 : 20} tint="dark" style={styles.emptyGlassCard}>
-          <View style={styles.emptyIconWrapper}>
-            <View style={[styles.emptyIconPulse, { backgroundColor: isLive ? 'rgba(255, 51, 153, 0.2)' : 'rgba(0, 204, 255, 0.1)' }]} />
-            <MaterialCommunityIcons 
-              name={isLive ? "broadcast" : "video-outline"} 
-              size={80} 
-              color={isLive ? "#FF3399" : "rgba(255,255,255,0.4)"} 
-            />
-          </View>
-          
-          <Text style={[styles.emptyTitle, isLive && { color: '#FF3399', textShadowColor: 'rgba(255, 51, 153, 0.8)' }]}>
-            {emptyTitle.toUpperCase()}
-          </Text>
-          <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
-          
-          {isLive && (
-            <TouchableOpacity 
-              onPress={() => navigation.navigate('Camera')}
-              style={styles.emptyActionBtn}
-            >
-              <LinearGradient
-                colors={['#FF3399', '#7B2FFF']}
-                start={{x: 0, y: 0}}
-                end={{x: 1, y: 1}}
-                style={styles.emptyActionGradient}
+          {isLive ? (
+            // ─── LIVE EMPTY STATE (TikTok-style) ───
+            <>
+              {/* Pulsing broadcast icon */}
+              <View style={styles.emptyIconWrapper}>
+                <View style={styles.liveEmptyPulseOuter} />
+                <View style={styles.liveEmptyPulseInner} />
+                <MaterialCommunityIcons name="broadcast" size={72} color="#FF3399" />
+              </View>
+
+              {/* LIVE badge */}
+              <View style={styles.liveBadgeRow}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveBadgeText}>{i18n.t('live')}</Text>
+              </View>
+
+              <Text style={styles.liveEmptyTitle}>{i18n.t('no_one_is_live_right_now')}</Text>
+              <Text style={styles.liveEmptySubtitle}>
+                When someone goes live, they'll appear here.{`\n`}Check back soon or be the first!
+              </Text>
+
+              {/* Go Live CTA */}
+              <TouchableOpacity 
+                onPress={() => navigation.navigate('Camera')}
+                style={styles.emptyActionBtn}
+                activeOpacity={0.85}
               >
-                <Text style={styles.emptyActionText}>BECOME THE SIGNAL</Text>
-              </LinearGradient>
-            </TouchableOpacity>
+                <LinearGradient
+                  colors={['#FF3399', '#7B2FFF']}
+                  start={{x: 0, y: 0}}
+                  end={{x: 1, y: 1}}
+                  style={styles.emptyActionGradient}
+                >
+                  <MaterialCommunityIcons name="broadcast" size={16} color="#fff" style={{ marginRight: 8 }} />
+                  <Text style={styles.emptyActionText}>{i18n.t('go_live_now_1')}</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+
+              {/* Refresh hint */}
+              <Text style={styles.liveRefreshHint}>{i18n.t('pull_down_to_refresh')}</Text>
+            </>
+          ) : (
+            // ─── REGULAR FEED EMPTY STATE ───
+            <>
+              <View style={[styles.emptyIconWrapper]}>
+                <View style={[styles.emptyIconPulse, { backgroundColor: 'rgba(0, 204, 255, 0.1)' }]} />
+                <MaterialCommunityIcons name="video-outline" size={80} color="rgba(255,255,255,0.4)" />
+              </View>
+              <Text style={styles.emptyTitle}>{emptyTitle.toUpperCase()}</Text>
+              <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
+            </>
           )}
         </BlurView>
       </View>

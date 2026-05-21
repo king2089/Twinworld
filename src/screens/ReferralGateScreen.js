@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useRef } from 'react';
 import { 
   View, 
@@ -68,12 +69,9 @@ const ReferralGateScreen = ({ route, navigation }) => {
           <MaterialCommunityIcons name="molecule" size={80} color="#fff" />
         </View>
 
-        <Text style={styles.title}>DIMENSIONAL INVITATION</Text>
+        <Text style={styles.title}>{i18n.t('dimensional_invitation')}</Text>
         <BlurView intensity={30} tint="dark" style={styles.inviteCard}>
-          <Text style={styles.inviteText}>
-            A neural node has manifested an invitation for you. 
-            Join the Twin World to claim your dimensional identity.
-          </Text>
+          <Text style={styles.inviteText}>{i18n.t('a_neural_node_has_manifested_an_invitati')}</Text>
           <View style={styles.tokenBadge}>
             <Text style={styles.tokenText}>REFERRAL TOKEN: {token?.toUpperCase() || 'MASTER'}</Text>
           </View>
@@ -84,18 +82,18 @@ const ReferralGateScreen = ({ route, navigation }) => {
             colors={[vibe.primary, vibe.secondary || '#FF3399']}
             style={styles.joinGradient}
           >
-            <Text style={styles.joinBtnText}>ENTER THE GRID</Text>
+            <Text style={styles.joinBtnText}>{i18n.t('enter_the_grid')}</Text>
             <Ionicons name="arrow-forward" size={20} color="#000" />
           </LinearGradient>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.skipBtn} onPress={() => navigation.navigate('Login')}>
-          <Text style={styles.skipText}>ALREADY MANIFESTED? SIGN IN</Text>
+          <Text style={styles.skipText}>{i18n.t('already_manifested_sign_in')}</Text>
         </TouchableOpacity>
       </Animated.View>
       
       <View style={styles.footer}>
-         <Text style={styles.footerText}>SENTINEL PROTECTION ACTIVE • v2.8.4</Text>
+         <Text style={styles.footerText}>{i18n.t('sentinel_protection_active_v2_8_4')}</Text>
       </View>
     </View>
   );

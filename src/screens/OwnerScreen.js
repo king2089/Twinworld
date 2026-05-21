@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
@@ -198,12 +200,12 @@ const OwnerScreen = ({ navigation }) => {
         />
         <View style={styles.cardHeader}>
           <MaterialCommunityIcons name="hammer-wrench" size={24} color={vibe.primary} />
-          <Text style={styles.cardTitle}>DIMENSIONAL FORGE</Text>
+          <Text style={styles.cardTitle}>{i18n.t('dimensional_forge')}</Text>
         </View>
-        <Text style={styles.cardSubtitle}>Configure global versioning and mandatory protocols</Text>
+        <Text style={styles.cardSubtitle}>{i18n.t('configure_global_versioning_and_mandator')}</Text>
 
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>TARGET VERSION</Text>
+          <Text style={styles.inputLabel}>{i18n.t('target_version')}</Text>
           <TextInput 
             style={styles.architectInput} 
             value={newVersion} 
@@ -214,7 +216,7 @@ const OwnerScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.inputGroup}>
-          <Text style={styles.inputLabel}>CODENAME</Text>
+          <Text style={styles.inputLabel}>{i18n.t('codename')}</Text>
           <TextInput 
             style={styles.architectInput} 
             value={newCodename} 
@@ -231,7 +233,7 @@ const OwnerScreen = ({ navigation }) => {
           <View style={[styles.toggleBox, isMandatory && { backgroundColor: vibe.primary, borderColor: vibe.primary }]}>
             {isMandatory && <Ionicons name="checkmark" size={14} color="#000" />}
           </View>
-          <Text style={styles.toggleText}>MANDATORY GATE (FORCE UPDATE)</Text>
+          <Text style={styles.toggleText}>{i18n.t('mandatory_gate_force_update')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity 
@@ -239,18 +241,18 @@ const OwnerScreen = ({ navigation }) => {
           onPress={manifestNewDimension}
           disabled={isSyncing}
         >
-          {isSyncing ? <ActivityIndicator color="#fff" /> : <Text style={styles.manifestBtnText}>MANIFEST VERSION</Text>}
+          {isSyncing ? <ActivityIndicator color="#fff" /> : <Text style={styles.manifestBtnText}>{i18n.t('manifest_version')}</Text>}
         </TouchableOpacity>
       </BlurView>
 
       <View style={styles.infoRow}>
         <View style={styles.infoBox}>
           <Text style={styles.infoValue}>{SOFTWARE_VERSION.version}</Text>
-          <Text style={styles.infoLabel}>LOCAL BUILD</Text>
+          <Text style={styles.infoLabel}>{i18n.t('local_build')}</Text>
         </View>
         <View style={styles.infoBox}>
           <Text style={[styles.infoValue, { color: vibe.secondary }]}>{globalConfig.latest_version || '???'}</Text>
-          <Text style={styles.infoLabel}>REMOTE HEAD</Text>
+          <Text style={styles.infoLabel}>{i18n.t('remote_head')}</Text>
         </View>
       </View>
     </ScrollView>
@@ -265,7 +267,7 @@ const OwnerScreen = ({ navigation }) => {
             <View style={[styles.consoleDot, { backgroundColor: '#FFBD2E' }]} />
             <View style={[styles.consoleDot, { backgroundColor: '#27C93F' }]} />
           </View>
-          <Text style={styles.consoleTitle}>neural_sql_v1.0.exe</Text>
+          <Text style={styles.consoleTitle}>{i18n.t('neural_sql_v1_0_exe')}</Text>
         </View>
         <TextInput 
           style={styles.sqlTerminal} 
@@ -288,7 +290,7 @@ const OwnerScreen = ({ navigation }) => {
         {sqlResults ? (
           <Text style={styles.terminalOutput}>{JSON.stringify(sqlResults, null, 2)}</Text>
         ) : (
-          <Text style={[styles.terminalOutput, { opacity: 0.3 }]}>[IDLE] Waiting for manifestation signal...</Text>
+          <Text style={[styles.terminalOutput, { opacity: 0.3 }]}>{i18n.t('idle_waiting_for_manifestation_signal')}</Text>
         )}
       </ScrollView>
     </View>
@@ -296,7 +298,7 @@ const OwnerScreen = ({ navigation }) => {
 
   const renderGating = () => (
     <ScrollView style={styles.tabContent}>
-      <Text style={styles.sectionTitle}>FEATURE PROTOCOLS</Text>
+      <Text style={styles.sectionTitle}>{i18n.t('feature_protocols')}</Text>
       {['story_ai_active', 'creator_portal_enabled', 'experimental_v3_ui', 'sentient_monetization'].map(flag => {
         const isActive = globalConfig.enabledFlags?.[flag];
         return (
@@ -335,8 +337,8 @@ const OwnerScreen = ({ navigation }) => {
           </TouchableOpacity>
           
           <View style={styles.headerCenter}>
-            <Text style={styles.architectLabel}>SOVEREIGN ARCHITECT</Text>
-            <Text style={styles.hubTitle}>COMMAND_CORE</Text>
+            <Text style={styles.architectLabel}>{i18n.t('sovereign_architect')}</Text>
+            <Text style={styles.hubTitle}>{i18n.t('command_core')}</Text>
           </View>
 
           <TouchableOpacity style={styles.syncBtn} onPress={fetchArchitectData}>
@@ -370,7 +372,7 @@ const OwnerScreen = ({ navigation }) => {
           {activeTab === 'GATING' && renderGating()}
           {activeTab === 'TELEMETRY' && (
             <ScrollView style={styles.tabContent}>
-              <Text style={styles.sectionTitle}>NODE DISTRIBUTION</Text>
+              <Text style={styles.sectionTitle}>{i18n.t('node_distribution')}</Text>
               {telemetry.map((t, i) => (
                 <View key={i} style={styles.nodeRow}>
                   <View style={styles.nodeInfo}>
@@ -386,12 +388,12 @@ const OwnerScreen = ({ navigation }) => {
           )}
           {activeTab === 'AUDIT' && (
             <ScrollView style={styles.tabContent}>
-              <Text style={styles.sectionTitle}>EVENT HORIZON LOGS</Text>
+              <Text style={styles.sectionTitle}>{i18n.t('event_horizon_logs')}</Text>
               {auditLogs.map((log, i) => (
                 <View key={i} style={styles.auditLog}>
                   <View style={styles.auditHeader}>
                     <Text style={styles.auditAction}>{log.action}</Text>
-                    <Text style={styles.auditTime}>{new Date(log.created_at).toLocaleTimeString()}</Text>
+                    <Text style={styles.auditTime}>{formatSmartTime(log.created_at)}</Text>
                   </View>
                   <Text style={styles.auditAdmin}>BY: {log.admin_username || 'SYSTEM'}</Text>
                   <Text style={styles.auditDetails}>{log.details}</Text>

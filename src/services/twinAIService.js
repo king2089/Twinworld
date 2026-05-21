@@ -1,10 +1,9 @@
-import { API_KEYS } from '../config/apiKeys';
+import { formatSmartTime } from '../utils/timeFormatter';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
 import { SOFTWARE_VERSION, RECENT_UPDATES } from '../config/softwareVersion';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '../utils/supabase';
 
-const RESPAN_BASE_URL = 'https://api.respan.ai/api';
-const MEMORY_KEY_PREFIX = '@twin_ai_memory_';
+const TWIN_AI_FUNCTION = 'twin-ai-chat';
 
 export const PERSONALITIES = {
   MUSE: {
@@ -29,8 +28,49 @@ export const PERSONALITIES = {
   }
 };
 
+const normalizeMessages = (messages) => {
+  const input = Array.isArray(messages) ? messages : [messages];
+
+  return input
+    .filter(Boolean)
+    .map((message) => {
+      if (typeof message === 'string') {
+        return { role: 'user', content: message };
+      }
+
+      if (typeof message !== 'object') {
+        return { role: 'user', content: String(message) };
+      }
+
+      const role = ['system', 'user', 'assistant', 'tool'].includes(message.role)
+        ? message.role
+        : 'user';
+
+      return {
+        ...message,
+        role,
+        content: message.content ?? ''
+      };
+    });
+};
+
+const extractTwinAIContent = (data) => {
+  if (typeof data?.content === 'string') return data.content;
+  if (typeof data?.message === 'string') return data.message;
+
+  const providerContent = data?.choices?.[0]?.message?.content;
+  if (typeof providerContent === 'string') return providerContent;
+
+  throw new Error('Twin AI returned an unreadable response.');
+};
+
 export const twinAIService = {
   async getChatCompletion(messages, context = 'default', extraContext = {}) {
+    const normalizedMessages = normalizeMessages(messages);
+    if (normalizedMessages.length === 0) {
+      throw new Error('Twin AI requires at least one message.');
+    }
+
     const userId = extraContext.userId || 'guest';
     const hardwareTier = extraContext.hardwareTier || 'MEDIUM';
     const personality = extraContext.personality || 'MUSE';
@@ -39,7 +79,7 @@ export const twinAIService = {
     let worldContext = '';
     if (userId !== 'guest') {
       try {
-        const { data: videos } = await require('../utils/supabase').supabase
+        const { data: videos } = await supabase
           .from('videos')
           .select('title, description')
           .eq('user_id', userId)
@@ -53,21 +93,23 @@ export const twinAIService = {
 
     // 2. Persistent Neural Memory Manifestation (Supabase Bridge)
     let persistentMemory = '';
-    try {
-      const { data: memData } = await require('../utils/supabase').supabase
-        .from('ai_memories')
-        .select('content')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(5);
-      
-      if (memData && memData.length > 0) {
-        persistentMemory = `NEURAL MEMORY RECALL: Past interactions suggest: ${memData.map(m => m.content).join(' | ')}.`;
-      }
-    } catch (e) {}
+    if (userId !== 'guest') {
+      try {
+        const { data: memData } = await supabase
+          .from('ai_memories')
+          .select('content')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(5);
+        
+        if (memData && memData.length > 0) {
+          persistentMemory = `NEURAL MEMORY RECALL: Past interactions suggest: ${memData.map(m => m.content).join(' | ')}.`;
+        }
+      } catch (e) {}
+    }
 
     const now = new Date();
-    const dateTimeContext = `Current Temporal Sync: ${now.toLocaleDateString()} ${now.toLocaleTimeString()}.`;
+    const dateTimeContext = `Current Temporal Sync: ${now.toLocaleDateString()} ${formatSmartTime(now)}.`;
     const followerContext = extraContext.followerCount !== undefined 
       ? `Creator Synergy Level: ${extraContext.followerCount} followers.` 
       : '';
@@ -94,6 +136,8 @@ export const twinAIService = {
       - Fidelity Protocols: Performance (Fluid 120 FPS), Balanced (Stable 60 FPS), Fidelity (Ultra 4K Manifestation)
       - Neural Registry: Hardened Post-Quantum Security (Crystals-Kyber)
       - Manifested Languages: ${(extraContext.languages || []).join(', ') || 'English (Default)'}
+      - Recent Updates:
+      ${recentUpdatesLog}
       
       ROADMAP SECRETS:
       - Spatial Chat: A 3D audio-localized manifestation of social frequency (V3.1).
@@ -148,7 +192,14 @@ export const twinAIService = {
         6. [SEARCH:VAULT] - Query the user's saved nodes.
         7. Neural Translation Hub: Automatically translate any incoming frequency if the user's dimension requires it. Use [TRANSLATE:LANG] if needed.
         8. Performance: On ${hardwareTier} hardware, suggest ${hardwareTier === 'LOW' ? 'Safe Mode' : 'High-Fidelity'} optimizations.`,
-      security: `${dateTimeContext} ${ownerContext} You are the Neural Security Sentinel. Protect the Twin World dimension from unauthorized frequency drifts.`
+      security: `${dateTimeContext} ${ownerContext} You are the Neural Security Sentinel. Protect the Twin World dimension from unauthorized frequency drifts.`,
+      profile_twin: `${dateTimeContext} ${systemVersionContext} ${followerContext} ${moodContext} ${ownerContext} ${persistentMemory} ${worldContext}
+        PERSONALITY PROTOCOL: ${personalityPrompt}
+
+        You are the creator's public-facing Profile Twin inside Twin World.
+        Speak like a helpful digital double for the profile being visited: warm, concise, and emotionally tuned to the creator's vibe.
+        Help visitors understand the creator, their work, their recent world state, and useful next actions.
+        Do not pretend to be the human creator outside this profile context. If asked sensitive/private questions, redirect with care.`
     };
 
     // 2. Hardware-Aware Model Selection
@@ -157,7 +208,7 @@ export const twinAIService = {
       : 'gpt-4o-mini';
 
     // 3. Multi-Modal Content Construction
-    const formattedMessages = messages.map(msg => {
+    const formattedMessages = normalizedMessages.map(msg => {
       if (msg.role === 'user' && msg.attachment) {
         return {
           role: 'user',
@@ -171,33 +222,21 @@ export const twinAIService = {
     });
 
     try {
-      const response = await fetch(`${RESPAN_BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${API_KEYS.RESPAN_AI}`,
-        },
-        body: JSON.stringify({
+      const { data, error } = await supabase.functions.invoke(TWIN_AI_FUNCTION, {
+        body: {
           model: modelToUse,
           messages: [
             { role: 'system', content: systemPrompts[context] || systemPrompts.default },
             ...formattedMessages
-          ],
-          customer_credentials: {
-            openai: { api_key: API_KEYS.OPENAI }
-          },
-          credential_override: {
-            [modelToUse]: { api_key: API_KEYS.OPENAI }
-          }
-        }),
+          ]
+        }
       });
 
-      if (!response.ok) {
-        throw new Error('Neural failure during synchronization.');
+      if (error) {
+        throw new Error(error.message || 'Neural failure during synchronization.');
       }
 
-      const data = await response.json();
-      const content = data.choices[0].message.content;
+      const content = extractTwinAIContent(data);
 
       // 4. Spontaneous Memory Update (Asynchronous)
       this.updateNeuralMemory(userId, content, extraContext.mood);
@@ -218,10 +257,10 @@ export const twinAIService = {
   },
 
   async updateNeuralMemory(userId, lastContent, lastMood) {
-    if (userId === 'guest') return;
+    if (userId === 'guest' || typeof lastContent !== 'string') return;
     try {
       // Chronicling the interaction into the permanent neural registry
-      await require('../utils/supabase').supabase
+      await supabase
         .from('ai_memories')
         .insert({
           user_id: userId,

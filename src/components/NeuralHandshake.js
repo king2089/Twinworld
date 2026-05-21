@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useRef } from 'react';
 import { View, StyleSheet, Text, Animated, useWindowDimensions } from 'react-native';
 import { BlurView } from 'expo-blur';
@@ -56,7 +57,7 @@ const NeuralHandshake = ({ visible, referrerName, onComplete }) => {
             <Ionicons name="infinite" size={60} color="#fff" />
           </Animated.View>
 
-          <Text style={styles.title}>NEURAL HANDSHAKE</Text>
+          <Text style={styles.title}>{i18n.t('neural_handshake')}</Text>
           <Text style={styles.subtitle}>
             {referrerName 
               ? `Synchronizing with @${referrerName}'s frequency...`
@@ -79,7 +80,7 @@ const NeuralHandshake = ({ visible, referrerName, onComplete }) => {
                 ]} 
               />
             </View>
-            <Text style={styles.statusText}>VERIFYING DIMENSION INTEGRITY</Text>
+            <Text style={styles.statusText}>{i18n.t('verifying_dimension_integrity')}</Text>
           </View>
         </View>
       </BlurView>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -123,7 +124,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={28} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>PRIVACY <Text style={{ color: '#00CCFF' }}>SHIELD</Text></Text>
+        <Text style={styles.headerTitle}>PRIVACY <Text style={{ color: '#00CCFF' }}>{i18n.t('shield')}</Text></Text>
         <TouchableOpacity style={styles.headerAction}>
           <Ionicons name="shield-checkmark" size={24} color="#00CCFF" />
         </TouchableOpacity>
@@ -141,7 +142,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
             <View style={styles.shieldPulse} />
           </View>
           <View style={styles.shieldInfo}>
-            <Text style={styles.shieldStatus}>PROTECTION: <Text style={{ color: '#00CCFF' }}>CALIBRATED</Text></Text>
+            <Text style={styles.shieldStatus}>PROTECTION: <Text style={{ color: '#00CCFF' }}>{i18n.t('calibrated')}</Text></Text>
             <View style={styles.shieldBarBg}>
               <LinearGradient 
                 colors={['#FF3399', '#00CCFF']} 
@@ -154,7 +155,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Neural Guard</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('neural_guard')}</Text>
           <SettingItem 
             icon="shield-checkmark-outline" 
             title="Active Shield" 
@@ -174,12 +175,12 @@ const PrivacySettingsScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>System Calibration</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('system_calibration')}</Text>
           <View style={styles.sliderCard}>
             <View style={styles.sliderHeader}>
               <View style={styles.sliderTitleRow}>
                 <Ionicons name="pulse" size={20} color="#00CCFF" />
-                <Text style={styles.sliderLabel}>HAPTIC INTENSITY</Text>
+                <Text style={styles.sliderLabel}>{i18n.t('haptic_intensity')}</Text>
               </View>
               <Text style={styles.sliderValue}>{Math.round(hapticIntensity * 100)}%</Text>
             </View>
@@ -211,7 +212,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Connections</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('connections')}</Text>
           <SettingItem 
             icon="ban" 
             title="Blocked Nodes" 
@@ -254,9 +255,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            Twin World Security protocols are active. Your data is encrypted in the vibration.
-          </Text>
+          <Text style={styles.footerText}>{i18n.t('twin_world_security_protocols_are_active')}</Text>
         </View>
       </ScrollView>
 
@@ -266,14 +265,14 @@ const PrivacySettingsScreen = ({ navigation }) => {
           <BlurView intensity={80} tint="dark" style={StyleSheet.absoluteFill} />
           <TouchableOpacity style={StyleSheet.absoluteFill} onPress={() => setShowDmModal(false)} />
           <View style={[styles.modalContent, { backgroundColor: '#111' }]}>
-            <Text style={styles.modalTitle}>DM PERMISSIONS</Text>
-            <Text style={styles.modalSubtitle}>Calibrate your messaging frequency</Text>
+            <Text style={styles.modalTitle}>{i18n.t('dm_permissions')}</Text>
+            <Text style={styles.modalSubtitle}>{i18n.t('calibrate_your_messaging_frequency')}</Text>
             
             <TouchableOpacity 
               style={[styles.modalOption, dmPermission === 'everyone' && styles.modalOptionActive]}
               onPress={() => handleDmSelect('everyone')}
             >
-              <Text style={[styles.modalOptionText, dmPermission === 'everyone' && { color: '#00CCFF' }]}>Open Frequency (Everyone)</Text>
+              <Text style={[styles.modalOptionText, dmPermission === 'everyone' && { color: '#00CCFF' }]}>{i18n.t('open_frequency_everyone')}</Text>
               {dmPermission === 'everyone' && <Ionicons name="checkmark-circle" size={20} color="#00CCFF" />}
             </TouchableOpacity>
 
@@ -281,7 +280,7 @@ const PrivacySettingsScreen = ({ navigation }) => {
               style={[styles.modalOption, dmPermission === 'followers' && styles.modalOptionActive]}
               onPress={() => handleDmSelect('followers')}
             >
-              <Text style={[styles.modalOptionText, dmPermission === 'followers' && { color: '#00CCFF' }]}>Followers Only</Text>
+              <Text style={[styles.modalOptionText, dmPermission === 'followers' && { color: '#00CCFF' }]}>{i18n.t('followers_only')}</Text>
               {dmPermission === 'followers' && <Ionicons name="checkmark-circle" size={20} color="#00CCFF" />}
             </TouchableOpacity>
 
@@ -289,12 +288,12 @@ const PrivacySettingsScreen = ({ navigation }) => {
               style={[styles.modalOption, dmPermission === 'mutuals' && styles.modalOptionActive]}
               onPress={() => handleDmSelect('mutuals')}
             >
-              <Text style={[styles.modalOptionText, dmPermission === 'mutuals' && { color: '#00CCFF' }]}>Mutual Nodes Only</Text>
+              <Text style={[styles.modalOptionText, dmPermission === 'mutuals' && { color: '#00CCFF' }]}>{i18n.t('mutual_nodes_only')}</Text>
               {dmPermission === 'mutuals' && <Ionicons name="checkmark-circle" size={20} color="#00CCFF" />}
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowDmModal(false)}>
-              <Text style={styles.modalCloseText}>DISMISS</Text>
+              <Text style={styles.modalCloseText}>{i18n.t('dismiss')}</Text>
             </TouchableOpacity>
           </View>
         </View>

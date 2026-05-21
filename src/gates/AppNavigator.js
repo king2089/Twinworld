@@ -205,7 +205,7 @@ const CustomTabBar = ({ state, descriptors, navigation }) => {
           onPress={() => {
             useHapticStore.getState().trigger('resonance');
             shiftPlayer.play();
-            navigation.navigate('Camera');
+            navigation.navigate('Camera', { initialMode: 'STORY 2.0' });
           }} 
           style={styles.tabItemV2}
         >

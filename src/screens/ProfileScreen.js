@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useCallback, useRef, useState, useEffect, useMemo } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, StyleSheet, Image, TouchableOpacity, Pressable, ScrollView, Animated, StatusBar, RefreshControl, useWindowDimensions, Alert, Platform, Dimensions, InteractionManager, Modal, TextInput } from 'react-native';
@@ -134,7 +136,7 @@ const ProfileScreen = ({ navigation, route }) => {
   const achievements = useMemo(() => [
     {
       id: 'clover_pioneer',
-      title: 'CLOVER PIONEER',
+      title: 'TWIN WORLD PIONEER',
       desc: 'Registered early as a foundational explorer of the Twin World.',
       icon: 'clover',
       color: '#00FF99',
@@ -172,7 +174,7 @@ const ProfileScreen = ({ navigation, route }) => {
         id: '1',
         sender: 'twin',
         text: `Initializing neural link... 🧬 Hello! I am the digital twin of ${profile?.full_name || profile?.username || 'this user'}. Speak or ask me anything about my vibe frequency!`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        timestamp: formatSmartTime()
       }
     ]);
   };
@@ -185,7 +187,7 @@ const ProfileScreen = ({ navigation, route }) => {
       id: Date.now().toString(),
       sender: 'user',
       text: twinInputText.trim(),
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      timestamp: formatSmartTime()
     };
     
     setTwinMessages(prev => [...prev, userMsg]);
@@ -211,7 +213,7 @@ const ProfileScreen = ({ navigation, route }) => {
           id: (Date.now() + 1).toString(),
           sender: 'twin',
           text: reply || "Neural frequency stabilized. Ask me another question!",
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          timestamp: formatSmartTime()
         }
       ]);
     } catch (e) {
@@ -222,7 +224,7 @@ const ProfileScreen = ({ navigation, route }) => {
           id: (Date.now() + 1).toString(),
           sender: 'twin',
           text: "Connection recalibrating. The frequency is strong!",
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          timestamp: formatSmartTime()
         }
       ]);
     } finally {
@@ -511,7 +513,7 @@ const ProfileScreen = ({ navigation, route }) => {
         stories && stories.length > 0 
           ? (stories.every(s => s.is_seen) 
               ? { shadowColor: '#fff', shadowRadius: 10, shadowOpacity: 0.3 } 
-              : { shadowColor: '#00CCFF', shadowRadius: 25, shadowOpacity: 0.9 }) 
+              : { shadowColor: '#7B2FFF', shadowRadius: 25, shadowOpacity: 0.9 }) 
           : { shadowColor: 'transparent', shadowOpacity: 0 },
         { transform: [{ scale: avatarScale }] }
       ]}>
@@ -528,7 +530,7 @@ const ProfileScreen = ({ navigation, route }) => {
           }}
         >
           <LinearGradient 
-            colors={stories && stories.length > 0 ? (stories.every(s => s.is_seen) ? ['rgba(255,255,255,0.2)', 'rgba(255,255,255,0.1)'] : ['#00CCFF', '#FF3399']) : ['#333', '#111']} 
+            colors={stories && stories.length > 0 ? (stories.every(s => s.is_seen) ? ['rgba(255,255,255,0.2)', 'rgba(255,255,255,0.1)'] : ['#00CCFF', '#7B2FFF', '#00CCFF']) : ['#333', '#111']} 
             style={styles.auraRing}
           >
             <SafeAvatar uri={avatarUri} style={styles.avatar} seed={profile?.username || 'twin'} />
@@ -559,25 +561,25 @@ const ProfileScreen = ({ navigation, route }) => {
         {!!(profile?.is_artist || profile?.artist_mode_active) && (
           <View style={[styles.artistBadge, { backgroundColor: 'rgba(255,51,153,0.1)', borderColor: 'rgba(255,51,153,0.2)' }]}>
             <Ionicons name="musical-notes" size={12} color="#FF3399" />
-            <Text style={[styles.badgeText, { color: '#FF3399' }]}>ARTIST</Text>
+            <Text style={[styles.badgeText, { color: '#FF3399' }]}>{i18n.t('artist')}</Text>
           </View>
         )}
         {!!(profile?.is_creator || profile?.creator_mode_active) && (
           <View style={[styles.artistBadge, { backgroundColor: 'rgba(0,204,255,0.1)', borderColor: 'rgba(0,204,255,0.2)' }]}>
             <Ionicons name="videocam" size={12} color="#00CCFF" />
-            <Text style={[styles.badgeText, { color: '#00CCFF' }]}>CREATOR</Text>
+            <Text style={[styles.badgeText, { color: '#00CCFF' }]}>{i18n.t('creator')}</Text>
           </View>
         )}
         {!!(profile?.is_gamer || profile?.gamer_mode_active) && (
           <View style={[styles.artistBadge, { backgroundColor: 'rgba(123,47,255,0.1)', borderColor: 'rgba(123,47,255,0.2)' }]}>
             <Ionicons name="game-controller" size={12} color="#7B2FFF" />
-            <Text style={[styles.badgeText, { color: '#7B2FFF' }]}>GAMER</Text>
+            <Text style={[styles.badgeText, { color: '#7B2FFF' }]}>{i18n.t('gamer_1')}</Text>
           </View>
         )}
         {!!(profile?.is_blogger || profile?.blogger_mode_active) && (
           <View style={[styles.artistBadge, { backgroundColor: 'rgba(255,215,0,0.1)', borderColor: 'rgba(255,215,0,0.2)' }]}>
             <Ionicons name="reader" size={12} color="#FFD700" />
-            <Text style={[styles.badgeText, { color: '#FFD700' }]}>BLOGGER</Text>
+            <Text style={[styles.badgeText, { color: '#FFD700' }]}>{i18n.t('blogger')}</Text>
           </View>
         )}
       </View>
@@ -588,17 +590,17 @@ const ProfileScreen = ({ navigation, route }) => {
         <BlurView intensity={20} tint="light" style={styles.statsCard}>
           <TouchableOpacity style={styles.statBox} onPress={() => navigation.navigate('NodeList', { type: 'followers', userId: effectiveUserId })}>
             <Text style={styles.statVal}>{formatNumber(profileStats.followers)}</Text>
-            <Text style={styles.statLab}>Followers</Text>
+            <Text style={styles.statLab}>{i18n.t('followers')}</Text>
           </TouchableOpacity>
           <View style={styles.statDivider} />
           <TouchableOpacity style={styles.statBox}>
             <Text style={styles.statVal}>{formatNumber(profileStats.likes)}</Text>
-            <Text style={styles.statLab}>Likes</Text>
+            <Text style={styles.statLab}>{i18n.t('likes')}</Text>
           </TouchableOpacity>
           <View style={styles.statDivider} />
           <TouchableOpacity style={styles.statBox} onPress={() => navigation.navigate('NodeList', { type: 'following', userId: effectiveUserId })}>
             <Text style={styles.statVal}>{formatNumber(profileStats.following || 0)}</Text>
-            <Text style={styles.statLab}>Following</Text>
+            <Text style={styles.statLab}>{i18n.t('following')}</Text>
           </TouchableOpacity>
         </BlurView>
       </View>
@@ -606,7 +608,7 @@ const ProfileScreen = ({ navigation, route }) => {
       {/* Vibe Intensity Meter */}
       <View style={styles.intensityMeter}>
         <View style={styles.intensityHeader}>
-          <Text style={styles.intensityLabel}>VIBE INTENSITY</Text>
+          <Text style={styles.intensityLabel}>{i18n.t('vibe_intensity')}</Text>
           <Text style={styles.intensityPercent}>{Math.min(100, Math.round((profileStats.likes / 1000) * 100))}%</Text>
         </View>
         <View style={styles.intensityTrack}>
@@ -621,7 +623,7 @@ const ProfileScreen = ({ navigation, route }) => {
 
       {/* Horizontal Neural Achievements Trophy Case */}
       <View style={styles.achievementsSection}>
-        <Text style={styles.achievementsTitle}>NEURAL ACHIEVEMENTS</Text>
+        <Text style={styles.achievementsTitle}>{i18n.t('neural_achievements')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.achievementsScroll}>
           {achievements.map((badge) => (
             <TouchableOpacity 
@@ -669,8 +671,8 @@ const ProfileScreen = ({ navigation, route }) => {
                 <MaterialCommunityIcons name="crown" size={20} color="#FFD700" />
               </View>
               <View style={styles.ownerHubTexts}>
-                <Text style={styles.ownerHubTitle}>AI Owner Control Center</Text>
-                <Text style={styles.ownerHubSubtitle}>Audit pending VIP queue & evaluate tester nodes.</Text>
+                <Text style={styles.ownerHubTitle}>{i18n.t('ai_owner_control_center')}</Text>
+                <Text style={styles.ownerHubSubtitle}>{i18n.t('audit_pending_vip_queue_evaluate_tester_')}</Text>
               </View>
               <MaterialCommunityIcons name="chevron-right" size={20} color="#FFD700" style={{ marginLeft: 8 }} />
             </View>
@@ -683,7 +685,7 @@ const ProfileScreen = ({ navigation, route }) => {
           <>
             <TouchableOpacity style={styles.primaryAction} onPress={() => navigation.navigate('EditProfile')}>
               <LinearGradient colors={['#00CCFF', '#7B2FFF']} style={styles.actionGradient}>
-                <Text style={styles.actionText}>Edit Identity</Text>
+                <Text style={styles.actionText}>{i18n.t('edit_identity')}</Text>
               </LinearGradient>
             </TouchableOpacity>
 
@@ -703,7 +705,7 @@ const ProfileScreen = ({ navigation, route }) => {
             >
               <LinearGradient colors={['#7B2FFF', '#FF3399']} style={styles.actionGradient}>
                 <MaterialCommunityIcons name="robot-vacuum-variant" size={16} color="#fff" style={{ marginRight: 6 }} />
-                <Text style={styles.actionText}>Summon Twin</Text>
+                <Text style={styles.actionText}>{i18n.t('summon_twin')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </>
@@ -718,7 +720,7 @@ const ProfileScreen = ({ navigation, route }) => {
             <TouchableOpacity style={styles.primaryAction} onPress={handleMessage}>
               <LinearGradient colors={['#7B2FFF', '#FF3399']} style={styles.actionGradient}>
                 <Ionicons name="chatbubble-ellipses-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
-                <Text style={styles.actionText}>Message</Text>
+                <Text style={styles.actionText}>{i18n.t('message')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </>
@@ -785,8 +787,8 @@ const ProfileScreen = ({ navigation, route }) => {
             <BlurView intensity={25} tint="dark" style={styles.lockedRadioCard}>
               <LinearGradient colors={['rgba(0, 255, 153, 0.1)', 'transparent']} style={StyleSheet.absoluteFill} borderRadius={20} />
               <Ionicons name="lock-closed" size={36} color="#00FF99" style={{ alignSelf: 'center', marginBottom: 15 }} />
-              <Text style={styles.lockedRadioTitle}>Twin Radio Gated 📡</Text>
-              <Text style={styles.lockedRadioSubtitle}>Reach 10,000 followers to broadcast your live audio feed to the global 24/7 frequency.</Text>
+              <Text style={styles.lockedRadioTitle}>{i18n.t('twin_radio_gated')}</Text>
+              <Text style={styles.lockedRadioSubtitle}>{i18n.t('reach_10_000_followers_to_broadcast_your')}</Text>
               
               {/* Premium Progress Bar */}
               <View style={styles.radioProgressBarOuter}>
@@ -823,8 +825,8 @@ const ProfileScreen = ({ navigation, route }) => {
                 )}
               </View>
 
-              <Text style={[styles.lockedRadioTitle, { color: '#00FFCC', marginTop: 10 }]}>Artist Radio Online 📡</Text>
-              <Text style={styles.lockedRadioSubtitle}>Your dimensional transmission is broadcasting globally.</Text>
+              <Text style={[styles.lockedRadioTitle, { color: '#00FFCC', marginTop: 10 }]}>{i18n.t('artist_radio_online')}</Text>
+              <Text style={styles.lockedRadioSubtitle}>{i18n.t('your_dimensional_transmission_is_broadca')}</Text>
               
               {/* Controls Console */}
               <TouchableOpacity 
@@ -868,13 +870,11 @@ const ProfileScreen = ({ navigation, route }) => {
           <BlurView intensity={25} tint="light" style={styles.lockedCircleBlur}>
             <LinearGradient colors={['rgba(255, 215, 0, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
             <MaterialCommunityIcons name="crown" size={54} color="#FFD700" style={{ alignSelf: 'center', marginBottom: 15 }} />
-            <Text style={styles.lockedCircleTitle}>Welcome to the Creator Circle</Text>
-            <Text style={styles.lockedCircleSubtitle}>
-              Unlock exclusive subscriber-only dynamic stories, private chat threads, customized vibes, and high-fidelity video dispatches.
-            </Text>
+            <Text style={styles.lockedCircleTitle}>{i18n.t('welcome_to_the_creator_circle')}</Text>
+            <Text style={styles.lockedCircleSubtitle}>{i18n.t('unlock_exclusive_subscriber_only_dynamic')}</Text>
             <TouchableOpacity style={styles.unlockCircleBtn} onPress={openSubModal}>
               <LinearGradient colors={['#FFD700', '#FFA500']} start={{x:0, y:0}} end={{x:1, y:1}} style={styles.unlockCircleGradient}>
-                <Text style={styles.unlockCircleText}>JOIN CREATOR CIRCLE</Text>
+                <Text style={styles.unlockCircleText}>{i18n.t('join_creator_circle')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </BlurView>
@@ -892,13 +892,13 @@ const ProfileScreen = ({ navigation, route }) => {
           <LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)']} style={styles.gridOverlay}>
             <View style={styles.gridStat}>
               <Ionicons name="musical-notes-outline" size={10} color="#00FF99" />
-              <Text style={styles.gridStatText}>TRACK</Text>
+              <Text style={styles.gridStatText}>{i18n.t('track')}</Text>
             </View>
           </LinearGradient>
           {item.is_subscriber_only && (
             <View style={styles.gridSubscriberBadge}>
               <MaterialCommunityIcons name="crown" size={10} color="#FFD700" />
-              <Text style={styles.gridSubscriberBadgeText}>CIRCLE</Text>
+              <Text style={styles.gridSubscriberBadgeText}>{i18n.t('circle')}</Text>
             </View>
           )}
         </TouchableOpacity>
@@ -920,7 +920,7 @@ const ProfileScreen = ({ navigation, route }) => {
         {item.is_subscriber_only && (
           <View style={styles.gridSubscriberBadge}>
             <MaterialCommunityIcons name="crown" size={10} color="#FFD700" />
-            <Text style={styles.gridSubscriberBadgeText}>CIRCLE</Text>
+            <Text style={styles.gridSubscriberBadgeText}>{i18n.t('circle')}</Text>
           </View>
         )}
       </TouchableOpacity>
@@ -1035,7 +1035,7 @@ const ProfileScreen = ({ navigation, route }) => {
         ListEmptyComponent={() => (
           <View style={styles.emptyContainer}>
             <Ionicons name="cloud-offline-outline" size={48} color="rgba(255,255,255,0.1)" />
-            <Text style={styles.emptyText}>No vibrations manifested yet.</Text>
+            <Text style={styles.emptyText}>{i18n.t('no_vibrations_manifested_yet')}</Text>
           </View>
         )}
       />
@@ -1072,8 +1072,8 @@ const ProfileScreen = ({ navigation, route }) => {
               
               <View style={styles.subModalHeader}>
                 <MaterialCommunityIcons name="crown" size={32} color="#FFD700" style={{ marginBottom: 5 }} />
-                <Text style={styles.subModalTitle}>CREATOR SYNERGY PORTAL</Text>
-                <Text style={styles.subModalSub}>Establish a dynamic connection with this node to unlock premium levels.</Text>
+                <Text style={styles.subModalTitle}>{i18n.t('creator_synergy_portal')}</Text>
+                <Text style={styles.subModalSub}>{i18n.t('establish_a_dynamic_connection_with_this')}</Text>
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%', maxHeight: 350 }}>
@@ -1081,8 +1081,8 @@ const ProfileScreen = ({ navigation, route }) => {
                 <TouchableOpacity style={styles.tierCard} onPress={() => handleSubscribe('Bronze Node')}>
                   <LinearGradient colors={['rgba(205, 127, 50, 0.2)', 'rgba(0,0,0,0.4)']} style={styles.tierGradient} />
                   <View style={styles.tierHeader}>
-                    <Text style={styles.tierTitleCD}>BRONZE NODE</Text>
-                    <Text style={styles.tierPriceCD}>5 TC/mo</Text>
+                    <Text style={styles.tierTitleCD}>{i18n.t('bronze_node')}</Text>
+                    <Text style={styles.tierPriceCD}>{i18n.t('5_tc_mo')}</Text>
                   </View>
                   <Text style={styles.tierBenefits}>
                     • Access subscriber-only grid content{"\n"}
@@ -1094,8 +1094,8 @@ const ProfileScreen = ({ navigation, route }) => {
                 <TouchableOpacity style={styles.tierCard} onPress={() => handleSubscribe('Silver Catalyst')}>
                   <LinearGradient colors={['rgba(192, 192, 192, 0.2)', 'rgba(0,0,0,0.4)']} style={styles.tierGradient} />
                   <View style={styles.tierHeader}>
-                    <Text style={[styles.tierTitleCD, { color: '#00CCFF' }]}>SILVER CATALYST</Text>
-                    <Text style={styles.tierPriceCD}>15 TC/mo</Text>
+                    <Text style={[styles.tierTitleCD, { color: '#00CCFF' }]}>{i18n.t('silver_catalyst')}</Text>
+                    <Text style={styles.tierPriceCD}>{i18n.t('15_tc_mo')}</Text>
                   </View>
                   <Text style={styles.tierBenefits}>
                     • All Bronze benefits{"\n"}
@@ -1108,8 +1108,8 @@ const ProfileScreen = ({ navigation, route }) => {
                 <TouchableOpacity style={styles.tierCard} onPress={() => handleSubscribe('Gold Resonance')}>
                   <LinearGradient colors={['rgba(255, 215, 0, 0.25)', 'rgba(0,0,0,0.4)']} style={styles.tierGradient} />
                   <View style={styles.tierHeader}>
-                    <Text style={[styles.tierTitleCD, { color: '#FFD700' }]}>GOLD RESONANCE</Text>
-                    <Text style={styles.tierPriceCD}>50 TC/mo</Text>
+                    <Text style={[styles.tierTitleCD, { color: '#FFD700' }]}>{i18n.t('gold_resonance')}</Text>
+                    <Text style={styles.tierPriceCD}>{i18n.t('50_tc_mo')}</Text>
                   </View>
                   <Text style={styles.tierBenefits}>
                     • All Silver benefits{"\n"}
@@ -1120,7 +1120,7 @@ const ProfileScreen = ({ navigation, route }) => {
               </ScrollView>
 
               <TouchableOpacity style={styles.closeSubBtn} onPress={closeSubModal}>
-                <Text style={styles.closeSubText}>DISMISS MATRIX</Text>
+                <Text style={styles.closeSubText}>{i18n.t('dismiss_matrix')}</Text>
               </TouchableOpacity>
             </Animated.View>
           </BlurView>
@@ -1164,7 +1164,7 @@ const ProfileScreen = ({ navigation, route }) => {
                       Animated.timing(badgeModalScale, { toValue: 0, duration: 200, useNativeDriver: true }).start(() => setBadgeModalVisible(false));
                     }}
                   >
-                    <Text style={styles.closeSubText}>DISMISS CARD</Text>
+                    <Text style={styles.closeSubText}>{i18n.t('dismiss_card')}</Text>
                   </TouchableOpacity>
                 </>
               )}
@@ -1194,7 +1194,7 @@ const ProfileScreen = ({ navigation, route }) => {
                 </LinearGradient>
                 <View>
                   <Text style={styles.aiTwinHeaderTitle}>{profile?.full_name || profile?.username || 'Twin Node'} AI Twin</Text>
-                  <Text style={styles.aiTwinHeaderStatus}>Neural Synchronization active</Text>
+                  <Text style={styles.aiTwinHeaderStatus}>{i18n.t('neural_synchronization_active')}</Text>
                 </View>
                 <TouchableOpacity 
                   style={styles.closeTwinBtn} 
@@ -1250,7 +1250,7 @@ const ProfileScreen = ({ navigation, route }) => {
                     </View>
                     <View style={[styles.msgBubble, styles.msgTwinBubble, { paddingVertical: 12, paddingHorizontal: 20 }]}>
                       <LinearGradient colors={['rgba(255,255,255,0.06)', 'rgba(255,255,255,0.03)']} style={StyleSheet.absoluteFill} borderRadius={16} />
-                      <Text style={[styles.msgText, { color: 'rgba(255,255,255,0.4)', fontStyle: 'italic' }]}>Recalibrating synapse...</Text>
+                      <Text style={[styles.msgText, { color: 'rgba(255,255,255,0.4)', fontStyle: 'italic' }]}>{i18n.t('recalibrating_synapse')}</Text>
                     </View>
                   </View>
                 )}

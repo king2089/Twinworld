@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React from 'react';
 import { 
   StyleSheet, 
@@ -137,7 +138,7 @@ const BigPayoutScreen = ({ navigation }) => {
         <Text style={[styles.tierRate, { color: colors.textPrimary }]}>{rate}</Text>
       </View>
       <View style={styles.tierStatus}>
-        <Text style={[styles.activeStatus, { color: '#34C759' }]}>ACTIVE</Text>
+        <Text style={[styles.activeStatus, { color: '#34C759' }]}>{i18n.t('active')}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -162,7 +163,7 @@ const BigPayoutScreen = ({ navigation }) => {
               <Ionicons name="close" size={24} color="#fff" />
             </BlurView>
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>THE BIG PAYOUT</Text>
+          <Text style={styles.headerTitle}>{i18n.t('the_big_payout')}</Text>
           <View style={{ width: 44 }} />
         </View>
 
@@ -170,16 +171,14 @@ const BigPayoutScreen = ({ navigation }) => {
           <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
             <View style={styles.heroSection}>
               <MaterialCommunityIcons name="rocket-launch" size={80} color="#FFD700" />
-              <Text style={[styles.heroTitle, { fontSize: width > 400 ? 32 : 28 }]}>ELEVATE YOUR <Text style={{ color: '#FFD700' }}>VIBE</Text></Text>
-              <Text style={styles.heroSubtitle}>
-                The next generation of digital economics has arrived. Your reach is your currency.
-              </Text>
+              <Text style={[styles.heroTitle, { fontSize: width > 400 ? 32 : 28 }]}>ELEVATE YOUR <Text style={{ color: '#FFD700' }}>{i18n.t('vibe')}</Text></Text>
+              <Text style={styles.heroSubtitle}>{i18n.t('the_next_generation_of_digital_economics')}</Text>
             </View>
 
             <View style={styles.roleSyncContainer}>
-              <View style={styles.roleBadge}><Text style={styles.roleBadgeText}>ARTIST</Text></View>
-              <View style={styles.roleBadge}><Text style={styles.roleBadgeText}>CREATOR</Text></View>
-              <View style={styles.roleBadge}><Text style={styles.roleBadgeText}>BLOGGER</Text></View>
+              <View style={styles.roleBadge}><Text style={styles.roleBadgeText}>{i18n.t('artist')}</Text></View>
+              <View style={styles.roleBadge}><Text style={styles.roleBadgeText}>{i18n.t('creator')}</Text></View>
+              <View style={styles.roleBadge}><Text style={styles.roleBadgeText}>{i18n.t('blogger')}</Text></View>
             </View>
 
             <View style={styles.statsContainer}>
@@ -214,13 +213,11 @@ const BigPayoutScreen = ({ navigation }) => {
               <View style={styles.comingSoonHeader}>
                 <MaterialCommunityIcons name="auto-fix" size={32} color="#FFD700" />
                 <BlurView intensity={20} style={styles.comingSoonBadge}>
-                  <Text style={styles.comingSoonBadgeText}>COMING SOON</Text>
+                  <Text style={styles.comingSoonBadgeText}>{i18n.t('coming_soon')}</Text>
                 </BlurView>
               </View>
-              <Text style={styles.comingSoonTitle}>20X PAYOUT MULTIPLIER</Text>
-              <Text style={styles.comingSoonDesc}>
-                The ultimate frequency. Unlock the 20x multiplier by reaching the 150,000 views milestone.
-              </Text>
+              <Text style={styles.comingSoonTitle}>{i18n.t('20x_payout_multiplier')}</Text>
+              <Text style={styles.comingSoonDesc}>{i18n.t('the_ultimate_frequency_unlock_the_20x_mu')}</Text>
               <View style={styles.progressBar}>
                 <Animated.View style={[styles.progressFill, {
                   width: multiplierProgressAnim.interpolate({
@@ -251,53 +248,49 @@ const BigPayoutScreen = ({ navigation }) => {
               />
               <View style={styles.manifestorHeader}>
                 <MaterialCommunityIcons name="diamond-stone" size={24} color="#00FFCC" />
-                <Text style={styles.manifestorBadgeText}>1,000,000 VIEWS CELESTIAL MILESTONE</Text>
+                <Text style={styles.manifestorBadgeText}>{i18n.t('1_000_000_views_celestial_milestone')}</Text>
               </View>
-              <Text style={styles.manifestorTitle}>THE MILLION VIEW PAYOUT</Text>
-              <Text style={styles.manifestorDesc}>
-                Reaching 1 Million views synchronizes all multipliers and rewards into a massive payout event. Here is how your dimensional wealth scales:
-              </Text>
+              <Text style={styles.manifestorTitle}>{i18n.t('the_million_view_payout')}</Text>
+              <Text style={styles.manifestorDesc}>{i18n.t('reaching_1_million_views_synchronizes_al')}</Text>
               
               <View style={styles.manifestorTable}>
                 <View style={styles.manifestorRow}>
-                  <Text style={styles.manifestorRowLabel}>Base View Payout (10 TC CPM)</Text>
-                  <Text style={styles.manifestorRowVal}>10,000 TC</Text>
+                  <Text style={styles.manifestorRowLabel}>{i18n.t('base_view_payout_10_tc_cpm')}</Text>
+                  <Text style={styles.manifestorRowVal}>{i18n.t('10_000_tc')}</Text>
                 </View>
                 <View style={styles.manifestorDivider} />
                 <View style={styles.manifestorRow}>
-                  <Text style={styles.manifestorRowLabel}>20X Multiplier Enabled</Text>
-                  <Text style={[styles.manifestorRowVal, { color: '#FFD700', fontWeight: '800' }]}>200,000 TC</Text>
+                  <Text style={styles.manifestorRowLabel}>{i18n.t('20x_multiplier_enabled')}</Text>
+                  <Text style={[styles.manifestorRowVal, { color: '#FFD700', fontWeight: '800' }]}>{i18n.t('200_000_tc')}</Text>
                 </View>
                 <View style={styles.manifestorDivider} />
                 <View style={styles.manifestorRow}>
-                  <Text style={styles.manifestorRowLabel}>20X + Collab Boost (2x)</Text>
-                  <Text style={[styles.manifestorRowVal, { color: '#00FFCC', fontWeight: '900', fontSize: 16 }]}>400,000 TC</Text>
+                  <Text style={styles.manifestorRowLabel}>{i18n.t('20x_collab_boost_2x')}</Text>
+                  <Text style={[styles.manifestorRowVal, { color: '#00FFCC', fontWeight: '900', fontSize: 16 }]}>{i18n.t('400_000_tc')}</Text>
                 </View>
               </View>
 
               <View style={styles.manifestorAlert}>
                 <Ionicons name="sparkles" size={14} color="#00FFCC" />
-                <Text style={styles.manifestorAlertText}>
-                  Achieving this milestone registers your profile in the Celestial Creator Hall of Fame.
-                </Text>
+                <Text style={styles.manifestorAlertText}>{i18n.t('achieving_this_milestone_registers_your_')}</Text>
               </View>
             </BlurView>
 
             <View style={[styles.infoCard, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)' }]}>
-              <Text style={styles.infoTitle}>HOW IT WORKS</Text>
+              <Text style={styles.infoTitle}>{i18n.t('how_it_works')}</Text>
               <View style={styles.stepRow}>
                 <View style={styles.stepNumber}><Text style={styles.stepNumberText}>1</Text></View>
-                <Text style={styles.stepText}>Create and publish high-fidelity spatial vibrations.</Text>
+                <Text style={styles.stepText}>{i18n.t('create_and_publish_high_fidelity_spatial')}</Text>
               </View>
               <View style={styles.stepRow}>
                 <View style={styles.stepNumber}><Text style={styles.stepNumberText}>2</Text></View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.stepText}>Reach the 1.0k views threshold to activate monetization.</Text>
+                  <Text style={styles.stepText}>{i18n.t('reach_the_1_0k_views_threshold_to_activa')}</Text>
                   
                   {/* Dynamic Views Progress Bar */}
                   <View style={styles.thresholdProgressContainer}>
                     <View style={styles.thresholdProgressTextRow}>
-                      <Text style={styles.thresholdProgressLabel}>NEURAL REACH SYNC</Text>
+                      <Text style={styles.thresholdProgressLabel}>{i18n.t('neural_reach_sync')}</Text>
                       <Text style={styles.thresholdProgressVal}>{eligibility?.current_reach || 0} / 1,000 Views</Text>
                     </View>
                     <View style={styles.thresholdProgressBar}>
@@ -320,7 +313,7 @@ const BigPayoutScreen = ({ navigation }) => {
               </View>
               <View style={styles.stepRow}>
                 <View style={styles.stepNumber}><Text style={styles.stepNumberText}>3</Text></View>
-                <Text style={styles.stepText}>Earnings are deposited to your Digital Wallet every other week.</Text>
+                <Text style={styles.stepText}>{i18n.t('earnings_are_deposited_to_your_digital_w')}</Text>
               </View>
             </View>
 
@@ -335,15 +328,12 @@ const BigPayoutScreen = ({ navigation }) => {
                 colors={['#FFD700', '#FFA500']}
                 style={styles.actionGradient}
               >
-                <Text style={styles.actionButtonText}>START CREATING</Text>
+                <Text style={styles.actionButtonText}>{i18n.t('start_creating')}</Text>
                 <Ionicons name="arrow-forward" size={18} color="#000" />
               </LinearGradient>
             </TouchableOpacity>
 
-            <Text style={styles.disclaimer}>
-              Payments are subject to verification and compliance with Twin World Community Guidelines. 
-              Payouts trigger every other week on Friday at 12:00 PM PST.
-            </Text>
+            <Text style={styles.disclaimer}>{i18n.t('payments_are_subject_to_verification_and')}</Text>
           </Animated.View>
         </ScrollView>
       </SafeAreaView>
@@ -379,7 +369,7 @@ const BigPayoutScreen = ({ navigation }) => {
                 
                 <View style={styles.modalBody}>
                   <Text style={styles.modalRateText}>{selectedTier.rate}</Text>
-                  <Text style={styles.modalRateSubtitle}>CURRENT DIMENSIONAL RATE</Text>
+                  <Text style={styles.modalRateSubtitle}>{i18n.t('current_dimensional_rate')}</Text>
                   
                   <View style={styles.modalInfoBox}>
                     <Text style={styles.modalDescText}>{selectedTier.description}</Text>
@@ -388,11 +378,11 @@ const BigPayoutScreen = ({ navigation }) => {
                   <View style={styles.oracleSyncBox}>
                     <MaterialCommunityIcons name="crystal-ball" size={20} color="#FFD700" style={{ marginTop: 2 }} />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.oracleSyncTitle}>WEALTH ORACLE INSIGHT</Text>
+                      <Text style={styles.oracleSyncTitle}>{i18n.t('wealth_oracle_insight')}</Text>
                       {oracleLoading ? (
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
                           <ActivityIndicator size="small" color="#FFD700" />
-                          <Text style={[styles.oracleSyncText, { color: 'rgba(255, 215, 0, 0.6)' }]}>Receiving advice...</Text>
+                          <Text style={[styles.oracleSyncText, { color: 'rgba(255, 215, 0, 0.6)' }]}>{i18n.t('receiving_advice')}</Text>
                         </View>
                       ) : (
                         <Text style={styles.oracleSyncText}>
@@ -410,7 +400,7 @@ const BigPayoutScreen = ({ navigation }) => {
                     setSelectedTier(null);
                   }}
                 >
-                  <Text style={[styles.modalCloseText, { color: selectedTier.color }]}>DISMISS FREQUENCY</Text>
+                  <Text style={[styles.modalCloseText, { color: selectedTier.color }]}>{i18n.t('dismiss_frequency')}</Text>
                 </TouchableOpacity>
               </LinearGradient>
             </Animated.View>

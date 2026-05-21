@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, StatusBar, TouchableOpacity, Text, Dimensions, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -59,9 +60,9 @@ const VideoDetailScreen = ({ route, navigation }) => {
   if (!video) {
     return (
       <View style={[styles.container, { backgroundColor: '#000' }]}>
-        <Text style={{ color: '#fff' }}>Video not found</Text>
+        <Text style={{ color: '#fff' }}>{i18n.t('video_not_found')}</Text>
         <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginTop: 20 }}>
-          <Text style={{ color: '#00CCFF' }}>Go Back</Text>
+          <Text style={{ color: '#00CCFF' }}>{i18n.t('go_back')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -112,7 +113,7 @@ const VideoDetailScreen = ({ route, navigation }) => {
             end={{x: 1, y: 1}}
             style={styles.guestCtaGradient}
           >
-            <Text style={styles.guestCtaText}>MANIFEST YOUR IDENTITY</Text>
+            <Text style={styles.guestCtaText}>{i18n.t('manifest_your_identity')}</Text>
             <Ionicons name="flash" size={18} color="#fff" />
           </LinearGradient>
         </TouchableOpacity>

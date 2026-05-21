@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useState } from 'react';
 import { 
   View, 
@@ -188,7 +189,7 @@ const NodeListScreen = ({ navigation, route }) => {
       {loading && !refreshing ? (
         <View style={styles.centerContainer}>
           <ActivityIndicator color={vibe.primary} size="large" />
-          <Text style={styles.loadingText}>Synchronizing Nodes...</Text>
+          <Text style={styles.loadingText}>{i18n.t('synchronizing_nodes')}</Text>
         </View>
       ) : (
         <FlatList
@@ -201,8 +202,8 @@ const NodeListScreen = ({ navigation, route }) => {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="people-outline" size={64} color="rgba(255,255,255,0.1)" />
-              <Text style={styles.emptyTitle}>NO NODES MANIFESTED</Text>
-              <Text style={styles.emptySubtitle}>The neural network is currently silent in this sector.</Text>
+              <Text style={styles.emptyTitle}>{i18n.t('no_nodes_manifested')}</Text>
+              <Text style={styles.emptySubtitle}>{i18n.t('the_neural_network_is_currently_silent_i')}</Text>
             </View>
           }
         />

@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useEffect } from 'react';
 import { 
   StyleSheet, 
@@ -49,7 +51,7 @@ const VibeRewardsScreen = ({ navigation }) => {
             {tx.message}
           </Text>
           <Text style={[styles.txDate, { color: colors.textMuted }]}>
-            {new Date(tx.created_at).toLocaleDateString()} at {new Date(tx.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {formatSmartTime(tx.created_at).toLocaleDateString()} at {new Date(tx.created_at)}
           </Text>
         </View>
         <Text style={[styles.txAmount, { color: isPositive ? "#34C759" : colors.textPrimary }]}>
@@ -68,7 +70,7 @@ const VibeRewardsScreen = ({ navigation }) => {
     return (
       <View style={[styles.container, styles.loadingCenter, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={[styles.loadingText, { color: colors.textMuted }]}>SYNCING NEURAL REWARDS...</Text>
+        <Text style={[styles.loadingText, { color: colors.textMuted }]}>{i18n.t('syncing_neural_rewards')}</Text>
       </View>
     );
   }
@@ -85,7 +87,7 @@ const VibeRewardsScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>VIBE REWARDS</Text>
+          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>{i18n.t('vibe_rewards_1')}</Text>
           <TouchableOpacity onPress={() => {
             fetchVibeRewardsSummary();
             fetchVibeRewardTransactions();
@@ -101,8 +103,8 @@ const VibeRewardsScreen = ({ navigation }) => {
               style={styles.heroGradient}
             >
               <MaterialCommunityIcons name="flash" size={48} color="#000" />
-              <Text style={styles.heroTitle}>ENGAGEMENT REVENUE</Text>
-              <Text style={styles.heroSubtitle}>Your neural frequency is converting to value</Text>
+              <Text style={styles.heroTitle}>{i18n.t('engagement_revenue')}</Text>
+              <Text style={styles.heroSubtitle}>{i18n.t('your_neural_frequency_is_converting_to_v')}</Text>
             </LinearGradient>
           </View>
 
@@ -120,9 +122,9 @@ const VibeRewardsScreen = ({ navigation }) => {
 
           <View style={styles.ledgerSection}>
             <View style={styles.ledgerHeader}>
-              <Text style={[styles.ledgerTitle, { color: colors.textPrimary }]}>DIMENSIONAL LEDGER</Text>
+              <Text style={[styles.ledgerTitle, { color: colors.textPrimary }]}>{i18n.t('dimensional_ledger')}</Text>
               <TouchableOpacity>
-                <Text style={{ color: colors.primary, fontSize: 10, fontWeight: '900' }}>VIEW ALL</Text>
+                <Text style={{ color: colors.primary, fontSize: 10, fontWeight: '900' }}>{i18n.t('view_all')}</Text>
               </TouchableOpacity>
             </View>
             
@@ -131,25 +133,23 @@ const VibeRewardsScreen = ({ navigation }) => {
             ) : (
               <View style={styles.emptyLedger}>
                 <Ionicons name="receipt-outline" size={32} color={colors.textMuted} />
-                <Text style={[styles.emptyText, { color: colors.textMuted }]}>No transactions detected in the current sync.</Text>
+                <Text style={[styles.emptyText, { color: colors.textMuted }]}>{i18n.t('no_transactions_detected_in_the_current_')}</Text>
               </View>
             )}
           </View>
 
           <View style={styles.infoCard}>
-            <Text style={[styles.infoTitle, { color: colors.textPrimary }]}>How it works</Text>
-            <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>
-              Every view and like on your content generates Vibe Points. These points are automatically converted to USD at the end of each billing cycle.
-            </Text>
+            <Text style={[styles.infoTitle, { color: colors.textPrimary }]}>{i18n.t('how_it_works_1')}</Text>
+            <Text style={[styles.infoDesc, { color: colors.textSecondary }]}>{i18n.t('every_view_and_like_on_your_content_gene')}</Text>
             <View style={styles.rateRow}>
               <View style={styles.rateItem}>
-                <Text style={styles.rateValue}>$0.005</Text>
-                <Text style={styles.rateLabel}>per view</Text>
+                <Text style={styles.rateValue}>{i18n.t('0_005')}</Text>
+                <Text style={styles.rateLabel}>{i18n.t('per_view')}</Text>
               </View>
               <View style={styles.rateDivider} />
               <View style={styles.rateItem}>
-                <Text style={styles.rateValue}>$0.01</Text>
-                <Text style={styles.rateLabel}>per like</Text>
+                <Text style={styles.rateValue}>{i18n.t('0_01')}</Text>
+                <Text style={styles.rateLabel}>{i18n.t('per_like')}</Text>
               </View>
             </View>
           </View>
@@ -162,7 +162,7 @@ const VibeRewardsScreen = ({ navigation }) => {
               colors={['#7B2FFF', '#FF3399']}
               style={styles.boostGradient}
             >
-              <Text style={styles.boostText}>BOOST ENGAGEMENT</Text>
+              <Text style={styles.boostText}>{i18n.t('boost_engagement')}</Text>
               <Ionicons name="rocket" size={20} color="#fff" />
             </LinearGradient>
           </TouchableOpacity>

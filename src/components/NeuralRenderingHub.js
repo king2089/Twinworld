@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   View, 
@@ -98,7 +99,7 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
            <View style={styles.topHeader}>
             <View style={styles.engineBadge}>
               <View style={[styles.pulseDot, { backgroundColor: vibe.primary }]} />
-              <Text style={styles.engineText}>NEURAL ENGINE v3.1</Text>
+              <Text style={styles.engineText}>{i18n.t('neural_engine_v3_1')}</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
               <Ionicons name="close" size={24} color="#fff" />
@@ -106,10 +107,10 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
           </View>
 
           <View style={styles.heroSection}>
-             <Text style={styles.mainTitle}>RENDERING</Text>
+             <Text style={styles.mainTitle}>{i18n.t('rendering')}</Text>
              <TouchableOpacity style={styles.backLink} onPress={onClose}>
                 <MaterialCommunityIcons name="chevron-left" size={20} color={vibe.primary} />
-                <Text style={[styles.backText, { color: vibe.primary }]}>RETURN TO HUB</Text>
+                <Text style={[styles.backText, { color: vibe.primary }]}>{i18n.t('return_to_hub')}</Text>
              </TouchableOpacity>
           </View>
 
@@ -137,7 +138,7 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
           >
              {activeTab === 'fidelity' && (
                <View>
-                 <Text style={styles.sectionTitle}>RESOLUTION & LIGHTING</Text>
+                 <Text style={styles.sectionTitle}>{i18n.t('resolution_lighting')}</Text>
                  <View style={styles.qualityGrid}>
                     {['LOW', 'MID', 'HIGH', 'ULTRA 4K'].map(mode => {
                       let quality = mode.toLowerCase();
@@ -190,7 +191,7 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
 
              {activeTab === 'spatial' && (
                <View>
-                 <Text style={styles.sectionTitle}>DIMENSIONALITY</Text>
+                 <Text style={styles.sectionTitle}>{i18n.t('dimensionality')}</Text>
                  <View style={styles.togglesContainer}>
                     <RenderingToggle 
                       label="Light Up Your Moments" 
@@ -216,29 +217,29 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
 
              {activeTab === 'engine' && (
                <View>
-                 <Text style={styles.sectionTitle}>SYSTEM TELEMETRY</Text>
+                 <Text style={styles.sectionTitle}>{i18n.t('system_telemetry')}</Text>
                  <View style={styles.telemetryCard}>
                     <View style={styles.teleRow}>
-                      <Text style={styles.teleLabel}>ACTIVE BRANCH</Text>
-                      <Text style={[styles.teleValue, { color: vibe.primary }]}>PRODUCTION_SYNC</Text>
+                      <Text style={styles.teleLabel}>{i18n.t('active_branch')}</Text>
+                      <Text style={[styles.teleValue, { color: vibe.primary }]}>{i18n.t('production_sync')}</Text>
                     </View>
                     <View style={styles.teleRow}>
-                      <Text style={styles.teleLabel}>VERSION IDENTITY</Text>
-                      <Text style={styles.teleValue}>v3.1.0</Text>
+                      <Text style={styles.teleLabel}>{i18n.t('version_identity')}</Text>
+                      <Text style={styles.teleValue}>{i18n.t('v3_1_0')}</Text>
                     </View>
                     <View style={styles.teleRow}>
-                      <Text style={styles.teleLabel}>RENDERER</Text>
-                      <Text style={styles.teleValue}>SPECTRAL_v2</Text>
+                      <Text style={styles.teleLabel}>{i18n.t('renderer')}</Text>
+                      <Text style={styles.teleValue}>{i18n.t('spectral_v2')}</Text>
                     </View>
                     <View style={styles.teleRow}>
-                      <Text style={styles.teleLabel}>FPS LIMIT</Text>
+                      <Text style={styles.teleLabel}>{i18n.t('fps_limit')}</Text>
                       <Text style={styles.teleValue}>{authProfile?.fps_limit || 60} FPS</Text>
                     </View>
                  </View>
                  
                  <View style={styles.secureFooter}>
                     <MaterialCommunityIcons name="shield-check" size={20} color={vibe.primary} />
-                    <Text style={[styles.secureText, { color: vibe.primary }]}>NEURAL FREQUENCY SECURE</Text>
+                    <Text style={[styles.secureText, { color: vibe.primary }]}>{i18n.t('neural_frequency_secure')}</Text>
                  </View>
                </View>
              )}

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   View, 
@@ -194,32 +195,32 @@ export default function OwnerHubScreen({ navigation }) {
           {item.profile.is_creator && (
             <View style={[styles.badgePill, { backgroundColor: 'rgba(0, 204, 255, 0.1)', borderColor: 'rgba(0, 204, 255, 0.3)' }]}>
               <MaterialCommunityIcons name="videocam" size={10} color="#00CCFF" />
-              <Text style={[styles.badgeLabel, { color: '#00CCFF' }]}>Creator</Text>
+              <Text style={[styles.badgeLabel, { color: '#00CCFF' }]}>{i18n.t('creator_1')}</Text>
             </View>
           )}
           {item.profile.is_artist && (
             <View style={[styles.badgePill, { backgroundColor: 'rgba(255, 51, 153, 0.1)', borderColor: 'rgba(255, 51, 153, 0.3)' }]}>
               <MaterialCommunityIcons name="music-clef-treble" size={10} color="#FF3399" />
-              <Text style={[styles.badgeLabel, { color: '#FF3399' }]}>Artist</Text>
+              <Text style={[styles.badgeLabel, { color: '#FF3399' }]}>{i18n.t('artist_1')}</Text>
             </View>
           )}
           {item.profile.is_gamer && (
             <View style={[styles.badgePill, { backgroundColor: 'rgba(123, 47, 255, 0.1)', borderColor: 'rgba(123, 47, 255, 0.3)' }]}>
               <MaterialCommunityIcons name="gamepad-variant" size={10} color="#7B2FFF" />
-              <Text style={[styles.badgeLabel, { color: '#7B2FFF' }]}>Gamer</Text>
+              <Text style={[styles.badgeLabel, { color: '#7B2FFF' }]}>{i18n.t('gamer')}</Text>
             </View>
           )}
           {item.profile.is_blogger && (
             <View style={[styles.badgePill, { backgroundColor: 'rgba(255, 215, 0, 0.1)', borderColor: 'rgba(255, 215, 0, 0.3)' }]}>
               <MaterialCommunityIcons name="book-open-outline" size={10} color="#FFD700" />
-              <Text style={[styles.badgeLabel, { color: '#FFD700' }]}>Blogger</Text>
+              <Text style={[styles.badgeLabel, { color: '#FFD700' }]}>{i18n.t('blogger_1')}</Text>
             </View>
           )}
         </View>
 
         {/* Follower Metrics Panel */}
         <View style={styles.metricRow}>
-          <Text style={styles.metricLabel}>Audit Follower Level</Text>
+          <Text style={styles.metricLabel}>{i18n.t('audit_follower_level')}</Text>
           <View style={styles.metricValueBox}>
             <Text style={[styles.metricValue, { color: isQualified ? '#00FFCC' : '#fff' }]}>
               {item.followerCount.toLocaleString()} / 2,000
@@ -239,14 +240,14 @@ export default function OwnerHubScreen({ navigation }) {
             style={[styles.actionBtn, styles.declineBtn]}
             onPress={() => handleDecline(item.id, item.profile.username)}
           >
-            <Text style={styles.declineBtnText}>Reject</Text>
+            <Text style={styles.declineBtnText}>{i18n.t('reject')}</Text>
           </TouchableOpacity>
           <TouchableOpacity 
             style={[styles.actionBtn, styles.approveBtn]}
             onPress={() => handleApprove(item.id, item.profile.username)}
           >
             <LinearGradient colors={['#00FFCC', '#00CCFF']} style={styles.actionGradient}>
-              <Text style={styles.approveBtnText}>Approve</Text>
+              <Text style={styles.approveBtnText}>{i18n.t('approve')}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </View>
@@ -267,7 +268,7 @@ export default function OwnerHubScreen({ navigation }) {
         </TouchableOpacity>
         <View style={styles.headerTitleBox}>
           <MaterialCommunityIcons name="crown" size={16} color="#FFD700" style={{ marginRight: 6 }} />
-          <Text style={styles.headerTitle}>OWNER PANEL</Text>
+          <Text style={styles.headerTitle}>{i18n.t('owner_panel')}</Text>
         </View>
         <TouchableOpacity onPress={fetchPendingRequests} style={styles.refreshBtn}>
           <MaterialCommunityIcons name="sync" size={20} color="#fff" />
@@ -283,7 +284,7 @@ export default function OwnerHubScreen({ navigation }) {
             <View style={styles.aiIndicator}>
               <View style={styles.aiPing} />
             </View>
-            <Text style={styles.aiTitle}>AI SENTRY V3 ACTIVE</Text>
+            <Text style={styles.aiTitle}>{i18n.t('ai_sentry_v3_active')}</Text>
           </View>
           <Text style={styles.aiLogText}>{aiAuditReport}</Text>
 
@@ -303,7 +304,7 @@ export default function OwnerHubScreen({ navigation }) {
               ) : (
                 <>
                   <MaterialCommunityIcons name="shield-check" size={18} color="#fff" style={{ marginRight: 8 }} />
-                  <Text style={styles.aiBtnText}>TRIGGER AI AUTO-APPROVE</Text>
+                  <Text style={styles.aiBtnText}>{i18n.t('trigger_ai_auto_approve')}</Text>
                 </>
               )}
             </LinearGradient>
@@ -311,14 +312,14 @@ export default function OwnerHubScreen({ navigation }) {
         </BlurView>
 
         {/* ─── CANDIDATE REGISTRY LIST ─── */}
-        <Text style={styles.sectionHeader}>PENDING TESTER APPLICATIONS</Text>
+        <Text style={styles.sectionHeader}>{i18n.t('pending_tester_applications')}</Text>
 
         {loading ? (
           <ActivityIndicator size="large" color={vibeColor} style={{ marginTop: 50 }} />
         ) : candidates.length === 0 ? (
           <View style={styles.emptyBox}>
             <MaterialCommunityIcons name="checkbox-marked-circle-outline" size={40} color="rgba(255,255,255,0.2)" />
-            <Text style={styles.emptyText}>All systems synchrony. No pending VIP access requests.</Text>
+            <Text style={styles.emptyText}>{i18n.t('all_systems_synchrony_no_pending_vip_acc')}</Text>
           </View>
         ) : (
           <FlatList

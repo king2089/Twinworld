@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React from 'react';
 import { 
   StyleSheet, 
@@ -88,14 +89,14 @@ const CreatorPortalScreen = ({ navigation }) => {
               <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
             </BlurView>
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>CREATOR PORTAL</Text>
+          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>{i18n.t('creator_portal')}</Text>
           <View style={{ width: 44 }} />
         </View>
 
         {loading && !eligibility ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Synchronizing Dimension...</Text>
+            <Text style={[styles.loadingText, { color: colors.textSecondary }]}>{i18n.t('synchronizing_dimension')}</Text>
           </View>
         ) : (
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
@@ -125,13 +126,13 @@ const CreatorPortalScreen = ({ navigation }) => {
                 </TouchableOpacity>
                 
                 {!eligibility?.is_eligible && !application && (
-                  <Text style={styles.eligibilityNote}>Requires 1.0k Reach</Text>
+                  <Text style={styles.eligibilityNote}>{i18n.t('requires_1_0k_reach')}</Text>
                 )}
               </View>
               <View style={styles.bannerGraphic} />
             </LinearGradient>
 
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>DIMENSIONAL STATS</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('dimensional_stats')}</Text>
             <View style={styles.statsGrid}>
               <StatCard 
                 label="Current Reach" 
@@ -174,22 +175,22 @@ const CreatorPortalScreen = ({ navigation }) => {
               >
                 <View style={styles.payoutHeader}>
                   <View style={styles.payoutBadge}>
-                    <Text style={styles.payoutBadgeText}>LIVE SOON</Text>
+                    <Text style={styles.payoutBadgeText}>{i18n.t('live_soon')}</Text>
                   </View>
                   <MaterialCommunityIcons name="rocket-launch" size={32} color="#000" />
                 </View>
-                <Text style={styles.payoutTitle}>THE BIG PAYOUT</Text>
+                <Text style={styles.payoutTitle}>{i18n.t('the_big_payout')}</Text>
                 <Text style={styles.payoutSubtitle}>
-                  Earn <Text style={{ fontWeight: '900' }}>$10.00 per 1k Views</Text> & <Text style={{ fontWeight: '900' }}>$5.00 per 100 Likes</Text>. Boost your reach now for the neural launch.
+                  Earn <Text style={{ fontWeight: '900' }}>{i18n.t('10_00_per_1k_views')}</Text> & <Text style={{ fontWeight: '900' }}>{i18n.t('5_00_per_100_likes')}</Text>. Boost your reach now for the neural launch.
                 </Text>
                 <View style={styles.payoutFooter}>
-                  <Text style={styles.payoutCallToAction}>BOOST YOUR REACH</Text>
+                  <Text style={styles.payoutCallToAction}>{i18n.t('boost_your_reach')}</Text>
                   <Ionicons name="arrow-forward" size={18} color="#000" />
                 </View>
               </LinearGradient>
             </TouchableOpacity>
 
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>REVENUE STREAMS</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('revenue_streams')}</Text>
           <View style={styles.streamList}>
             <TouchableOpacity 
               style={[styles.streamItem, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -203,12 +204,12 @@ const CreatorPortalScreen = ({ navigation }) => {
                </View>
                <View style={styles.streamInfo}>
                  <View style={styles.streamHeader}>
-                   <Text style={[styles.streamName, { color: colors.textPrimary }]}>Vibe Rewards</Text>
+                   <Text style={[styles.streamName, { color: colors.textPrimary }]}>{i18n.t('vibe_rewards')}</Text>
                    <View style={styles.comingSoonBadge}>
-                     <Text style={styles.comingSoonText}>SOON</Text>
+                     <Text style={styles.comingSoonText}>{i18n.t('soon')}</Text>
                    </View>
                  </View>
-                 <Text style={[styles.streamDesc, { color: colors.textMuted }]}>Earn from every View & Like</Text>
+                 <Text style={[styles.streamDesc, { color: colors.textMuted }]}>{i18n.t('earn_from_every_view_like')}</Text>
                </View>
                <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
             </TouchableOpacity>
@@ -224,8 +225,8 @@ const CreatorPortalScreen = ({ navigation }) => {
                  <Ionicons name="heart" size={20} color="#FF3399" />
                </View>
                <View style={styles.streamInfo}>
-                 <Text style={[styles.streamName, { color: colors.textPrimary }]}>Fan Tipping</Text>
-                 <Text style={[styles.streamDesc, { color: colors.textMuted }]}>Direct support from your node</Text>
+                 <Text style={[styles.streamName, { color: colors.textPrimary }]}>{i18n.t('fan_tipping')}</Text>
+                 <Text style={[styles.streamDesc, { color: colors.textMuted }]}>{i18n.t('direct_support_from_your_node')}</Text>
                </View>
                <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
             </TouchableOpacity>
@@ -241,14 +242,14 @@ const CreatorPortalScreen = ({ navigation }) => {
                  <Ionicons name="star" size={20} color="#00CCFF" />
                </View>
                <View style={styles.streamInfo}>
-                 <Text style={[styles.streamName, { color: colors.textPrimary }]}>Brand Sponsorships</Text>
-                 <Text style={[styles.streamDesc, { color: colors.textMuted }]}>Partner with global brands</Text>
+                 <Text style={[styles.streamName, { color: colors.textPrimary }]}>{i18n.t('brand_sponsorships_1')}</Text>
+                 <Text style={[styles.streamDesc, { color: colors.textMuted }]}>{i18n.t('partner_with_global_brands')}</Text>
                </View>
                <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
 
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>CREATOR TOOLS</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('creator_tools')}</Text>
           <TouchableOpacity 
             style={[styles.toolItem, { backgroundColor: colors.surface, borderColor: colors.border }]}
             onPress={() => {
@@ -261,8 +262,8 @@ const CreatorPortalScreen = ({ navigation }) => {
                 <Ionicons name="analytics-outline" size={22} color="#FF3399" />
               </View>
               <View>
-                <Text style={[styles.toolName, { color: colors.textPrimary }]}>Deep Analytics</Text>
-                <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>Understand your audience flow</Text>
+                <Text style={[styles.toolName, { color: colors.textPrimary }]}>{i18n.t('deep_analytics')}</Text>
+                <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>{i18n.t('understand_your_audience_flow')}</Text>
               </View>
             </View>
             <View style={styles.toolRight}>
@@ -285,8 +286,8 @@ const CreatorPortalScreen = ({ navigation }) => {
                 <Ionicons name="color-wand-outline" size={22} color="#00CCFF" />
               </View>
               <View>
-                <Text style={[styles.toolName, { color: colors.textPrimary }]}>Vibe Studio</Text>
-                <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>Custom filters & effects</Text>
+                <Text style={[styles.toolName, { color: colors.textPrimary }]}>{i18n.t('vibe_studio')}</Text>
+                <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>{i18n.t('custom_filters_effects')}</Text>
               </View>
             </View>
             <View style={styles.toolRight}>
@@ -308,8 +309,8 @@ const CreatorPortalScreen = ({ navigation }) => {
                   <Ionicons name="school-outline" size={22} color="#34C759" />
                 </View>
                 <View>
-                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>Creator Academy</Text>
-                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>Master the art of the vibe</Text>
+                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>{i18n.t('creator_academy_1')}</Text>
+                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>{i18n.t('master_the_art_of_the_vibe_1')}</Text>
                 </View>
               </View>
               <View style={styles.toolRight}>
@@ -330,14 +331,14 @@ const CreatorPortalScreen = ({ navigation }) => {
                   <Ionicons name="pulse-outline" size={22} color="#FF3399" />
                 </View>
                 <View>
-                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>Frequency Pulse</Text>
-                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>Real-time engagement feed</Text>
+                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>{i18n.t('frequency_pulse')}</Text>
+                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>{i18n.t('real_time_engagement_feed')}</Text>
                 </View>
               </View>
               <View style={styles.toolRight}>
                 <View style={styles.liveBadge}>
                   <View style={styles.liveDot} />
-                  <Text style={styles.liveText}>LIVE</Text>
+                  <Text style={styles.liveText}>{i18n.t('live')}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
               </View>
@@ -356,14 +357,14 @@ const CreatorPortalScreen = ({ navigation }) => {
                   <Ionicons name="radio-outline" size={22} color="#00CCFF" />
                 </View>
                 <View>
-                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>Artist Radio</Text>
-                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>Broadcast your neural frequency</Text>
+                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>{i18n.t('artist_radio')}</Text>
+                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>{i18n.t('broadcast_your_neural_frequency')}</Text>
                 </View>
               </View>
               <View style={styles.toolRight}>
                 <View style={[styles.liveBadge, { borderColor: '#00CCFF', backgroundColor: 'rgba(0, 204, 255, 0.1)' }]}>
                   <View style={[styles.liveDot, { backgroundColor: '#00CCFF' }]} />
-                  <Text style={[styles.liveText, { color: '#00CCFF' }]}>BETA</Text>
+                  <Text style={[styles.liveText, { color: '#00CCFF' }]}>{i18n.t('beta')}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
               </View>
@@ -382,8 +383,8 @@ const CreatorPortalScreen = ({ navigation }) => {
                   <Ionicons name="gift-outline" size={22} color="#FFD700" />
                 </View>
                 <View>
-                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>Monetization</Text>
-                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>Unlock rewards & sponsorships</Text>
+                  <Text style={[styles.toolName, { color: colors.textPrimary }]}>{i18n.t('monetization')}</Text>
+                  <Text style={[styles.toolDesc, { color: colors.textSecondary }]}>{i18n.t('unlock_rewards_sponsorships')}</Text>
                 </View>
               </View>
               <View style={styles.toolRight}>
@@ -397,7 +398,7 @@ const CreatorPortalScreen = ({ navigation }) => {
 
             {rules.length > 0 && (
               <>
-                <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginTop: 32 }]}>DIMENSIONAL RULES</Text>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginTop: 32 }]}>{i18n.t('dimensional_rules')}</Text>
                 <View style={[styles.rulesContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                   {rules.map((rule, idx) => (
                     <View key={rule.id} style={[styles.ruleRow, idx === rules.length - 1 && { borderBottomWidth: 0 }]}>
@@ -409,7 +410,7 @@ const CreatorPortalScreen = ({ navigation }) => {
             )}
 
             <View style={styles.footer}>
-              <Text style={[styles.footerText, { color: colors.textMuted }]}>Twin World Creator Program v1.0</Text>
+              <Text style={[styles.footerText, { color: colors.textMuted }]}>{i18n.t('twin_world_creator_program_v1_0')}</Text>
             </View>
           </ScrollView>
         )}

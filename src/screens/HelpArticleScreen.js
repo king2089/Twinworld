@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState } from 'react';
 import { 
   StyleSheet, 
@@ -24,13 +25,13 @@ const HelpArticleScreen = ({ route, navigation }) => {
     setFeedback(isHelpful);
     // In a real app, you'd send this to Supabase
     // await supabase.from('help_article_feedback').insert({ article_id: article.id, is_helpful: isHelpful });
-    Alert.alert('Thank you!', 'Your feedback helps us improve Clover for everyone.');
+    Alert.alert('Thank you!', 'Your feedback helps us improve Twin World for everyone.');
   };
 
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `Check out this help article from Clover: ${article.title}\n\n${article.content.substring(0, 100)}...`,
+        message: `Check out this help article from Twin World: ${article.title}\n\n${article.content.substring(0, 100)}...`,
         title: article.title
       });
     } catch (error) {
@@ -73,9 +74,7 @@ const HelpArticleScreen = ({ route, navigation }) => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Ionicons name="close" size={28} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]} numberOfLines={1}>
-          Help Article
-        </Text>
+        <Text style={[styles.headerTitle, { color: colors.textPrimary }]} numberOfLines={1}>{i18n.t('help_article')}</Text>
         <TouchableOpacity onPress={handleShare} style={styles.backButton}>
           <Ionicons name="share-outline" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
@@ -91,7 +90,7 @@ const HelpArticleScreen = ({ route, navigation }) => {
         </View>
 
         <View style={[styles.feedbackSection, { borderTopColor: colors.border }]}>
-          <Text style={[styles.feedbackTitle, { color: colors.textPrimary }]}>Was this helpful?</Text>
+          <Text style={[styles.feedbackTitle, { color: colors.textPrimary }]}>{i18n.t('was_this_helpful')}</Text>
           <View style={styles.feedbackButtons}>
             <TouchableOpacity 
               style={[
@@ -102,7 +101,7 @@ const HelpArticleScreen = ({ route, navigation }) => {
               onPress={() => handleFeedback(true)}
             >
               <Ionicons name="thumbs-up-outline" size={20} color={feedback === true ? colors.primary : colors.textSecondary} />
-              <Text style={[styles.feedbackBtnText, { color: feedback === true ? colors.primary : colors.textSecondary }]}>Yes</Text>
+              <Text style={[styles.feedbackBtnText, { color: feedback === true ? colors.primary : colors.textSecondary }]}>{i18n.t('yes')}</Text>
             </TouchableOpacity>
             
             <TouchableOpacity 
@@ -114,7 +113,7 @@ const HelpArticleScreen = ({ route, navigation }) => {
               onPress={() => handleFeedback(false)}
             >
               <Ionicons name="thumbs-down-outline" size={20} color={feedback === false ? '#ff453a' : colors.textSecondary} />
-              <Text style={[styles.feedbackBtnText, { color: feedback === false ? '#ff453a' : colors.textSecondary }]}>No</Text>
+              <Text style={[styles.feedbackBtnText, { color: feedback === false ? '#ff453a' : colors.textSecondary }]}>{i18n.t('no')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -123,8 +122,8 @@ const HelpArticleScreen = ({ route, navigation }) => {
           style={[styles.relatedCTA, { backgroundColor: colors.surface, borderColor: colors.border }]}
           onPress={() => navigation.goBack()}
         >
-          <Text style={[styles.relatedText, { color: colors.textSecondary }]}>Still need help?</Text>
-          <Text style={[styles.relatedAction, { color: colors.primary }]}>Browse more articles</Text>
+          <Text style={[styles.relatedText, { color: colors.textSecondary }]}>{i18n.t('still_need_help')}</Text>
+          <Text style={[styles.relatedAction, { color: colors.primary }]}>{i18n.t('browse_more_articles')}</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>

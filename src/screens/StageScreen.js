@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -220,9 +221,9 @@ export default function StageScreen({ navigation }) {
         </TouchableOpacity>
         
         <View style={styles.titleContainer}>
-          <Text style={styles.title}>QUANTUM STAGE</Text>
+          <Text style={styles.title}>{i18n.t('quantum_stage')}</Text>
           <View style={styles.versionBadge}>
-            <Text style={styles.versionText}>SEXTANT V3</Text>
+            <Text style={styles.versionText}>{i18n.t('sextant_v3')}</Text>
           </View>
         </View>
 
@@ -258,12 +259,12 @@ export default function StageScreen({ navigation }) {
             <View style={[styles.auraGlowOuter, { shadowColor: '#00CCFF' }]} />
           </View>
 
-          <Text style={styles.manifestTitle}>NEXT GEN AI TOOLS</Text>
-          <Text style={styles.manifestSubtitle}>SEXTANT ENGINE COMING SOON</Text>
+          <Text style={styles.manifestTitle}>{i18n.t('next_gen_ai_tools')}</Text>
+          <Text style={styles.manifestSubtitle}>{i18n.t('sextant_engine_coming_soon')}</Text>
           
           <View style={styles.statusRow}>
             <View style={styles.pulseIndicator} />
-            <Text style={styles.statusText}>CALIBRATING NEURAL FREQUENCIES</Text>
+            <Text style={styles.statusText}>{i18n.t('calibrating_neural_frequencies')}</Text>
           </View>
         </View>
 
@@ -274,24 +275,24 @@ export default function StageScreen({ navigation }) {
               <LinearGradient colors={['rgba(0, 204, 255, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
               <View style={styles.cardHeader}>
                 <MaterialCommunityIcons name="sine-wave" size={20} color="#00CCFF" />
-                <Text style={styles.cardTitle}>CORE TELEMETRY INSPECT</Text>
+                <Text style={styles.cardTitle}>{i18n.t('core_telemetry_inspect')}</Text>
               </View>
               <View style={styles.telemetryGrid}>
                 <View style={styles.telemetryRow}>
-                  <Text style={styles.telemetryLabel}>Dimensional Synapses</Text>
+                  <Text style={styles.telemetryLabel}>{i18n.t('dimensional_synapses')}</Text>
                   <Text style={styles.telemetryValue}>{(84.2 + (telemetryTick % 5) * 0.13).toFixed(2)} TF/s</Text>
                 </View>
                 <View style={styles.telemetryRow}>
-                  <Text style={styles.telemetryLabel}>Spatial Latency</Text>
+                  <Text style={styles.telemetryLabel}>{i18n.t('spatial_latency')}</Text>
                   <Text style={styles.telemetryValue}>{12 + (telemetryTick % 3)} ms</Text>
                 </View>
                 <View style={styles.telemetryRow}>
-                  <Text style={styles.telemetryLabel}>Engine Frequency</Text>
+                  <Text style={styles.telemetryLabel}>{i18n.t('engine_frequency')}</Text>
                   <Text style={styles.telemetryValue}>{(998.4 + telemetryTick * 0.15).toFixed(1)} MHz</Text>
                 </View>
                 <View style={styles.telemetryRow}>
-                  <Text style={styles.telemetryLabel}>VIP Priority Queue</Text>
-                  <Text style={[styles.telemetryValue, { color: '#FF3399' }]}>STAGE_GATE_2026</Text>
+                  <Text style={styles.telemetryLabel}>{i18n.t('vip_priority_queue')}</Text>
+                  <Text style={[styles.telemetryValue, { color: '#FF3399' }]}>{i18n.t('stage_gate_2026')}</Text>
                 </View>
               </View>
             </BlurView>
@@ -299,7 +300,7 @@ export default function StageScreen({ navigation }) {
         )}
 
         {/* ─── STAGE MODULE CHOOSER ─── */}
-        <Text style={styles.sectionTitle}>PREVIEW SYSTEM MODULES</Text>
+        <Text style={styles.sectionTitle}>{i18n.t('preview_system_modules')}</Text>
         <View style={styles.pillsRow}>
           {[
             { id: 'video', label: 'DREAMINA 3.0', icon: 'movie-filter-outline', color: '#00CCFF' },
@@ -327,10 +328,8 @@ export default function StageScreen({ navigation }) {
               <View style={styles.briefIconBox}>
                 <Ionicons name="videocam" size={28} color="#00CCFF" />
               </View>
-              <Text style={styles.briefTitle}>Dreamina Video Synthesis 3.0</Text>
-              <Text style={styles.briefDesc}>
-                Render ultra high-resolution, cinema-grade social scenes directly inside your Twin World timeline. Merges character physics with contextual spatial environment maps.
-              </Text>
+              <Text style={styles.briefTitle}>{i18n.t('dreamina_video_synthesis_3_0')}</Text>
+              <Text style={styles.briefDesc}>{i18n.t('render_ultra_high_resolution_cinema_grad')}</Text>
             </View>
           )}
 
@@ -339,10 +338,8 @@ export default function StageScreen({ navigation }) {
               <View style={styles.briefIconBox}>
                 <MaterialCommunityIcons name="waveform" size={28} color="#FF3399" />
               </View>
-              <Text style={styles.briefTitle}>Neural Acoustic Voice Sync</Text>
-              <Text style={styles.briefDesc}>
-                Perfectly sync vocal tracks, ambient frequencies, and custom scores with your generated scenes. Dynamic reverb matching based on spatial grid coordinates.
-              </Text>
+              <Text style={styles.briefTitle}>{i18n.t('neural_acoustic_voice_sync')}</Text>
+              <Text style={styles.briefDesc}>{i18n.t('perfectly_sync_vocal_tracks_ambient_freq')}</Text>
             </View>
           )}
 
@@ -351,10 +348,8 @@ export default function StageScreen({ navigation }) {
               <View style={styles.briefIconBox}>
                 <MaterialCommunityIcons name="face-recognition" size={28} color="#7B2FFF" />
               </View>
-              <Text style={styles.briefTitle}>Deep Aura Live Lipsync</Text>
-              <Text style={styles.briefDesc}>
-                Convert high-resolution facial meshes into custom fully-articulated digital avatars. Complete with high-fidelity micro-expressions and identity sync triggers.
-              </Text>
+              <Text style={styles.briefTitle}>{i18n.t('deep_aura_live_lipsync')}</Text>
+              <Text style={styles.briefDesc}>{i18n.t('convert_high_resolution_facial_meshes_in')}</Text>
             </View>
           )}
         </BlurView>
@@ -363,14 +358,14 @@ export default function StageScreen({ navigation }) {
         <BlurView intensity={10} style={styles.requirementPanel}>
           <View style={styles.requirementHeader}>
             <MaterialCommunityIcons name="shield-account" size={18} color="#FFD700" style={{ marginRight: 6 }} />
-            <Text style={styles.requirementTitle}>VIP Tester Gate</Text>
+            <Text style={styles.requirementTitle}>{i18n.t('vip_tester_gate')}</Text>
           </View>
           <Text style={styles.requirementDesc}>
-            Users with <Text style={{ color: '#00CCFF', fontWeight: '800' }}>2,000+ followers</Text> are granted auto-tester access. Otherwise, requests route to the Owner Hub for manual evaluation.
+            Users with <Text style={{ color: '#00CCFF', fontWeight: '800' }}>{i18n.t('2_000_followers')}</Text> are granted auto-tester access. Otherwise, requests route to the Owner Hub for manual evaluation.
           </Text>
           <View style={styles.progressBarWrapper}>
             <View style={styles.progressLabelRow}>
-              <Text style={styles.progressLabel}>Your Followers</Text>
+              <Text style={styles.progressLabel}>{i18n.t('your_followers')}</Text>
               <Text style={styles.progressValue}>
                 {isOwnerOrDev ? 'Bypassed (VIP Developer)' : `${followerCount.toLocaleString()} / 2,000`}
               </Text>

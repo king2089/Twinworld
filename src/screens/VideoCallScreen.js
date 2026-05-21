@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   View, 
@@ -29,7 +30,7 @@ import { useAgoraLive } from '../hooks/useAgoraLive';
 import { CameraView } from 'expo-camera';
 import { notificationService } from '../services/notificationService';
 import { supabase } from '../utils/supabase';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import QuickGiftStrip from '../components/QuickGiftStrip';
 import LikeParticleBurst from '../components/LikeParticleBurst';
 import { useWalletStore } from '../store/useWalletStore';
@@ -758,7 +759,7 @@ const VideoCallScreen = ({ route, navigation }) => {
         <BlurView intensity={90} tint="dark" style={styles.giftSheetBlur}>
           {/* Header & Wallet Coins */}
           <View style={styles.giftSheetHeader}>
-            <Text style={styles.giftSheetTitle}>Send Live Gift</Text>
+            <Text style={styles.giftSheetTitle}>{i18n.t('send_live_gift')}</Text>
             <View style={styles.walletBalanceContainer}>
               <MaterialCommunityIcons name="coin" size={16} color="#FFD700" />
               <Text style={styles.walletBalanceText}>{coins ?? 0} Coins</Text>
@@ -806,7 +807,7 @@ const VideoCallScreen = ({ route, navigation }) => {
             style={styles.closeGiftBtn} 
             onPress={() => setShowGifts(false)}
           >
-            <Text style={styles.closeGiftText}>Close</Text>
+            <Text style={styles.closeGiftText}>{i18n.t('close')}</Text>
           </TouchableOpacity>
         </BlurView>
       </Animated.View>
@@ -879,7 +880,7 @@ const VideoCallScreen = ({ route, navigation }) => {
         ) : (
           <View style={[styles.syncBarContainer, { top: insets.top + 10 }]}>
             <View style={styles.syncBarHeader}>
-              <Text style={styles.syncLabel}>NEURAL SYNC</Text>
+              <Text style={styles.syncLabel}>{i18n.t('neural_sync')}</Text>
               <Animated.Text style={[styles.syncPercent, useAnimatedStyle(() => ({
                 color: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
               }))]}>
@@ -912,7 +913,7 @@ const VideoCallScreen = ({ route, navigation }) => {
         <Animated.View style={[{ top: insets.top + 60, position: 'absolute', left: 16 }, cleanModeTopStyle]}>
           <TouchableOpacity style={styles.claimXpButton} activeOpacity={0.8}>
             <MaterialCommunityIcons name="crown" size={16} color="#FFD700" />
-            <Text style={styles.claimXpText}>Claim XP</Text>
+            <Text style={styles.claimXpText}>{i18n.t('claim_xp')}</Text>
           </TouchableOpacity>
         </Animated.View>
       )}
@@ -986,7 +987,7 @@ const VideoCallScreen = ({ route, navigation }) => {
           {/* Guidelines Box */}
           <BlurView intensity={25} tint="dark" style={styles.guidelineBox}>
             <Text style={styles.guidelineText}>
-              Welcome to live chat! Remember to guard your privacy and abide by our community guidelines. <Text style={styles.learnMoreText}>Learn more</Text>
+              Welcome to live chat! Remember to guard your privacy and abide by our community guidelines. <Text style={styles.learnMoreText}>{i18n.t('learn_more')}</Text>
             </Text>
           </BlurView>
 
@@ -999,10 +1000,10 @@ const VideoCallScreen = ({ route, navigation }) => {
             >
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <MaterialCommunityIcons name="hand-wave" size={18} color="#FFD700" style={{ marginRight: 8 }} />
-                <Text style={styles.sayHiText}>Say "hi" in the live chat</Text>
+                <Text style={styles.sayHiText}>{i18n.t('say_hi_in_the_live_chat')}</Text>
               </View>
               <View style={styles.sayHiSendBtn}>
-                <Text style={styles.sayHiSendText}>Send</Text>
+                <Text style={styles.sayHiSendText}>{i18n.t('send')}</Text>
               </View>
             </TouchableOpacity>
 
@@ -1039,7 +1040,7 @@ const VideoCallScreen = ({ route, navigation }) => {
               style={styles.bottomInputBarGradient}
             >
               <Ionicons name="chatbubble-ellipses-outline" size={16} color="rgba(100,200,255,0.8)" style={{ marginRight: 8 }} />
-              <Text style={styles.bottomInputPlaceholder}>Say something...</Text>
+              <Text style={styles.bottomInputPlaceholder}>{i18n.t('say_something')}</Text>
               <Ionicons name="happy-outline" size={18} color="rgba(255,120,200,0.8)" />
             </LinearGradient>
           </TouchableOpacity>
@@ -1204,7 +1205,7 @@ const VideoCallScreen = ({ route, navigation }) => {
       {showSettings && (
         <View style={styles.settingsOverlay}>
           <BlurView intensity={90} tint="dark" style={styles.settingsCard}>
-             <Text style={styles.settingsTitle}>SENTIENT ADJUSTMENTS</Text>
+             <Text style={styles.settingsTitle}>{i18n.t('sentient_adjustments')}</Text>
              
              <TouchableOpacity 
                style={styles.settingsItem}
@@ -1216,7 +1217,7 @@ const VideoCallScreen = ({ route, navigation }) => {
                }}
              >
                <MaterialCommunityIcons name="face-recognition" size={24} color={isBeautyEnabled ? '#00CCFF' : '#fff'} />
-               <Text style={styles.settingsItemText}>BEAUTY FILTERS</Text>
+               <Text style={styles.settingsItemText}>{i18n.t('beauty_filters')}</Text>
                <View style={[styles.toggleSmall, { backgroundColor: isBeautyEnabled ? '#00CCFF' : 'rgba(255,255,255,0.1)' }]} />
              </TouchableOpacity>
 
@@ -1230,7 +1231,7 @@ const VideoCallScreen = ({ route, navigation }) => {
                }}
              >
                <MaterialCommunityIcons name="blur" size={24} color={isBgBlurEnabled ? '#FF3399' : '#fff'} />
-               <Text style={styles.settingsItemText}>BACKGROUND BLUR</Text>
+               <Text style={styles.settingsItemText}>{i18n.t('background_blur')}</Text>
                <View style={[styles.toggleSmall, { backgroundColor: isBgBlurEnabled ? '#FF3399' : 'rgba(255,255,255,0.1)' }]} />
              </TouchableOpacity>
 
@@ -1242,7 +1243,7 @@ const VideoCallScreen = ({ route, navigation }) => {
                }}
              >
                <MaterialCommunityIcons name="camera-flip" size={24} color="#fff" />
-               <Text style={styles.settingsItemText}>FLIP CAMERA</Text>
+               <Text style={styles.settingsItemText}>{i18n.t('flip_camera')}</Text>
              </TouchableOpacity>
 
              <TouchableOpacity 
@@ -1250,11 +1251,11 @@ const VideoCallScreen = ({ route, navigation }) => {
                onPress={handleCaptureManifestation}
              >
                <MaterialCommunityIcons name="camera-iris" size={24} color="#00FF99" />
-               <Text style={styles.settingsItemText}>CAPTURE MOMENT</Text>
+               <Text style={styles.settingsItemText}>{i18n.t('capture_moment')}</Text>
              </TouchableOpacity>
 
              <TouchableOpacity style={styles.closeSettingsBtn} onPress={() => setShowSettings(false)}>
-                <Text style={styles.closeSettingsText}>DISMISS</Text>
+                <Text style={styles.closeSettingsText}>{i18n.t('dismiss')}</Text>
              </TouchableOpacity>
           </BlurView>
         </View>

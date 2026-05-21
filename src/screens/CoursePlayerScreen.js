@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { 
@@ -107,7 +108,7 @@ const CoursePlayerScreen = ({ route, navigation }) => {
       {isLoading && (
         <View style={[StyleSheet.absoluteFill, styles.loadingOverlay]}>
           <ActivityIndicator size="large" color="#00CCFF" />
-          <Text style={styles.loadingText}>SYNCHRONIZING VIBE...</Text>
+          <Text style={styles.loadingText}>{i18n.t('synchronizing_vibe')}</Text>
         </View>
       )}
 

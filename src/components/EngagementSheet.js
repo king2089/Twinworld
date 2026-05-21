@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect } from 'react';
 import { DEFAULT_AVATAR } from '../constants/media';
 import { 
@@ -415,7 +416,7 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
                ) : currentType === 'gifts' ? (
                  <View style={styles.flex}>
                    <View style={styles.giftHeader}>
-                     <Text style={[styles.balanceLabel, { color: colors.textMuted }]}>YOUR BALANCE</Text>
+                     <Text style={[styles.balanceLabel, { color: colors.textMuted }]}>{i18n.t('your_balance')}</Text>
                      <Text style={[styles.balanceValue, { color: '#00CCFF' }]}>${walletBalance.toFixed(2)}</Text>
                    </View>
                    <ScrollView contentContainerStyle={styles.giftScroll}>
@@ -434,7 +435,7 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
                      </View>
                    </ScrollView>
                    <TouchableOpacity style={styles.rechargeBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onClose(); }}>
-                     <Text style={styles.rechargeBtnText}>RECHARGE WALLET</Text>
+                     <Text style={styles.rechargeBtnText}>{i18n.t('recharge_wallet')}</Text>
                    </TouchableOpacity>
                  </View>
                ) : currentType === 'more_menu' ? (

@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
@@ -161,7 +163,7 @@ const NodeItem = ({ node, onDisconnect }) => {
       </View>
       <View style={styles.nodeInfo}>
         <Text style={styles.nodeName}>{node.node_name.toUpperCase()}</Text>
-        <Text style={styles.nodeSync}>LAST SYNC: {new Date(node.last_sync).toLocaleTimeString()}</Text>
+        <Text style={styles.nodeSync}>LAST SYNC: {formatSmartTime(node.last_sync)}</Text>
       </View>
       <View style={[styles.activeStatus, { backgroundColor: node.is_active ? '#00FF9922' : '#FF339922' }]}>
         <View style={[styles.statusDotSmall, { backgroundColor: node.is_active ? '#00FF99' : '#FF3399' }]} />
@@ -285,10 +287,10 @@ const FrequencyPulseScreen = ({ navigation }) => {
               style={[styles.followBtn, { backgroundColor: vibe.primary }]}
               onPress={() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)}
             >
-              <Text style={styles.followBtnText}>Sync Back</Text>
+              <Text style={styles.followBtnText}>{i18n.t('sync_back')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.ignoreBtn, { borderColor: colors.border }]}>
-              <Text style={[styles.ignoreBtnText, { color: colors.textMuted }]}>View Profile</Text>
+              <Text style={[styles.ignoreBtnText, { color: colors.textMuted }]}>{i18n.t('view_profile')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -300,7 +302,7 @@ const FrequencyPulseScreen = ({ navigation }) => {
     if (activeFilter === 'nodes') {
       return (
         <ScrollView style={styles.nodesSection} showsVerticalScrollIndicator={false}>
-          <Text style={styles.sectionHeader}>SYNCHRONIZED NODES</Text>
+          <Text style={styles.sectionHeader}>{i18n.t('synchronized_nodes')}</Text>
           {nodes.map(node => (
             <NodeItem 
               key={node.id} 
@@ -314,7 +316,7 @@ const FrequencyPulseScreen = ({ navigation }) => {
           {nodes.length === 0 && (
             <View style={styles.emptyContainer}>
               <Ionicons name="hardware-chip-outline" size={48} color="rgba(255,255,255,0.1)" />
-              <Text style={styles.emptyText}>No frequency nodes detected.</Text>
+              <Text style={styles.emptyText}>{i18n.t('no_frequency_nodes_detected')}</Text>
             </View>
           )}
           <View style={{ height: insets.bottom + (isMiniPlayerVisible ? 220 : 100) }} />
@@ -350,12 +352,12 @@ const FrequencyPulseScreen = ({ navigation }) => {
             <View style={styles.headerStatsRow}>
               <View style={styles.headerStatNode}>
                 <Text style={[styles.headerStatValue, { color: '#fff' }]}>{unreadCount}</Text>
-                <Text style={[styles.headerStatLabel, { color: 'rgba(255,255,255,0.4)' }]}>NEW PULSES</Text>
+                <Text style={[styles.headerStatLabel, { color: 'rgba(255,255,255,0.4)' }]}>{i18n.t('new_pulses')}</Text>
               </View>
               <View style={styles.headerStatDivider} />
               <View style={styles.headerStatNode}>
                 <Text style={[styles.headerStatValue, { color: '#fff' }]}>{notifications.length}</Text>
-                <Text style={[styles.headerStatLabel, { color: 'rgba(255,255,255,0.4)' }]}>TOTAL PULSES</Text>
+                <Text style={[styles.headerStatLabel, { color: 'rgba(255,255,255,0.4)' }]}>{i18n.t('total_pulses')}</Text>
               </View>
             </View>
           </View>
@@ -363,7 +365,7 @@ const FrequencyPulseScreen = ({ navigation }) => {
         ListEmptyComponent={() => (
           <View style={styles.emptyContainer}>
             <Ionicons name="pulse" size={64} color="rgba(255,255,255,0.1)" />
-            <Text style={[styles.emptyText, { color: 'rgba(255,255,255,0.4)' }]}>No frequency pulses detected.</Text>
+            <Text style={[styles.emptyText, { color: 'rgba(255,255,255,0.4)' }]}>{i18n.t('no_frequency_pulses_detected')}</Text>
           </View>
         )}
       />
@@ -401,7 +403,7 @@ const FrequencyPulseScreen = ({ navigation }) => {
             <Ionicons name="chevron-back" size={28} color={colors.textPrimary} />
           </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: '#fff' }]}>
-            FREQUENCY <Text style={{ color: vibe.primary }}>HUB</Text>
+            FREQUENCY <Text style={{ color: vibe.primary }}>{i18n.t('hub')}</Text>
           </Text>
           <TouchableOpacity 
             style={styles.headerAction}
@@ -422,7 +424,7 @@ const FrequencyPulseScreen = ({ navigation }) => {
             <Text style={[styles.intensityValue, { color: intensity > 0.5 ? '#FF3399' : '#00CCFF' }]}>
               {Math.round(intensity * 100)}%
             </Text>
-            <Text style={[styles.intensityLabel, { color: colors.textMuted }]}>NEURAL INTENSITY</Text>
+            <Text style={[styles.intensityLabel, { color: colors.textMuted }]}>{i18n.t('neural_intensity')}</Text>
           </View>
         </View>
 

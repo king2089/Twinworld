@@ -1,6 +1,7 @@
 import { API_KEYS } from '../config/apiKeys';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
-import { Directory, File, cacheDirectory } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
+import { cacheDirectory } from 'expo-file-system/legacy';
 import base64 from 'react-native-base64';
 import * as Speech from 'expo-speech';
 

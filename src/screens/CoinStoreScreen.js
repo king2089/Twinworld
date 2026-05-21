@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Dimensions, Alert, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -74,26 +75,26 @@ const CoinStoreScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>TWIN BANK</Text>
+          <Text style={styles.headerTitle}>{i18n.t('twin_bank')}</Text>
           <View style={{ width: 40 }} />
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
           <NeuralBlur intensity={40} tint="dark" style={styles.walletCard}>
             <View style={styles.walletInfo}>
-              <Text style={styles.walletLabel}>CURRENT BALANCE</Text>
+              <Text style={styles.walletLabel}>{i18n.t('current_balance')}</Text>
               <View style={styles.coinRow}>
                 <MaterialCommunityIcons name="molecule" size={32} color={vibe.primary} />
                 <Text style={styles.coinValue}>{coins.toLocaleString()}</Text>
               </View>
             </View>
             <TouchableOpacity style={styles.historyBtn} onPress={() => navigation.navigate('WalletHistory')}>
-              <Text style={styles.historyText}>Ledger</Text>
+              <Text style={styles.historyText}>{i18n.t('ledger')}</Text>
               <Ionicons name="receipt-outline" size={16} color="rgba(255,255,255,0.6)" />
             </TouchableOpacity>
           </NeuralBlur>
 
-          <Text style={styles.sectionTitle}>SELECT PACK</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('select_pack')}</Text>
 
           {COIN_PACKS.map((pack) => (
             <TouchableOpacity 
@@ -116,11 +117,11 @@ const CoinStoreScreen = ({ navigation }) => {
                 <View style={styles.packRight}>
                   {pack.popular && (
                     <LinearGradient colors={[vibe.primary, vibe.secondary]} style={styles.popularBadge}>
-                      <Text style={styles.popularText}>PEAK SYNERGY</Text>
+                      <Text style={styles.popularText}>{i18n.t('peak_synergy')}</Text>
                     </LinearGradient>
                   )}
                   <View style={styles.priceContainer}>
-                    <Text style={styles.priceLabel}>MANIFEST FOR</Text>
+                    <Text style={styles.priceLabel}>{i18n.t('manifest_for')}</Text>
                     <Text style={[styles.priceText, { color: vibe.secondary }]}>${pack.price}</Text>
                   </View>
                 </View>
@@ -132,22 +133,22 @@ const CoinStoreScreen = ({ navigation }) => {
              <TouchableOpacity style={styles.nativePayBtn} onPress={() => Alert.alert('APPLE PAY', 'Ready for manifestation.')}>
                 <BlurView intensity={20} tint="light" style={styles.nativePayBlur}>
                    <MaterialCommunityIcons name="apple" size={20} color="#fff" />
-                   <Text style={styles.nativePayText}>Apple Pay</Text>
+                   <Text style={styles.nativePayText}>{i18n.t('apple_pay')}</Text>
                 </BlurView>
              </TouchableOpacity>
              <TouchableOpacity style={styles.nativePayBtn} onPress={() => Alert.alert('GOOGLE PAY', 'Ready for manifestation.')}>
                 <BlurView intensity={20} tint="light" style={styles.nativePayBlur}>
                    <MaterialCommunityIcons name="google" size={18} color="#fff" />
-                   <Text style={styles.nativePayText}>Google Pay</Text>
+                   <Text style={styles.nativePayText}>{i18n.t('google_pay')}</Text>
                 </BlurView>
              </TouchableOpacity>
           </View>
 
           <View style={styles.footer}>
-            <Text style={styles.footerText}>Secure transaction authorized by Neural Link Security Protocol.</Text>
+            <Text style={styles.footerText}>{i18n.t('secure_transaction_authorized_by_neural_')}</Text>
             <View style={styles.stripeRow}>
               <MaterialCommunityIcons name="shield-check" size={14} color="rgba(255,255,255,0.4)" />
-              <Text style={styles.stripeText}>Encrypted via Stripe Gateway</Text>
+              <Text style={styles.stripeText}>{i18n.t('encrypted_via_stripe_gateway')}</Text>
             </View>
           </View>
         </ScrollView>
@@ -156,7 +157,7 @@ const CoinStoreScreen = ({ navigation }) => {
       {loading && (
         <View style={styles.loaderOverlay}>
           <ActivityIndicator size="large" color={vibe.primary} />
-          <Text style={styles.loaderText}>MANIFESTING CREDITS...</Text>
+          <Text style={styles.loaderText}>{i18n.t('manifesting_credits')}</Text>
         </View>
       )}
     </View>

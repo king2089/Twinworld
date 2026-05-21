@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { 
@@ -153,8 +155,8 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
           <View style={[StyleSheet.absoluteFill, styles.calibrationOverlay]}>
             <BlurView intensity={30} tint="dark" style={styles.calibrationBlur}>
               <Ionicons name="pulse" size={24} color="#00CCFF" />
-              <Text style={styles.calibrationText}>NEURAL CALIBRATION IN PROGRESS</Text>
-              <Text style={styles.calibrationSubText}>Awaiting first dimensional vibration...</Text>
+              <Text style={styles.calibrationText}>{i18n.t('neural_calibration_in_progress')}</Text>
+              <Text style={styles.calibrationSubText}>{i18n.t('awaiting_first_dimensional_vibration')}</Text>
             </BlurView>
           </View>
         )}
@@ -192,7 +194,7 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>DEEP <Text style={styles.accentText}>ANALYTICS</Text></Text>
+          <Text style={styles.headerTitle}>DEEP <Text style={styles.accentText}>{i18n.t('analytics')}</Text></Text>
           <TouchableOpacity 
             style={styles.refreshButtonWrapper} 
             onPress={handleRefresh}
@@ -236,7 +238,7 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
             <View style={styles.cardHeader}>
               <View>
                 <View style={styles.liveIndicatorRow}>
-                  <Text style={styles.cardLabel}>NEURAL WAVEFORM • <Text style={{ color: '#34C759' }}>LIVE</Text></Text>
+                  <Text style={styles.cardLabel}>NEURAL WAVEFORM • <Text style={{ color: '#34C759' }}>{i18n.t('live')}</Text></Text>
                   {deepAnalytics.spikeDetection?.has_any_spike && (
                     <LinearGradient
                       colors={['#FF3399', '#7B2FFF']}
@@ -244,7 +246,7 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
                       style={styles.surgeBadge}
                     >
                       <MaterialCommunityIcons name="lightning-bolt" size={10} color="#fff" />
-                      <Text style={styles.surgeText}>SURGE DETECTED</Text>
+                      <Text style={styles.surgeText}>{i18n.t('surge_detected')}</Text>
                     </LinearGradient>
                   )}
                 </View>
@@ -263,7 +265,7 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
                 )}
 
                 <Text style={styles.syncTimestamp}>
-                  Last Synced: {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  Last Synced: {formatSmartTime()}
                 </Text>
               </View>
               <View style={styles.velocityBadge}>
@@ -281,14 +283,14 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
                 <Text style={styles.nodeValue}>
                   {deepAnalytics.liveFeed.length > 0 ? (deepAnalytics.liveFeed[deepAnalytics.liveFeed.length - 1]?.completion_rate || 0).toFixed(1) : '0'}%
                 </Text>
-                <Text style={styles.nodeLabel}>COMPLETION RATE</Text>
+                <Text style={styles.nodeLabel}>{i18n.t('completion_rate')}</Text>
               </View>
               <View style={styles.footerDivider} />
               <View style={styles.footerNode}>
                 <Text style={styles.nodeValue}>
                   {deepAnalytics.liveFeed.length > 0 ? (deepAnalytics.liveFeed[deepAnalytics.liveFeed.length - 1]?.avg_watch_seconds || 0).toFixed(1) : '0'}s
                 </Text>
-                <Text style={styles.nodeLabel}>AVG WATCH TIME</Text>
+                <Text style={styles.nodeLabel}>{i18n.t('avg_watch_time')}</Text>
               </View>
               <View style={styles.footerDivider} />
               <View style={styles.footerNode}>
@@ -298,7 +300,7 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
                     {deepAnalytics.liveFeed.length > 0 ? deepAnalytics.liveFeed[deepAnalytics.liveFeed.length - 1]?.active_users : '0'}
                   </Text>
                 </View>
-                <Text style={styles.nodeLabel}>LIVE USERS</Text>
+                <Text style={styles.nodeLabel}>{i18n.t('live_users')}</Text>
               </View>
             </View>
           </BlurView>
@@ -306,7 +308,7 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
           {/* Currently Vibrating Section */}
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>CURRENTLY VIBRATING</Text>
+              <Text style={styles.sectionTitle}>{i18n.t('currently_vibrating')}</Text>
               <MaterialCommunityIcons name="broadcast" size={16} color="#34C759" />
             </View>
             {deepAnalytics.activeVideos.map((video) => (
@@ -334,7 +336,7 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
             ))}
             {deepAnalytics.activeVideos.length === 0 && (
               <View style={styles.emptyActiveState}>
-                <Text style={styles.emptyActiveText}>Scanning for live engagement...</Text>
+                <Text style={styles.emptyActiveText}>{i18n.t('scanning_for_live_engagement')}</Text>
               </View>
             )}
           </View>
@@ -433,8 +435,8 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
                 <View style={styles.aiInsightContent}>
                    <MaterialCommunityIcons name="auto-fix" size={24} color="#00CCFF" />
                    <View>
-                     <Text style={styles.aiInsightTitle}>GENERATE NEURAL INSIGHT</Text>
-                     <Text style={styles.aiInsightSubtitle}>Consult the Twin AI about your dimension.</Text>
+                     <Text style={styles.aiInsightTitle}>{i18n.t('generate_neural_insight')}</Text>
+                     <Text style={styles.aiInsightSubtitle}>{i18n.t('consult_the_twin_ai_about_your_dimension')}</Text>
                    </View>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color="#00CCFF" />
@@ -445,9 +447,9 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
           {/* Community Ecosystem Section */}
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>ACTIVE NODES (SUPERFANS)</Text>
+              <Text style={styles.sectionTitle}>{i18n.t('active_nodes_superfans')}</Text>
               <TouchableOpacity>
-                <Text style={styles.seeAllText}>VIEW ALL</Text>
+                <Text style={styles.seeAllText}>{i18n.t('view_all')}</Text>
               </TouchableOpacity>
             </View>
             <BlurView intensity={20} tint="dark" style={styles.ecosystemCard}>
@@ -473,13 +475,13 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
               ))}
               {deepAnalytics.topFans.length === 0 && (
                 <View style={styles.emptyEcosystem}>
-                  <Text style={styles.emptyEcosystemText}>Ecosystem forming... waiting for first nodes.</Text>
+                  <Text style={styles.emptyEcosystemText}>{i18n.t('ecosystem_forming_waiting_for_first_node')}</Text>
                 </View>
               )}
             </BlurView>
 
             <View style={styles.frequencyMapContainer}>
-              <Text style={styles.mapTitle}>ENGAGEMENT FREQUENCY MAP</Text>
+              <Text style={styles.mapTitle}>{i18n.t('engagement_frequency_map')}</Text>
               <View style={styles.heatmap}>
                 {[...Array(24)].map((_, i) => {
                   const opacity = 0.1 + (Math.random() * 0.8);
@@ -500,20 +502,20 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
                 })}
               </View>
               <View style={styles.mapLegend}>
-                <Text style={styles.legendText}>LOWER INTENSITY</Text>
+                <Text style={styles.legendText}>{i18n.t('lower_intensity')}</Text>
                 <LinearGradient
                   colors={['rgba(255,255,255,0.1)', '#00CCFF', '#FF3399']}
                   start={{x:0, y:0}} end={{x:1, y:0}}
                   style={styles.legendGradient}
                 />
-                <Text style={styles.legendText}>PEAK SURGE</Text>
+                <Text style={styles.legendText}>{i18n.t('peak_surge')}</Text>
               </View>
             </View>
           </View>
 
           {/* Live Data Feed */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>LIVE DATA FEED</Text>
+            <Text style={styles.sectionTitle}>{i18n.t('live_data_feed')}</Text>
             {notifications.slice(0, 5).map((n) => {
               const getTimeAgo = (date) => {
                 const seconds = Math.floor((new Date() - new Date(date)) / 1000);
@@ -561,7 +563,7 @@ const CreatorAnalyticsScreen = ({ navigation }) => {
             })}
             {notifications.length === 0 && (
               <View style={styles.emptyFeed}>
-                <Text style={styles.emptyFeedText}>Awaiting neural transmissions...</Text>
+                <Text style={styles.emptyFeedText}>{i18n.t('awaiting_neural_transmissions')}</Text>
               </View>
             )}
           </View>

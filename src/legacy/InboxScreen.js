@@ -1,3 +1,4 @@
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
   View, 
@@ -413,7 +414,7 @@ const InboxScreen = ({ navigation }) => {
                 {getActionText()}
               </Text>
               <Text style={[styles.activityTime, { color: colors.textMuted }]}>
-                {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }).toUpperCase()}
+                {formatSmartTime(item.created_at).toUpperCase()}
               </Text>
             </View>
           </View>

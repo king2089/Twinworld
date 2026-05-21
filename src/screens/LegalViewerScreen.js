@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,9 +20,9 @@ const LegalViewerScreen = ({ navigation, route }) => {
           subtitle: 'Dimensional Usage Protocol',
           color: '#FF3399',
           content: [
-            { h: '1. Acceptance of Terms', p: 'By syncing your neural node with the Clover 2.0 platform, you agree to abide by these Dimensional Usage Protocols.' },
+            { h: '1. Acceptance of Terms', p: 'By syncing your neural node with the Twin World 2.0 platform, you agree to abide by these Dimensional Usage Protocols.' },
             { h: '2. Identity Integrity', p: 'Users are responsible for maintaining the security of their Portal and all kinetic transmissions shared through their node.' },
-            { h: '3. Content Frequency', p: 'Clover 2.0 is a platform for authentic self-expression. You retain ownership of the vibrations you create, but grant us a license to sync them across the network.' },
+            { h: '3. Content Frequency', p: 'Twin World 2.0 is a platform for authentic self-expression. You retain ownership of the vibrations you create, but grant us a license to sync them across the network.' },
             { h: '4. Neural Monetization', p: 'Earnings from vibe rewards are calculated based on verified engagement nodes. Payouts are established through our Stripe handshake and are subject to verification and minimum threshold protocols.' }
           ]
         };
@@ -95,13 +96,9 @@ const LegalViewerScreen = ({ navigation, route }) => {
           
           <View style={styles.footer}>
             <Ionicons name="shield-checkmark" size={40} color={data.color} style={{ marginBottom: 15, opacity: 0.5 }} />
-            <Text style={styles.footerText}>
-              Last Calibration: May 2024
-            </Text>
+            <Text style={styles.footerText}>{i18n.t('last_calibration_may_2024')}</Text>
 
-            <Text style={styles.footerSubtext}>
-              Twin World Security Protocol v2.0
-            </Text>
+            <Text style={styles.footerSubtext}>{i18n.t('twin_world_security_protocol_v2_0')}</Text>
           </View>
         </BlurView>
       </ScrollView>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
  // import React, { useEffect, useRef } from 'react';
  // import { 
 // import { 
@@ -148,7 +149,7 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
 
           {/* Header */}
           <View style={styles.headerV2}>
-            <Text style={[styles.titleV2, { color: colors.textPrimary }]}>Portal Settings</Text>
+            <Text style={[styles.titleV2, { color: colors.textPrimary }]}>{i18n.t('portal_settings')}</Text>
             <View style={[styles.headerAuraV2, { backgroundColor: colors.accent, shadowColor: colors.accent }]} />
           </View>
 
@@ -178,9 +179,9 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
               </TouchableOpacity>
             </LinearGradient>
 
-            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>PERSONAL DIMENSION</Text>
+            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>{i18n.t('personal_dimension')}</Text>
             <View style={[styles.vibeSelectorV2, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.vibeLabelV2, { color: colors.textSecondary }]}>IDENTITY COLOR AURA</Text>
+              <Text style={[styles.vibeLabelV2, { color: colors.textSecondary }]}>{i18n.t('identity_color_aura')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.colorScrollV2}>
                 {['#FF3399', '#00CCFF', '#7B2FFF', '#FFD700', '#FF2D55', '#FFFFFF'].map((color) => (
                   <TouchableOpacity 
@@ -203,7 +204,7 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
               </ScrollView>
             </View>
 
-            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>SECURITY & PRIVACY</Text>
+            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>{i18n.t('security_privacy')}</Text>
             <SettingItem icon="shield-outline" label="Privacy Vault" action={() => {}} />
             <SettingItem 
               icon="eye-off-outline" 
@@ -213,7 +214,7 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
             />
             <SettingItem icon="notifications-outline" label="Frequency Pulse" action={() => {}} />
             
-            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>CREATOR ECOSYSTEM</Text>
+            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>{i18n.t('creator_ecosystem')}</Text>
             <SettingItem 
               icon="sparkles-outline" 
               label="Creators Program" 
@@ -227,13 +228,13 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
                     </Text>
                   </View>
                 ) : (
-                  <BlurView intensity={20} tint="dark" style={styles.newBadgeV2}><Text style={styles.newBadgeTextV2}>NEW</Text></BlurView>
+                  <BlurView intensity={20} tint="dark" style={styles.newBadgeV2}><Text style={styles.newBadgeTextV2}>{i18n.t('new')}</Text></BlurView>
                 )
               }
             />
             <SettingItem icon="stats-chart-outline" label="Creator Analytics" action={onCreatorAnalytics} />
             
-            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>DIMENSIONAL INTERFACE</Text>
+            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>{i18n.t('dimensional_interface')}</Text>
             <View style={[styles.themeSelectorHubV2, { backgroundColor: colors.surfaceElevated }]}>
               <TouchableOpacity 
                 style={[styles.themeOptionV2, isDark && { backgroundColor: 'rgba(123, 47, 255, 0.15)' }]}
@@ -243,7 +244,7 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
                 }}
               >
                 <Ionicons name="moon" size={18} color={isDark ? "#7B2FFF" : colors.textMuted} />
-                <Text style={[styles.themeOptionTextV2, { color: isDark ? colors.textPrimary : colors.textMuted }]}>MIDNIGHT</Text>
+                <Text style={[styles.themeOptionTextV2, { color: isDark ? colors.textPrimary : colors.textMuted }]}>{i18n.t('midnight')}</Text>
               </TouchableOpacity>
               
               <TouchableOpacity 
@@ -254,13 +255,13 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
                 }}
               >
                 <Ionicons name="sunny" size={18} color={!isDark ? "#FFD700" : colors.textMuted} />
-                <Text style={[styles.themeOptionTextV2, { color: !isDark ? colors.textPrimary : colors.textMuted }]}>DAYLIGHT</Text>
+                <Text style={[styles.themeOptionTextV2, { color: !isDark ? colors.textPrimary : colors.textMuted }]}>{i18n.t('daylight')}</Text>
               </TouchableOpacity>
             </View>
             
             <SettingItem icon="flash-outline" label="Data Compression" action={() => {}} rightElement={<Text style={styles.activeTextV2}>{isDark ? 'TURBO' : 'OPTIMIZED'}</Text>} />
 
-            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>Support & Legal</Text>
+            <Text style={[styles.sectionHeaderV2, { color: colors.textMuted }]}>{i18n.t('support_legal')}</Text>
             <SettingItem icon="help-circle-outline" label="Help Center" action={onHelpCenter} />
             <SettingItem icon="document-text-outline" label="Terms of Service" action={() => {}} />
             <SettingItem icon="shield-checkmark-outline" label="Privacy Policy" action={() => {}} />
@@ -271,7 +272,7 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
               style={styles.deleteButton}
               onPress={handleDeleteAccount}
             >
-              <Text style={[styles.deleteButtonText, { color: colors.error }]}>Delete Account</Text>
+              <Text style={[styles.deleteButtonText, { color: colors.error }]}>{i18n.t('delete_account')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity 
@@ -283,11 +284,11 @@ const SettingsSheet = ({ visible, onClose, onSignOut, onEditProfile, onHelpCente
                 style={styles.signOutGradientV2}
               >
                 <Ionicons name="log-out-outline" size={20} color="#ff453a" style={{ marginRight: 10 }} />
-                <Text style={styles.signOutButtonTextV2}>TERMINATE SESSION</Text>
+                <Text style={styles.signOutButtonTextV2}>{i18n.t('terminate_session')}</Text>
               </LinearGradient>
             </TouchableOpacity>
             
-            <Text style={[styles.versionText, { color: colors.textMuted }]}>TWIN WORLD v2.0.1 Stable Release</Text>
+            <Text style={[styles.versionText, { color: colors.textMuted }]}>{i18n.t('twin_world_v2_0_1_stable_release')}</Text>
           </ScrollView>
         </BlurView>
       </Animated.View>

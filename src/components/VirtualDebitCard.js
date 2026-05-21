@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   View, 
@@ -238,7 +239,7 @@ const VirtualDebitCard = ({
             </View>
 
             <View style={styles.balanceSection}>
-              <Text style={styles.balanceLabel}>AVAILABLE BALANCE</Text>
+              <Text style={styles.balanceLabel}>{i18n.t('available_balance')}</Text>
               <Text style={[styles.balanceValue, isFrozen && { color: 'rgba(255,255,255,0.4)' }]}>${balance}</Text>
             </View>
 
@@ -258,7 +259,7 @@ const VirtualDebitCard = ({
 
             <View style={styles.cardFooter}>
               <View>
-                <Text style={styles.footerLabel}>CARD HOLDER</Text>
+                <Text style={styles.footerLabel}>{i18n.t('card_holder')}</Text>
                 <Text style={[styles.footerValue, isFrozen && { color: 'rgba(255,255,255,0.4)' }]}>
                   {twinCard.card_holder.toUpperCase()}
                 </Text>
@@ -267,11 +268,11 @@ const VirtualDebitCard = ({
               {isRevealed && !isFrozen && (
                 <View style={styles.credentialsRow}>
                   <View style={{ marginRight: 16 }}>
-                    <Text style={styles.footerLabel}>EXPIRY</Text>
+                    <Text style={styles.footerLabel}>{i18n.t('expiry')}</Text>
                     <Text style={styles.footerValue}>{twinCard.expiration_date}</Text>
                   </View>
                   <View>
-                    <Text style={styles.footerLabel}>CVV</Text>
+                    <Text style={styles.footerLabel}>{i18n.t('cvv')}</Text>
                     <Text style={styles.footerValue}>{twinCard.cvv}</Text>
                   </View>
                 </View>
@@ -288,7 +289,7 @@ const VirtualDebitCard = ({
                 <BlurView intensity={Platform.OS === 'ios' ? 50 : 30} tint="dark" style={StyleSheet.absoluteFill} />
                 <View style={styles.frozenBadge}>
                   <MaterialCommunityIcons name="snowflake" size={20} color="#00CCFF" />
-                  <Text style={styles.frozenBadgeText}>CARD FROZEN</Text>
+                  <Text style={styles.frozenBadgeText}>{i18n.t('card_frozen')}</Text>
                 </View>
               </View>
             )}
@@ -306,13 +307,11 @@ const VirtualDebitCard = ({
             />
             <View style={styles.promoHeader}>
               <MaterialCommunityIcons name="wallet-giftcard" size={36} color="#FF3399" />
-              <Text style={styles.promoTitle}>TWINWORLD FINANCIAL</Text>
+              <Text style={styles.promoTitle}>{i18n.t('twinworld_financial')}</Text>
             </View>
             <View style={styles.promoBody}>
-              <Text style={styles.promoHeading}>GET YOUR TWINWORLD CREDIT CARD</Text>
-              <Text style={styles.promoText}>
-                Unlock credit lines, stake rewards, and fund neural boosts. Free virtual cards are automatically provisioned when you become a creator node.
-              </Text>
+              <Text style={styles.promoHeading}>{i18n.t('get_your_twinworld_credit_card')}</Text>
+              <Text style={styles.promoText}>{i18n.t('unlock_credit_lines_stake_rewards_and_fu')}</Text>
             </View>
             <View style={styles.promoFooter}>
               <LinearGradient
@@ -321,7 +320,7 @@ const VirtualDebitCard = ({
                 end={{ x: 1, y: 0 }}
                 style={styles.applyBtn}
               >
-                <Text style={styles.applyBtnText}>APPLY FOR CREDIT CARD</Text>
+                <Text style={styles.applyBtnText}>{i18n.t('apply_for_credit_card')}</Text>
                 <Ionicons name="sparkles" size={14} color="#000" />
               </LinearGradient>
             </View>
@@ -388,11 +387,11 @@ const VirtualDebitCard = ({
                   <LinearGradient colors={['#FF3399', '#8B5CF6']} style={styles.appIconContainer}>
                     <MaterialCommunityIcons name="credit-card-plus" size={32} color="#000" />
                   </LinearGradient>
-                  <Text style={styles.appTitle}>CREDIT CARD APPLICATION</Text>
-                  <Text style={styles.appSubtitle}>Apply for a Twinworld Credit Line. Auditing and approval executes instantly.</Text>
+                  <Text style={styles.appTitle}>{i18n.t('credit_card_application')}</Text>
+                  <Text style={styles.appSubtitle}>{i18n.t('apply_for_a_twinworld_credit_line_auditi')}</Text>
                 </View>
 
-                <Text style={styles.fieldLabel}>APPLICANT NAME</Text>
+                <Text style={styles.fieldLabel}>{i18n.t('applicant_name')}</Text>
                 <TextInput
                   style={styles.appInput}
                   value={applicantName}
@@ -401,7 +400,7 @@ const VirtualDebitCard = ({
                   placeholderTextColor="rgba(255,255,255,0.3)"
                 />
 
-                <Text style={styles.fieldLabel}>REQUESTED CREDIT LIMIT</Text>
+                <Text style={styles.fieldLabel}>{i18n.t('requested_credit_limit')}</Text>
                 <View style={styles.presetLimitRow}>
                   {['$1,000', '$5,000', '$10,000'].map(lim => (
                     <TouchableOpacity
@@ -414,7 +413,7 @@ const VirtualDebitCard = ({
                   ))}
                 </View>
 
-                <Text style={styles.fieldLabel}>ANNUAL HOUSEHOLD INCOME</Text>
+                <Text style={styles.fieldLabel}>{i18n.t('annual_household_income')}</Text>
                 <View style={styles.presetLimitRow}>
                   {['Under $50k', '$50k-$100k', '$100k+'].map(inc => (
                     <TouchableOpacity
@@ -435,9 +434,7 @@ const VirtualDebitCard = ({
                   <View style={[styles.checkbox, agreementChecked && { backgroundColor: '#FF3399', borderColor: '#FF3399' }]}>
                     {agreementChecked && <Ionicons name="checkmark" size={14} color="#000" />}
                   </View>
-                  <Text style={styles.agreeText}>
-                    I agree to link my neural profile registry with the Twinworld credit bureau and verify my income.
-                  </Text>
+                  <Text style={styles.agreeText}>{i18n.t('i_agree_to_link_my_neural_profile_regist')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity 
@@ -445,21 +442,21 @@ const VirtualDebitCard = ({
                   onPress={handleCreditApplication}
                 >
                   <LinearGradient colors={['#FF3399', '#8B5CF6']} start={{x:0,y:0}} end={{x:1,y:0}} style={StyleSheet.absoluteFill} />
-                  <Text style={styles.closeModalBtnText}>SUBMIT APPLICATION</Text>
+                  <Text style={styles.closeModalBtnText}>{i18n.t('submit_application')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity 
                   style={styles.cancelAppBtn}
                   onPress={() => setAppModalVisible(false)}
                 >
-                  <Text style={styles.cancelAppText}>CANCEL</Text>
+                  <Text style={styles.cancelAppText}>{i18n.t('cancel')}</Text>
                 </TouchableOpacity>
               </View>
             ) : (
               // Cyber Audit Simulation
               <View style={styles.auditSection}>
                 <ActivityIndicator size="large" color="#FF3399" style={{ marginBottom: 20 }} />
-                <Text style={styles.provisionTitle}>AUDITING APPLICATION...</Text>
+                <Text style={styles.provisionTitle}>{i18n.t('auditing_application')}</Text>
                 
                 <View style={styles.consoleContainer}>
                   {auditLogs.map((log, index) => (
@@ -511,7 +508,7 @@ const VirtualDebitCard = ({
               />
               
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={styles.miniCardText}>NEURAL DEBIT</Text>
+                <Text style={styles.miniCardText}>{i18n.t('neural_debit')}</Text>
                 <MaterialCommunityIcons name="contactless-payment" size={16} color="rgba(255,255,255,0.3)" />
               </View>
               
@@ -523,7 +520,7 @@ const VirtualDebitCard = ({
             {provisionStep < 5 ? (
               <View style={styles.loadingSection}>
                 <ActivityIndicator size="small" color="#FF3399" style={{ marginBottom: 16 }} />
-                <Text style={styles.provisionTitle}>ADDING TO APPLE WALLET</Text>
+                <Text style={styles.provisionTitle}>{i18n.t('adding_to_apple_wallet')}</Text>
                 
                 <View style={styles.consoleContainer}>
                   <Text style={[styles.consoleText, provisionStep >= 1 && { color: '#00CCFF' }]}>
@@ -543,16 +540,14 @@ const VirtualDebitCard = ({
             ) : (
               <Animated.View style={[styles.successSection, { transform: [{ scale: successScale }] }]}>
                 <Ionicons name="checkmark-circle" size={64} color="#34C759" style={{ marginBottom: 12 }} />
-                <Text style={styles.successTitle}>SYNCHRONIZED</Text>
-                <Text style={styles.successSubtitle}>
-                  Your card is now provisioned and active within your Apple Wallet for contactless transmission.
-                </Text>
+                <Text style={styles.successTitle}>{i18n.t('synchronized')}</Text>
+                <Text style={styles.successSubtitle}>{i18n.t('your_card_is_now_provisioned_and_active_')}</Text>
                 
                 <TouchableOpacity 
                   style={[styles.closeModalBtn, { backgroundColor: '#FF3399' }]}
                   onPress={() => setIsProvisioning(false)}
                 >
-                  <Text style={styles.closeModalBtnText}>DONE</Text>
+                  <Text style={styles.closeModalBtnText}>{i18n.t('done')}</Text>
                 </TouchableOpacity>
               </Animated.View>
             )}

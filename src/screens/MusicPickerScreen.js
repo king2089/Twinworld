@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   StyleSheet, 
@@ -389,7 +390,7 @@ const MusicPickerScreen = ({ navigation }) => {
           </View>
           <View style={styles.featuredBadge}>
             <Ionicons name="sparkles" size={12} color="#fff" />
-            <Text style={styles.featuredBadgeText}>FEATURED</Text>
+            <Text style={styles.featuredBadgeText}>{i18n.t('featured')}</Text>
           </View>
         </View>
       </TouchableOpacity>
@@ -491,8 +492,8 @@ const MusicPickerScreen = ({ navigation }) => {
                     start={{x:0, y:0}} end={{x:1, y:1}}
                   >
                     <View style={styles.bannerInfo}>
-                      <Text style={styles.bannerTitle}>SYNC APPLE MUSIC</Text>
-                      <Text style={styles.bannerSubtitle}>Connect for high-fidelity catalog access</Text>
+                      <Text style={styles.bannerTitle}>{i18n.t('sync_apple_music')}</Text>
+                      <Text style={styles.bannerSubtitle}>{i18n.t('connect_for_high_fidelity_catalog_access')}</Text>
                     </View>
                     <Ionicons name="chevron-forward" size={20} color="#fff" />
                   </LinearGradient>
@@ -503,7 +504,7 @@ const MusicPickerScreen = ({ navigation }) => {
           ListEmptyComponent={() => (
             <View style={styles.loader}>
               <ActivityIndicator size="large" color="#00CCFF" />
-              <Text style={styles.loaderText}>CALIBRATING FREQUENCIES...</Text>
+              <Text style={styles.loaderText}>{i18n.t('calibrating_frequencies')}</Text>
             </View>
           )}
         />
@@ -540,7 +541,7 @@ const MusicPickerScreen = ({ navigation }) => {
                     }}
                   >
                     <LinearGradient colors={['#00CCFF', '#0066FF']} style={styles.pickGradient}>
-                      <Text style={styles.pickText}>SELECT</Text>
+                      <Text style={styles.pickText}>{i18n.t('select')}</Text>
                     </LinearGradient>
                   </TouchableOpacity>
                 </View>
@@ -549,7 +550,7 @@ const MusicPickerScreen = ({ navigation }) => {
               {/* Row 2: Granular Timeline Scrubber */}
               <View style={styles.trimmerContainer}>
                 <View style={styles.trimmerHeader}>
-                  <Text style={styles.trimmerTitle}>SELECT AUDIO STARTING POINT</Text>
+                  <Text style={styles.trimmerTitle}>{i18n.t('select_audio_starting_point')}</Text>
                   <Text style={styles.trimmerValue}>Starts at: 00:{startTime < 10 ? '0' : ''}{startTime}s</Text>
                 </View>
                 

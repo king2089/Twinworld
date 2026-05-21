@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated, Dimensions, FlatList, ActivityIndicator, Alert, Modal, TextInput } from 'react-native';
 import { BlurView } from 'expo-blur';
@@ -378,7 +379,7 @@ const TwinCreditScreen = ({ navigation }) => {
       ) : (
         <>
           <MaterialCommunityIcons name="history" size={48} color="rgba(255,255,255,0.2)" />
-          <Text style={styles.emptyText}>No manifestations recorded yet.</Text>
+          <Text style={styles.emptyText}>{i18n.t('no_manifestations_recorded_yet')}</Text>
         </>
       )}
     </View>
@@ -393,16 +394,16 @@ const TwinCreditScreen = ({ navigation }) => {
           <LinearGradient colors={['rgba(255,255,255,0.15)', 'rgba(255,255,255,0)']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
           
           <View style={styles.cardHeader}>
-            <Text style={styles.balanceLabel}>NEURAL LEDGER NODE</Text>
+            <Text style={styles.balanceLabel}>{i18n.t('neural_ledger_node')}</Text>
             <View style={styles.chipV2}>
               <Animated.View style={[styles.pulseDot, { opacity: pulseAnim }]} />
-              <Text style={styles.chipText}>SYNCED</Text>
+              <Text style={styles.chipText}>{i18n.t('synced')}</Text>
             </View>
           </View>
           
           <View style={styles.balanceRow}>
             <Text style={styles.balanceValue}>{coins.toLocaleString()}</Text>
-            <Text style={styles.currencySymbol}> TC</Text>
+            <Text style={styles.currencySymbol}>{i18n.t('tc')}</Text>
           </View>
           
           <View style={styles.dividerV2} />
@@ -420,13 +421,13 @@ const TwinCreditScreen = ({ navigation }) => {
       {/* Live Velocity Meter */}
       <View style={styles.velocitySection}>
         <View style={styles.velocityHeader}>
-          <Text style={styles.velocityLabel}>MANIFESTATION VELOCITY</Text>
+          <Text style={styles.velocityLabel}>{i18n.t('manifestation_velocity')}</Text>
           <Text style={styles.velocityRate}>{velocityRate}</Text>
         </View>
         <View style={styles.velocityTrack}>
           <LinearGradient colors={['#00FFCC', '#00CCFF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.velocityFill, { width: velocityWidth }]} />
         </View>
-        <Text style={styles.velocitySub}>Updating live based on Views, Likes, and Resonance.</Text>
+        <Text style={styles.velocitySub}>{i18n.t('updating_live_based_on_views_likes_and_r')}</Text>
       </View>
 
       {/* Action Grid */}
@@ -438,8 +439,8 @@ const TwinCreditScreen = ({ navigation }) => {
                 <MaterialCommunityIcons name="bank-transfer" size={22} color="#FF3399" />
               </View>
             </View>
-            <Text style={styles.actionTitleV2}>CASHOUT</Text>
-            <Text style={styles.actionDescV2}>1,000 TC → $10.00</Text>
+            <Text style={styles.actionTitleV2}>{i18n.t('cashout')}</Text>
+            <Text style={styles.actionDescV2}>{i18n.t('1_000_tc_10_00')}</Text>
           </LinearGradient>
         </TouchableOpacity>
 
@@ -450,8 +451,8 @@ const TwinCreditScreen = ({ navigation }) => {
                 <MaterialCommunityIcons name="swap-horizontal" size={22} color="#00FFCC" />
               </View>
             </View>
-            <Text style={styles.actionTitleV2}>SWAP</Text>
-            <Text style={styles.actionDescV2}>500 TC → $5.00</Text>
+            <Text style={styles.actionTitleV2}>{i18n.t('swap')}</Text>
+            <Text style={styles.actionDescV2}>{i18n.t('500_tc_5_00')}</Text>
           </LinearGradient>
         </TouchableOpacity>
 
@@ -462,8 +463,8 @@ const TwinCreditScreen = ({ navigation }) => {
                 <MaterialCommunityIcons name="rocket-launch" size={22} color="#FFD700" />
               </View>
             </View>
-            <Text style={styles.actionTitleV2}>BOOST</Text>
-            <Text style={styles.actionDescV2}>Spend 100 TC</Text>
+            <Text style={styles.actionTitleV2}>{i18n.t('boost')}</Text>
+            <Text style={styles.actionDescV2}>{i18n.t('spend_100_tc')}</Text>
           </LinearGradient>
         </TouchableOpacity>
       </View>
@@ -483,14 +484,14 @@ const TwinCreditScreen = ({ navigation }) => {
             <BlurView intensity={15} tint="dark" style={StyleSheet.absoluteFill} />
             <View style={styles.insightHeaderV2}>
               <MaterialCommunityIcons name="orbit" size={22} color="#00CCFF" style={styles.oracleIcon} />
-              <Text style={styles.insightTitleV2}>NEURAL ORACLE INSIGHTS</Text>
+              <Text style={styles.insightTitleV2}>{i18n.t('neural_oracle_insights')}</Text>
             </View>
             
             <View style={styles.terminalContainer}>
               {isInsightLoading ? (
                 <View style={styles.loaderContainer}>
                   <ActivityIndicator size="small" color="#00CCFF" />
-                  <Text style={styles.loadingText}>TAPPING THE QUANTUM NEXUS...</Text>
+                  <Text style={styles.loadingText}>{i18n.t('tapping_the_quantum_nexus')}</Text>
                 </View>
               ) : (
                 <Text style={styles.insightTextV2}>
@@ -502,7 +503,7 @@ const TwinCreditScreen = ({ navigation }) => {
 
             <TouchableOpacity style={styles.insightBtnV2} onPress={loadInsights} disabled={isInsightLoading}>
               <LinearGradient colors={['#00CCFF', '#7B2FFF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.insightBtnGrad}>
-                <Text style={styles.insightBtnTextV2}>REFRESH ORACLE PROTOCOL</Text>
+                <Text style={styles.insightBtnTextV2}>{i18n.t('refresh_oracle_protocol')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>
@@ -526,7 +527,7 @@ const TwinCreditScreen = ({ navigation }) => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={22} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>TWIN CREDIT</Text>
+        <Text style={styles.headerTitle}>{i18n.t('twin_credit')}</Text>
         <TouchableOpacity style={styles.infoBtn} onPress={() => { fetchWallet(profile?.id); fetchMonetizationData(profile?.id); }}>
           <Ionicons name="refresh" size={22} color={loading ? "#00CCFF" : "rgba(255,255,255,0.4)"} />
         </TouchableOpacity>
@@ -568,7 +569,7 @@ const TwinCreditScreen = ({ navigation }) => {
                         value={customAmount}
                         onChangeText={(val) => setCustomAmount(val.replace(/[^0-9]/g, ''))}
                       />
-                      <Text style={styles.modalInputUnit}>TC</Text>
+                      <Text style={styles.modalInputUnit}>{i18n.t('tc')}</Text>
                     </View>
 
                     <View style={styles.presetContainer}>
@@ -576,7 +577,7 @@ const TwinCreditScreen = ({ navigation }) => {
                         style={styles.presetBtn} 
                         onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setCustomAmount(actionModal.config.minAmount.toString()); }}
                       >
-                        <Text style={styles.presetBtnText}>MIN</Text>
+                        <Text style={styles.presetBtnText}>{i18n.t('min')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity 
                         style={styles.presetBtn} 
@@ -586,13 +587,13 @@ const TwinCreditScreen = ({ navigation }) => {
                           setCustomAmount(half.toString()); 
                         }}
                       >
-                        <Text style={styles.presetBtnText}>50%</Text>
+                        <Text style={styles.presetBtnText}>{i18n.t('50')}</Text>
                       </TouchableOpacity>
                       <TouchableOpacity 
                         style={styles.presetBtn} 
                         onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setCustomAmount(coins.toString()); }}
                       >
-                        <Text style={styles.presetBtnText}>MAX</Text>
+                        <Text style={styles.presetBtnText}>{i18n.t('max')}</Text>
                       </TouchableOpacity>
                     </View>
 
@@ -632,7 +633,7 @@ const TwinCreditScreen = ({ navigation }) => {
                   onPress={() => setActionModal({ visible: false, config: null })} 
                   disabled={isActionLoading}
                 >
-                  <Text style={styles.modalCancelTextV2}>ABORT TRANSACTION</Text>
+                  <Text style={styles.modalCancelTextV2}>{i18n.t('abort_transaction')}</Text>
                 </TouchableOpacity>
               </>
             )}

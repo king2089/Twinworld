@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 /**
  * RadioSubmitScreen.js
  * Twin Network Radio — Artist Audio Submission Console
@@ -167,7 +168,7 @@ const RadioSubmitScreen = ({ navigation }) => {
           </TouchableOpacity>
           <View style={styles.headerBadge}>
             <MaterialCommunityIcons name="radio-tower" size={14} color="#00CCFF" />
-            <Text style={styles.headerBadgeText}>SUBMIT FREQUENCY</Text>
+            <Text style={styles.headerBadgeText}>{i18n.t('submit_frequency')}</Text>
           </View>
           <View style={{ width: 44 }} />
         </View>
@@ -183,7 +184,7 @@ const RadioSubmitScreen = ({ navigation }) => {
               <LinearGradient colors={['rgba(255,51,153,0.15)', 'transparent']} style={StyleSheet.absoluteFill} borderRadius={16} />
               <Ionicons name="lock-closed" size={20} color="#FF3399" />
               <View style={{ flex: 1 }}>
-                <Text style={styles.gatedTitle}>10K Follower Gate Active</Text>
+                <Text style={styles.gatedTitle}>{i18n.t('10k_follower_gate_active')}</Text>
                 <Text style={styles.gatedSubtitle}>
                   You need {(10000 - followerCount).toLocaleString()} more followers to broadcast on Twin Network Radio.
                 </Text>
@@ -193,12 +194,12 @@ const RadioSubmitScreen = ({ navigation }) => {
             <BlurView intensity={15} tint="dark" style={styles.eligibleBanner}>
               <LinearGradient colors={['rgba(0,255,153,0.12)', 'transparent']} style={StyleSheet.absoluteFill} borderRadius={16} />
               <Ionicons name="checkmark-circle" size={20} color="#00FF99" />
-              <Text style={styles.eligibleText}>Certified Artist — Transmission Enabled</Text>
+              <Text style={styles.eligibleText}>{i18n.t('certified_artist_transmission_enabled')}</Text>
             </BlurView>
           )}
 
           {/* Cover Art Picker */}
-          <Text style={styles.sectionLabel}>COVER ART</Text>
+          <Text style={styles.sectionLabel}>{i18n.t('cover_art')}</Text>
           <TouchableOpacity onPress={pickCover} style={styles.coverPicker} activeOpacity={0.8}>
             {coverImage ? (
               <Image source={{ uri: coverImage.uri }} style={styles.coverPreview} />
@@ -206,8 +207,8 @@ const RadioSubmitScreen = ({ navigation }) => {
               <BlurView intensity={20} tint="dark" style={styles.coverPickerBlur}>
                 <LinearGradient colors={['rgba(0,204,255,0.1)', 'rgba(255,51,153,0.1)']} style={StyleSheet.absoluteFill} borderRadius={20} />
                 <MaterialCommunityIcons name="image-plus" size={36} color="rgba(255,255,255,0.3)" />
-                <Text style={styles.coverPickerLabel}>Tap to add cover art</Text>
-                <Text style={styles.coverPickerHint}>Square format recommended (1:1)</Text>
+                <Text style={styles.coverPickerLabel}>{i18n.t('tap_to_add_cover_art')}</Text>
+                <Text style={styles.coverPickerHint}>{i18n.t('square_format_recommended_1_1')}</Text>
               </BlurView>
             )}
             {coverImage && (
@@ -218,7 +219,7 @@ const RadioSubmitScreen = ({ navigation }) => {
           </TouchableOpacity>
 
           {/* Track Title */}
-          <Text style={styles.sectionLabel}>TRACK TITLE</Text>
+          <Text style={styles.sectionLabel}>{i18n.t('track_title')}</Text>
           <BlurView intensity={15} tint="dark" style={styles.inputWrapper}>
             <TextInput
               value={title}
@@ -231,7 +232,7 @@ const RadioSubmitScreen = ({ navigation }) => {
           </BlurView>
 
           {/* Artist Name */}
-          <Text style={styles.sectionLabel}>ARTIST NAME</Text>
+          <Text style={styles.sectionLabel}>{i18n.t('artist_name')}</Text>
           <BlurView intensity={15} tint="dark" style={styles.inputWrapper}>
             <TextInput
               value={artistName}
@@ -244,7 +245,7 @@ const RadioSubmitScreen = ({ navigation }) => {
           </BlurView>
 
           {/* Audio Upload Node */}
-          <Text style={styles.sectionLabel}>AUDIO FILE</Text>
+          <Text style={styles.sectionLabel}>{i18n.t('audio_file')}</Text>
           <TouchableOpacity onPress={pickAudio} activeOpacity={0.8}>
             <BlurView intensity={15} tint="dark" style={styles.audioUploadNode}>
               <LinearGradient colors={['rgba(0,204,255,0.08)', 'rgba(123,47,255,0.08)']} style={StyleSheet.absoluteFill} borderRadius={16} />
@@ -256,7 +257,7 @@ const RadioSubmitScreen = ({ navigation }) => {
                 <Text style={styles.audioNodeTitle}>
                   {audioFile ? audioFile.name : 'Select Audio File'}
                 </Text>
-                <Text style={styles.audioNodeHint}>Supports .mp3 and .wav formats</Text>
+                <Text style={styles.audioNodeHint}>{i18n.t('supports_mp3_and_wav_formats')}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.3)" />
             </BlurView>
@@ -283,15 +284,13 @@ const RadioSubmitScreen = ({ navigation }) => {
               ) : (
                 <>
                   <MaterialCommunityIcons name="radio-tower" size={20} color="#fff" />
-                  <Text style={styles.submitBtnText}>BROADCAST TO TWIN NETWORK</Text>
+                  <Text style={styles.submitBtnText}>{i18n.t('broadcast_to_twin_network')}</Text>
                 </>
               )}
             </LinearGradient>
           </TouchableOpacity>
 
-          <Text style={styles.disclaimer}>
-            By submitting, you confirm you own the rights to this audio track and agree to the Twin World Content Guidelines.
-          </Text>
+          <Text style={styles.disclaimer}>{i18n.t('by_submitting_you_confirm_you_own_the_ri')}</Text>
         </ScrollView>
       </SafeAreaView>
     </View>

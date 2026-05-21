@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 /**
  * AIGameForgeScreen.js
  * Twin World — Conversational AI Game Engine & 2D Physics Simulator
@@ -29,7 +31,8 @@ import { useTheme } from '../hooks/useTheme';
 import * as Haptics from 'expo-haptics';
 import { Accelerometer } from 'expo-sensors';
 import { supabase } from '../utils/supabase';
-import { File, cacheDirectory } from 'expo-file-system';
+import { File } from 'expo-file-system';
+import { cacheDirectory } from 'expo-file-system/legacy';
 import { createAudioPlayer } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -948,7 +951,7 @@ const AIGameForgeScreen = ({ navigation }) => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerIcon}>
           <Ionicons name="chevron-back" size={28} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>AI GAME FORGE</Text>
+        <Text style={styles.headerTitle}>{i18n.t('ai_game_forge')}</Text>
         <TouchableOpacity onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
           setIsInfoModalVisible(true);
@@ -979,22 +982,22 @@ const AIGameForgeScreen = ({ navigation }) => {
                   />
                   <View style={styles.capabilitiesHeader}>
                     <MaterialCommunityIcons name="lightning-bolt" size={18} color="#FF3399" />
-                    <Text style={styles.capabilitiesTitle}>FORGE ENGINE CAPABILITIES</Text>
+                    <Text style={styles.capabilitiesTitle}>{i18n.t('forge_engine_capabilities')}</Text>
                   </View>
                   
                   <View style={styles.capabilityItem}>
                     <View style={[styles.capabilityBullet, { backgroundColor: '#00CCFF' }]} />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.capabilityName}>ADAPTIVE CONTROLLERS</Text>
-                      <Text style={styles.capabilityDesc}>Redesigns layouts dynamically for ultimate phone ergonomics (iPhone & Android).</Text>
+                      <Text style={styles.capabilityName}>{i18n.t('adaptive_controllers')}</Text>
+                      <Text style={styles.capabilityDesc}>{i18n.t('redesigns_layouts_dynamically_for_ultima')}</Text>
                     </View>
                   </View>
 
                   <View style={styles.capabilityItem}>
                     <View style={[styles.capabilityBullet, { backgroundColor: '#00FF99' }]} />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.capabilityName}>2D GAME SYNTHESIS</Text>
-                      <Text style={styles.capabilityDesc}>Instruct the AI to generate high-fidelity, physics-enabled 2D game loops on the fly.</Text>
+                      <Text style={styles.capabilityName}>{i18n.t('2d_game_synthesis')}</Text>
+                      <Text style={styles.capabilityDesc}>{i18n.t('instruct_the_ai_to_generate_high_fidelit')}</Text>
                     </View>
                   </View>
 
@@ -1002,12 +1005,12 @@ const AIGameForgeScreen = ({ navigation }) => {
                     <View style={[styles.capabilityBullet, { backgroundColor: '#FF3399' }]} />
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={styles.capabilityName}>3D ENGINE PIPELINE</Text>
+                        <Text style={styles.capabilityName}>{i18n.t('3d_engine_pipeline')}</Text>
                         <View style={styles.soonBadge}>
-                          <Text style={styles.soonText}>COMING SOON</Text>
+                          <Text style={styles.soonText}>{i18n.t('coming_soon')}</Text>
                         </View>
                       </View>
-                      <Text style={styles.capabilityDesc}>3D spatial physics rendering and advanced spatial UI meshes are coming soon.</Text>
+                      <Text style={styles.capabilityDesc}>{i18n.t('3d_spatial_physics_rendering_and_advance')}</Text>
                     </View>
                   </View>
                 </BlurView>
@@ -1023,7 +1026,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                   
                   <View style={styles.genomeHeader}>
                     <MaterialCommunityIcons name="dna" size={18} color="#FF3399" />
-                    <Text style={styles.genomeTitle}>NEURAL CHARACTER & FBX COMPILED SYSTEM</Text>
+                    <Text style={styles.genomeTitle}>{i18n.t('neural_character_fbx_compiled_system')}</Text>
                   </View>
 
                   {customCharacterUri ? (
@@ -1046,7 +1049,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                           setCharacterFormat(null);
                           setCharacterName('');
                         }}>
-                          <Text style={styles.resetCharacterText}>RESET CUSTOM SPRITE</Text>
+                          <Text style={styles.resetCharacterText}>{i18n.t('reset_custom_sprite')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -1055,18 +1058,18 @@ const AIGameForgeScreen = ({ navigation }) => {
                       {isUploading ? (
                         <View style={styles.uploadingStateContainer}>
                           <ActivityIndicator size="small" color="#00CCFF" />
-                          <Text style={styles.uploadingStateText}>COMPILING SKELETAL GEOMETRY...</Text>
+                          <Text style={styles.uploadingStateText}>{i18n.t('compiling_skeletal_geometry')}</Text>
                         </View>
                       ) : (
                         <>
                           <TouchableOpacity style={styles.uploadOptionBtn} onPress={handlePickCharacterImage}>
                             <MaterialCommunityIcons name="image-plus" size={18} color="#00CCFF" />
-                            <Text style={styles.uploadOptionLabel}>UPLOAD PHOTO</Text>
+                            <Text style={styles.uploadOptionLabel}>{i18n.t('upload_photo')}</Text>
                           </TouchableOpacity>
 
                           <TouchableOpacity style={styles.uploadOptionBtn} onPress={handleSimulateFBXUpload}>
                             <MaterialCommunityIcons name="file-cad" size={18} color="#00FF99" />
-                            <Text style={styles.uploadOptionLabel}>UPLOAD 3D FBX</Text>
+                            <Text style={styles.uploadOptionLabel}>{i18n.t('upload_3d_fbx')}</Text>
                           </TouchableOpacity>
                         </>
                       )}
@@ -1090,7 +1093,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                 <View style={styles.bubbleContent}>
                   <Text style={styles.bubbleText}>{item.text}</Text>
                   <Text style={styles.bubbleTime}>
-                    {item.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {formatSmartTime(item.timestamp)}
                   </Text>
                 </View>
               </View>
@@ -1173,7 +1176,7 @@ const AIGameForgeScreen = ({ navigation }) => {
               style={styles.closeGameBtn}
             >
               <Ionicons name="chatbubbles-outline" size={22} color="#fff" />
-              <Text style={styles.closeGameText}>CHAT</Text>
+              <Text style={styles.closeGameText}>{i18n.t('chat')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -1187,7 +1190,7 @@ const AIGameForgeScreen = ({ navigation }) => {
               }}
             >
               <MaterialCommunityIcons name={is3dMode ? "cube" : "cube-outline"} size={16} color={is3dMode ? "#000" : "#fff"} />
-              <Text style={[styles.engineToggleText, is3dMode && { color: '#000' }]}>3D STARFIELD</Text>
+              <Text style={[styles.engineToggleText, is3dMode && { color: '#000' }]}>{i18n.t('3d_starfield')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity 
@@ -1392,11 +1395,11 @@ const AIGameForgeScreen = ({ navigation }) => {
                   showsVerticalScrollIndicator={false}
                 >
                   <MaterialCommunityIcons name="alert-decagram" size={48} color="#FF3399" />
-                  <Text style={styles.gameOverTitle}>DIMENSION COLLAPSED</Text>
+                  <Text style={styles.gameOverTitle}>{i18n.t('dimension_collapsed')}</Text>
                   <Text style={styles.gameOverSubtitle}>Final Score: {score} points</Text>
 
                   <TouchableOpacity style={styles.restartBtn} onPress={handleRestart}>
-                    <Text style={styles.restartBtnText}>RE-FORGE REALITY</Text>
+                    <Text style={styles.restartBtnText}>{i18n.t('re_forge_reality')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -1406,7 +1409,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                       setEngineState('setup');
                     }}
                   >
-                    <Text style={styles.backToChatText}>TALK TO ENGINE AI</Text>
+                    <Text style={styles.backToChatText}>{i18n.t('talk_to_engine_ai')}</Text>
                   </TouchableOpacity>
                 </ScrollView>
               </BlurView>
@@ -1459,8 +1462,8 @@ const AIGameForgeScreen = ({ navigation }) => {
                   <View style={styles.dpadGroup}>
                     <View style={styles.tiltIconBadge}>
                       <MaterialCommunityIcons name="screen-rotation" size={32} color="#00CCFF" />
-                      <Text style={styles.tiltIconText}>TILT DEVICE LEFT / RIGHT</Text>
-                      <Text style={styles.tiltSubtext}>Gyroscope Calibrated ✅</Text>
+                      <Text style={styles.tiltIconText}>{i18n.t('tilt_device_left_right')}</Text>
+                      <Text style={styles.tiltSubtext}>{i18n.t('gyroscope_calibrated')}</Text>
                     </View>
                   </View>
                 )}
@@ -1469,8 +1472,8 @@ const AIGameForgeScreen = ({ navigation }) => {
                   <View style={styles.dpadGroup}>
                     <View style={styles.tiltIconBadge}>
                       <MaterialCommunityIcons name="gesture-swipe-horizontal" size={32} color="#00FF99" />
-                      <Text style={styles.tiltIconText}>DRAG PLAYER TO STEER</Text>
-                      <Text style={styles.tiltSubtext}>Full Sandbox Grid ✅</Text>
+                      <Text style={styles.tiltIconText}>{i18n.t('drag_player_to_steer')}</Text>
+                      <Text style={styles.tiltSubtext}>{i18n.t('full_sandbox_grid')}</Text>
                     </View>
                   </View>
                 )}
@@ -1486,7 +1489,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                       style={styles.steerWheelContainer}
                     >
                       <MaterialCommunityIcons name="steering" size={54} color="#FF3399" />
-                      <Text style={styles.steerWheelText}>TAP STEER WHEEL</Text>
+                      <Text style={styles.steerWheelText}>{i18n.t('tap_steer_wheel')}</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -1524,7 +1527,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                       disabled={activeBullets === 0 || isReloading}
                     >
                       <MaterialCommunityIcons name="target" size={28} color="#fff" />
-                      <Text style={styles.weaponBtnLabel}>FIRE</Text>
+                      <Text style={styles.weaponBtnLabel}>{i18n.t('fire')}</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -1536,7 +1539,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                       disabled={isReloading}
                     >
                       <MaterialCommunityIcons name="reload" size={26} color="#fff" />
-                      <Text style={styles.weaponBtnLabel}>RELOAD</Text>
+                      <Text style={styles.weaponBtnLabel}>{i18n.t('reload')}</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -1555,7 +1558,7 @@ const AIGameForgeScreen = ({ navigation }) => {
           <BlurView intensity={25} tint="dark" style={styles.landscapeLeftPanel}>
             <View style={styles.landscapeLeftHeader}>
               <MaterialCommunityIcons name="steering" size={18} color="#00CCFF" />
-              <Text style={styles.landscapePanelTitle}>NEURAL PAD</Text>
+              <Text style={styles.landscapePanelTitle}>{i18n.t('neural_pad')}</Text>
             </View>
 
             <View style={styles.landscapeDpadGroup}>
@@ -1578,7 +1581,7 @@ const AIGameForgeScreen = ({ navigation }) => {
               </TouchableOpacity>
             </View>
 
-            <Text style={styles.landscapeGlowText}>CALIBRATED GYRO</Text>
+            <Text style={styles.landscapeGlowText}>{i18n.t('calibrated_gyro')}</Text>
           </BlurView>
 
           {/* Central Play Panel (Vanishing perspective canvas) */}
@@ -1613,7 +1616,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                 style={styles.landscapeCloseBtn}
               >
                 <Ionicons name="chatbubbles-outline" size={18} color="#fff" />
-                <Text style={styles.landscapeCloseText}>CHAT</Text>
+                <Text style={styles.landscapeCloseText}>{i18n.t('chat')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -1750,11 +1753,11 @@ const AIGameForgeScreen = ({ navigation }) => {
                     showsVerticalScrollIndicator={false}
                   >
                     <MaterialCommunityIcons name="alert-decagram" size={38} color="#FF3399" />
-                    <Text style={[styles.gameOverTitle, { fontSize: 15, marginTop: 10 }]}>DIMENSION COLLAPSED</Text>
+                    <Text style={[styles.gameOverTitle, { fontSize: 15, marginTop: 10 }]}>{i18n.t('dimension_collapsed')}</Text>
                     <Text style={[styles.gameOverSubtitle, { fontSize: 10, marginTop: 4 }]}>Score: {score} points</Text>
 
                     <TouchableOpacity style={[styles.restartBtn, { height: 40, width: 160, marginTop: 16 }]} onPress={handleRestart}>
-                      <Text style={[styles.restartBtnText, { fontSize: 10 }]}>RE-FORGE REALITY</Text>
+                      <Text style={[styles.restartBtnText, { fontSize: 10 }]}>{i18n.t('re_forge_reality')}</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -1764,7 +1767,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                         setEngineState('setup');
                       }}
                     >
-                      <Text style={[styles.backToChatText, { fontSize: 10 }]}>TALK TO ENGINE AI</Text>
+                      <Text style={[styles.backToChatText, { fontSize: 10 }]}>{i18n.t('talk_to_engine_ai')}</Text>
                     </TouchableOpacity>
                   </ScrollView>
                 </BlurView>
@@ -1776,7 +1779,7 @@ const AIGameForgeScreen = ({ navigation }) => {
           <BlurView intensity={25} tint="dark" style={styles.landscapeRightPanel}>
             <View style={styles.landscapeRightHeader}>
               <MaterialCommunityIcons name="lightning-bolt" size={18} color="#FF3399" />
-              <Text style={styles.landscapePanelTitle}>WEAPONS PORT</Text>
+              <Text style={styles.landscapePanelTitle}>{i18n.t('weapons_port')}</Text>
             </View>
 
             <View style={styles.landscapeRightContent}>
@@ -1807,7 +1810,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                 disabled={activeBullets === 0 || isReloading}
               >
                 <MaterialCommunityIcons name="target" size={26} color="#fff" />
-                <Text style={styles.landscapeActionBtnText}>FIRE</Text>
+                <Text style={styles.landscapeActionBtnText}>{i18n.t('fire')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -1819,7 +1822,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                 disabled={isReloading}
               >
                 <MaterialCommunityIcons name="reload" size={22} color="#fff" />
-                <Text style={styles.landscapeActionBtnText}>RELOAD</Text>
+                <Text style={styles.landscapeActionBtnText}>{i18n.t('reload')}</Text>
               </TouchableOpacity>
             </View>
           </BlurView>
@@ -1831,7 +1834,7 @@ const AIGameForgeScreen = ({ navigation }) => {
         <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
           <View style={styles.forgingOverlay}>
             <View style={styles.forgingCard}>
-              <Text style={styles.forgingText}>GENERATING NOW, STANDBY</Text>
+              <Text style={styles.forgingText}>{i18n.t('generating_now_standby')}</Text>
               
               {/* High-tech custom progress track with the AI logo centered */}
               <View style={styles.progressContainer}>
@@ -1846,7 +1849,7 @@ const AIGameForgeScreen = ({ navigation }) => {
               </View>
 
               <Text style={styles.progressPercent}>{Math.round(forgeProgress * 100)}% COMPILED</Text>
-              <Text style={styles.forgingSub}>Compiling geometry shader and calibrating coordinate arrays.</Text>
+              <Text style={styles.forgingSub}>{i18n.t('compiling_geometry_shader_and_calibratin')}</Text>
             </View>
           </View>
         </BlurView>
@@ -1874,13 +1877,11 @@ const AIGameForgeScreen = ({ navigation }) => {
                 </LinearGradient>
               </View>
 
-              <Text style={styles.modalTitle}>TWIN WORLD FORGE AI v2.0</Text>
-              <Text style={styles.modalSubtitle}>A Next-Gen Conversational Game Engine</Text>
+              <Text style={styles.modalTitle}>{i18n.t('twin_world_forge_ai_v2_0')}</Text>
+              <Text style={styles.modalSubtitle}>{i18n.t('a_next_gen_conversational_game_engine')}</Text>
 
               {/* Core Description */}
-              <Text style={styles.modalDescription}>
-                The Game Forge AI is a powerful, real-time code and asset compiler that interprets conversational prompts to construct fully functional, interactive 2D physics worlds inside Twin World.
-              </Text>
+              <Text style={styles.modalDescription}>{i18n.t('the_game_forge_ai_is_a_powerful_real_tim')}</Text>
 
               {/* Key Capabilities */}
               {/* Tab Selector */}
@@ -1892,7 +1893,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                     setActiveModalTab('engine');
                   }}
                 >
-                  <Text style={[styles.modalTabText, activeModalTab === 'engine' && styles.modalTabTextActive]}>ENGINE SPECS</Text>
+                  <Text style={[styles.modalTabText, activeModalTab === 'engine' && styles.modalTabTextActive]}>{i18n.t('engine_specs')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.modalTabBtn, activeModalTab === 'genres' && styles.modalTabBtnActive]}
@@ -1901,7 +1902,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                     setActiveModalTab('genres');
                   }}
                 >
-                  <Text style={[styles.modalTabText, activeModalTab === 'genres' && styles.modalTabTextActive]}>GENRES</Text>
+                  <Text style={[styles.modalTabText, activeModalTab === 'genres' && styles.modalTabTextActive]}>{i18n.t('genres')}</Text>
                 </TouchableOpacity>
               </View>
 
@@ -1912,32 +1913,32 @@ const AIGameForgeScreen = ({ navigation }) => {
                     <View style={styles.capabilityRow}>
                       <MaterialCommunityIcons name="cellphone-cog" size={22} color="#00CCFF" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>Adaptive Device Controllers</Text>
-                        <Text style={styles.capabilitySublabel}>Redesigns layouts, buttons, and pan gestures dynamically for perfect phone ergonomics on both iPhones and Androids.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('adaptive_device_controllers')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('redesigns_layouts_buttons_and_pan_gestur')}</Text>
                       </View>
                     </View>
 
                     <View style={styles.capabilityRow}>
                       <MaterialCommunityIcons name="vector-curve" size={22} color="#00FF99" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>2D Real-Time Physics Loop</Text>
-                        <Text style={styles.capabilitySublabel}>Compiles coordinate-distance collision layers (16ms loop), weapon trajectories, and custom scoring criteria instantly.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('2d_real_time_physics_loop')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('compiles_coordinate_distance_collision_l')}</Text>
                       </View>
                     </View>
 
                     <View style={styles.capabilityRow}>
                       <Ionicons name="sparkles" size={22} color="#FF3399" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>Generative Particles & Themes</Text>
-                        <Text style={styles.capabilitySublabel}>Maps prompt keywords to vector sprites (aliens, ships, sports cars) and triggers physical vector spark explosions on impact.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('generative_particles_themes')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('maps_prompt_keywords_to_vector_sprites_a')}</Text>
                       </View>
                     </View>
 
                     <View style={styles.capabilityRow}>
                       <MaterialCommunityIcons name="cube-scan" size={22} color="#FFCC00" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>3D Warp Perspective Engine</Text>
-                        <Text style={styles.capabilitySublabel}>Toggles from classic 2D to high-speed 3D vanishing perspectives, featuring auto-scaling size coordinates.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('3d_warp_perspective_engine')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('toggles_from_classic_2d_to_high_speed_3d')}</Text>
                       </View>
                     </View>
                   </View>
@@ -1946,40 +1947,40 @@ const AIGameForgeScreen = ({ navigation }) => {
                     <View style={styles.capabilityRow}>
                       <MaterialCommunityIcons name="earth" size={22} color="#00CCFF" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>🌌 Open-World Sandbox</Text>
-                        <Text style={styles.capabilitySublabel}>Builds infinite procedural coordinate grids, floating map relics, endless panning, and custom dialogue triggers.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('open_world_sandbox')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('builds_infinite_procedural_coordinate_gr')}</Text>
                       </View>
                     </View>
 
                     <View style={styles.capabilityRow}>
                       <MaterialCommunityIcons name="format-list-bulleted-triangle" size={22} color="#00FF99" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>🛡️ Strategic SRPG & Turn Combat</Text>
-                        <Text style={styles.capabilitySublabel}>Generates chess-like positioning grids, action point thresholds, character classes, and step-based tactical battle metrics.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('strategic_srpg_turn_combat')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('generates_chess_like_positioning_grids_a')}</Text>
                       </View>
                     </View>
 
                     <View style={styles.capabilityRow}>
                       <MaterialCommunityIcons name="compass-outline" size={22} color="#FF3399" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>🏎️ Top-Down Cyber Racers</Text>
-                        <Text style={styles.capabilitySublabel}>Triggers horizontal parallax roads, steering drift mechanics, obstacle cones, and dynamic time-attack speed runs.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('top_down_cyber_racers')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('triggers_horizontal_parallax_roads_steer')}</Text>
                       </View>
                     </View>
 
                     <View style={styles.capabilityRow}>
                       <MaterialCommunityIcons name="controller-classic" size={22} color="#FFCC00" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>🕹️ Retro Arcade Classics</Text>
-                        <Text style={styles.capabilitySublabel}>Compiles score nodes, custom ammo counts, bullet-intersect vectors, reload buffers, and falling invader algorithms.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('retro_arcade_classics')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('compiles_score_nodes_custom_ammo_counts_')}</Text>
                       </View>
                     </View>
 
                     <View style={styles.capabilityRow}>
                       <MaterialCommunityIcons name="eye-outline" size={22} color="#A855F7" />
                       <View style={styles.capabilityTextCol}>
-                        <Text style={styles.capabilityLabel}>🌀 Third-Person Space Perspects</Text>
-                        <Text style={styles.capabilitySublabel}>Renders high-speed perspective vanishing vectors, scaling size parameters relative to coordinates, and Gyroscope tilt steering.</Text>
+                        <Text style={styles.capabilityLabel}>{i18n.t('third_person_space_perspects')}</Text>
+                        <Text style={styles.capabilitySublabel}>{i18n.t('renders_high_speed_perspective_vanishing')}</Text>
                       </View>
                     </View>
                   </View>
@@ -1994,7 +1995,7 @@ const AIGameForgeScreen = ({ navigation }) => {
                   setIsInfoModalVisible(false);
                 }}
               >
-                <Text style={styles.modalCloseBtnText}>ACKNOWLEDGE SYSTEM</Text>
+                <Text style={styles.modalCloseBtnText}>{i18n.t('acknowledge_system')}</Text>
               </TouchableOpacity>
             </View>
           </BlurView>

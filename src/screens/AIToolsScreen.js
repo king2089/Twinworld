@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   View, 
@@ -149,10 +150,10 @@ export default function AIToolsScreen({ navigation }) {
           </TouchableOpacity>
           
           <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerTitle}>AI COGNITIVE HUB</Text>
+            <Text style={styles.headerTitle}>{i18n.t('ai_cognitive_hub')}</Text>
             <View style={styles.statusBadge}>
               <View style={[styles.statusDot, { backgroundColor: '#00FFCC' }]} />
-              <Text style={styles.statusText}>ALL SYSTEMS NOMINAL</Text>
+              <Text style={styles.statusText}>{i18n.t('all_systems_nominal')}</Text>
             </View>
           </View>
 
@@ -173,14 +174,12 @@ export default function AIToolsScreen({ navigation }) {
             <View style={styles.bannerIconWrapper}>
               <MaterialCommunityIcons name="hubspot" size={32} color="#00FFCC" />
             </View>
-            <Text style={styles.bannerTitle}>MULTIPLY COGNITION</Text>
-            <Text style={styles.bannerDesc}>
-              Select a specialized AI agent to extend your digital presence, manifest content, or synthesize custom procedural software.
-            </Text>
+            <Text style={styles.bannerTitle}>{i18n.t('multiply_cognition')}</Text>
+            <Text style={styles.bannerDesc}>{i18n.t('select_a_specialized_ai_agent_to_extend_')}</Text>
           </BlurView>
 
           {/* Tools Grid/List */}
-          <Text style={styles.sectionTitle}>AVAILABLE NEURAL CORES</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('available_neural_cores')}</Text>
           
           {AI_TOOLS_LIST.map((tool) => (
             <TouchableOpacity
@@ -228,7 +227,7 @@ export default function AIToolsScreen({ navigation }) {
         <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color="#00FFCC" />
-            <Text style={styles.loadingText}>CALIBRATING COGNITIVE SYNC...</Text>
+            <Text style={styles.loadingText}>{i18n.t('calibrating_cognitive_sync')}</Text>
           </View>
         </BlurView>
       )}

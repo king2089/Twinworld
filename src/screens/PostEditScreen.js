@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -162,11 +163,12 @@ const PostEditScreen = ({ navigation, route }) => {
         : `New Vibe manifested 🍀`);
 
       if (isStory) {
-        await postStory(videoUri, finalCaption, user?.id, selectedMusic, null, false);
+        postStory(videoUri, finalCaption, user?.id, selectedMusic, null, false).catch(e => console.error(e));
       } else {
-        await postVideo(videoUri, finalCaption, user?.id, profile?.username, selectedMusic);
+        postVideo(videoUri, finalCaption, user?.id, profile?.username, selectedMusic).catch(e => console.error(e));
       }
 
+      // Immediately return to feed to allow background upload
       navigation.reset({
         index: 0,
         routes: [{ name: 'MainTabs' }],
@@ -275,7 +277,7 @@ const PostEditScreen = ({ navigation, route }) => {
         <View style={styles.mixerContainer}>
           <BlurView intensity={80} tint="dark" style={styles.mixerBlur}>
             <View style={styles.mixerHeader}>
-              <Text style={styles.mixerTitle}>AUDIO LEVELS</Text>
+              <Text style={styles.mixerTitle}>{i18n.t('audio_levels')}</Text>
               <TouchableOpacity onPress={() => setShowVolumeMixer(false)}>
                 <Ionicons name="close" size={20} color="rgba(255,255,255,0.4)" />
               </TouchableOpacity>
@@ -283,7 +285,7 @@ const PostEditScreen = ({ navigation, route }) => {
 
             <View style={styles.sliderRow}>
               <View style={styles.sliderHeader}>
-                <Text style={styles.sliderLabel}>ORIGINAL SOUND</Text>
+                <Text style={styles.sliderLabel}>{i18n.t('original_sound')}</Text>
                 <Text style={styles.sliderValue}>{Math.round(originalVolume * 100)}%</Text>
               </View>
               <Slider
@@ -303,7 +305,7 @@ const PostEditScreen = ({ navigation, route }) => {
 
             <View style={styles.sliderRow}>
               <View style={styles.sliderHeader}>
-                <Text style={styles.sliderLabel}>ADDED MUSIC</Text>
+                <Text style={styles.sliderLabel}>{i18n.t('added_music')}</Text>
                 <Text style={styles.sliderValue}>{Math.round(musicVolume * 100)}%</Text>
               </View>
               <Slider
@@ -345,7 +347,7 @@ const PostEditScreen = ({ navigation, route }) => {
           <TouchableOpacity style={styles.draftBtn}>
             <BlurView intensity={30} tint="dark" style={styles.draftBlur}>
               <Ionicons name="folder-outline" size={20} color="#fff" />
-              <Text style={styles.draftText}>DRAFTS</Text>
+              <Text style={styles.draftText}>{i18n.t('drafts')}</Text>
             </BlurView>
           </TouchableOpacity>
 
@@ -364,7 +366,7 @@ const PostEditScreen = ({ navigation, route }) => {
                 <ActivityIndicator color="#fff" />
               ) : (
                 <>
-                  <Text style={styles.syncText}>MANIFEST</Text>
+                  <Text style={styles.syncText}>{i18n.t('manifest')}</Text>
                   <Ionicons name="chevron-forward" size={20} color="#fff" />
                 </>
               )}
@@ -373,57 +375,7 @@ const PostEditScreen = ({ navigation, route }) => {
         </View>
       </Animated.View>
 
-      {isSyncing && (
-        <BlurView intensity={90} tint="dark" style={StyleSheet.absoluteFill}>
-          <View style={styles.manifestingHUD}>
-            <View style={styles.hudCard}>
-              <LinearGradient
-                colors={['rgba(0, 204, 255, 0.15)', 'rgba(255, 51, 153, 0.15)']}
-                style={styles.glowAura}
-              />
-              
-              <View style={styles.cameraIconContainer}>
-                <Animated.View style={[styles.apertureWrapper, animatedApertureStyle]}>
-                  <Ionicons name="aperture" size={48} color="#00CCFF" />
-                </Animated.View>
-                
-                <View style={styles.lensShineContainer}>
-                  <Animated.View style={[styles.lensShine, animatedGlintStyle]}>
-                    <LinearGradient
-                      colors={['transparent', 'rgba(255,255,255,0.4)', 'transparent']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={StyleSheet.absoluteFill}
-                    />
-                  </Animated.View>
-                </View>
-              </View>
-
-              <Text style={styles.manifestingTitle}>
-                {uploadProgress < 20 ? "INITIATING NEURAL HANDSHAKE..."
-                 : uploadProgress < 50 ? "STABILIZING LIGHT FIELD CORE..."
-                 : uploadProgress < 80 ? "SYNCHRONIZING AUDIO-VISUAL WAVE..."
-                 : uploadProgress < 100 ? "MANIFESTING TIMELINE PORTAL..."
-                 : "UPLINK COMPLETE! 🍀"}
-              </Text>
-              
-              <View style={styles.progressTrack}>
-                <LinearGradient
-                  colors={['#00CCFF', '#FF3399']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={[styles.progressFill, { width: `${uploadProgress}%` }]}
-                />
-                {uploadProgress > 0 && uploadProgress < 100 && (
-                  <View style={[styles.progressGlowDot, { left: `${uploadProgress}%` }]} />
-                )}
-              </View>
-
-              <Text style={styles.manifestingSubtitle}>{uploadProgress}% SYNCED WITH CLOVER</Text>
-            </View>
-          </View>
-        </BlurView>
-      )}
+      {/* Background upload HUD removed. Upload status will now be shown on the user's avatar ring in the Feed. */}
     </KeyboardAvoidingView>
   );
 };

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect } from 'react';
 import { 
   View, 
@@ -19,7 +20,7 @@ const { width } = Dimensions.get('window');
 
 const NeuralStoryBar = ({ navigation }) => {
   const { user, profile } = useAuthStore();
-  const { followingStories, fetchFollowingStories } = useVideoStore();
+  const { followingStories, fetchFollowingStories, isUploading, uploadProgress } = useVideoStore();
 
   useEffect(() => {
     if (user?.id) {
@@ -38,10 +39,10 @@ const NeuralStoryBar = ({ navigation }) => {
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.headerTitle}>THE <Text style={{ color: '#00FF66' }}>GREEN</Text></Text>
+        <Text style={styles.headerTitle}>THE <Text style={{ color: '#00FF66' }}>{i18n.t('green')}</Text></Text>
         <View style={styles.liveBadge}>
            <View style={styles.liveDot} />
-           <Text style={styles.liveText}>NEURAL</Text>
+           <Text style={styles.liveText}>{i18n.t('neural')}</Text>
         </View>
       </View>
       
@@ -54,25 +55,44 @@ const NeuralStoryBar = ({ navigation }) => {
         <TouchableOpacity 
           style={styles.storyItem}
           onPress={() => navigation.navigate('Camera')}
+          disabled={isUploading}
         >
           <View style={styles.avatarWrapper}>
-             <LinearGradient
-              colors={['#00FF66', '#009933']}
-              style={styles.addRing}
-              start={{x: 0, y: 0}}
-              end={{x: 1, y: 1}}
-             />
+             {isUploading ? (
+               <View style={[styles.addRing, { borderColor: 'transparent', overflow: 'hidden' }]}>
+                 <LinearGradient
+                  colors={['#00CCFF', '#FF3399']}
+                  style={[StyleSheet.absoluteFill, { width: `${uploadProgress}%` }]}
+                  start={{x: 0, y: 0}}
+                  end={{x: 1, y: 0}}
+                 />
+               </View>
+             ) : (
+               <LinearGradient
+                colors={['#00FF66', '#009933']}
+                style={styles.addRing}
+                start={{x: 0, y: 0}}
+                end={{x: 1, y: 1}}
+               />
+             )}
              <View style={styles.avatarContainer}>
                <Image 
                  source={{ uri: profile?.avatar_url || user?.user_metadata?.avatar_url || 'https://via.placeholder.com/150' }} 
-                 style={styles.avatar} 
+                 style={[styles.avatar, isUploading && { opacity: 0.5 }]} 
                />
-               <View style={styles.addOverlay}>
-                  <Ionicons name="add" size={16} color="#fff" />
-               </View>
+               {!isUploading && (
+                 <View style={styles.addOverlay}>
+                    <Ionicons name="add" size={16} color="#fff" />
+                 </View>
+               )}
+               {isUploading && (
+                 <View style={styles.uploadOverlay}>
+                    <Text style={styles.uploadText}>{Math.round(uploadProgress)}%</Text>
+                 </View>
+               )}
              </View>
           </View>
-          <Text style={styles.username}>Add Story</Text>
+          <Text style={styles.username}>{isUploading ? i18n.t('manifesting') : i18n.t('add_story')}</Text>
         </TouchableOpacity>
 
         {followingStories.map((item, index) => (
@@ -214,6 +234,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: 'rgba(255,255,255,0.6)',
   },
+  uploadOverlay: {
+    position: 'absolute',
+    bottom: 0, left: 0, right: 0, top: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.4)',
+  },
+  uploadText: {
+    color: '#00CCFF',
+    fontSize: 14,
+    fontWeight: '900',
+  }
 });
 
 export default NeuralStoryBar;

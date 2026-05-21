@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -441,9 +442,9 @@ const MoviePlayerScreen = ({ route, navigation }) => {
         {isTrailerMode && (
           <BlurView intensity={35} tint="dark" style={styles.trailerBadgeOverlay}>
             <View style={styles.trailerIndicator} />
-            <Text style={styles.trailerIndicatorText}>TRAILER MODE</Text>
+            <Text style={styles.trailerIndicatorText}>{i18n.t('trailer_mode')}</Text>
             <TouchableOpacity style={styles.inlineSwitchBtn} onPress={playFullMovie}>
-              <Text style={styles.inlineSwitchText}>PLAY FULL MOVIE</Text>
+              <Text style={styles.inlineSwitchText}>{i18n.t('play_full_movie')}</Text>
             </TouchableOpacity>
           </BlurView>
         )}
@@ -471,7 +472,7 @@ const MoviePlayerScreen = ({ route, navigation }) => {
         {/* Rotate Phone Reminder Banner */}
         <BlurView intensity={20} tint="dark" style={styles.rotateReminder}>
           <MaterialCommunityIcons name="phone-rotate-landscape" size={20} color="#00CCFF" />
-          <Text style={styles.rotateText}>ROTATE PHONE FOR LANDSCAPE THEATER</Text>
+          <Text style={styles.rotateText}>{i18n.t('rotate_phone_for_landscape_theater')}</Text>
         </BlurView>
 
         {/* Dynamic Interactive Cloud Gamepad section */}
@@ -482,11 +483,11 @@ const MoviePlayerScreen = ({ route, navigation }) => {
               <View style={styles.gamepadHeader}>
                 <View style={styles.gamepadTitleRow}>
                   <Ionicons name="game-controller" size={16} color="#00CCFF" />
-                  <Text style={styles.gamepadTitle}>SYSTEM CONSOLE INPUTS</Text>
+                  <Text style={styles.gamepadTitle}>{i18n.t('system_console_inputs')}</Text>
                 </View>
                 <View style={styles.gamepadStatusBadge}>
                   <View style={styles.greenPulseDot} />
-                  <Text style={styles.gamepadStatusText}>LATENCY 11ms</Text>
+                  <Text style={styles.gamepadStatusText}>{i18n.t('latency_11ms')}</Text>
                 </View>
               </View>
 
@@ -519,7 +520,7 @@ const MoviePlayerScreen = ({ route, navigation }) => {
                       style={styles.syncRigGradient}
                     >
                       <Ionicons name="wifi" size={14} color="#00FFCC" />
-                      <Text style={styles.syncRigText}>RIG RE-SYNC</Text>
+                      <Text style={styles.syncRigText}>{i18n.t('rig_re_sync')}</Text>
                     </LinearGradient>
                   </TouchableOpacity>
 
@@ -562,16 +563,16 @@ const MoviePlayerScreen = ({ route, navigation }) => {
                       style={styles.launchWebRigGradient}
                     >
                       <Ionicons name="rocket" size={12} color="#fff" />
-                      <Text style={styles.launchWebRigText}>LAUNCH WEB RIG</Text>
+                      <Text style={styles.launchWebRigText}>{i18n.t('launch_web_rig')}</Text>
                     </LinearGradient>
                   </TouchableOpacity>
 
                   <View style={styles.pillsRow}>
                     <TouchableOpacity style={styles.centerBtn} onPress={() => showControllerToast('SELECT CALIBRATION')}>
-                      <Text style={styles.centerBtnText}>SELECT</Text>
+                      <Text style={styles.centerBtnText}>{i18n.t('select')}</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={styles.centerBtn} onPress={() => showControllerToast('START PAUSE MENU')}>
-                      <Text style={styles.centerBtnText}>START</Text>
+                      <Text style={styles.centerBtnText}>{i18n.t('start')}</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -640,7 +641,7 @@ const MoviePlayerScreen = ({ route, navigation }) => {
         {/* TV Series Season & Episode Panel Selector */}
         {type === 'show' && (
           <View style={styles.seasonsSection}>
-            <Text style={styles.sectionTitle}>SELECT SEASON</Text>
+            <Text style={styles.sectionTitle}>{i18n.t('select_season')}</Text>
             <View style={styles.seasonRow}>
               {seasons.map((num) => (
                 <TouchableOpacity
@@ -655,7 +656,7 @@ const MoviePlayerScreen = ({ route, navigation }) => {
               ))}
             </View>
 
-            <Text style={[styles.sectionTitle, { marginTop: 20, marginBottom: 12 }]}>EPISODES</Text>
+            <Text style={[styles.sectionTitle, { marginTop: 20, marginBottom: 12 }]}>{i18n.t('episodes')}</Text>
             <View style={styles.episodeList}>
               {episodes.map((ep) => (
                 <TouchableOpacity
@@ -687,7 +688,7 @@ const MoviePlayerScreen = ({ route, navigation }) => {
         {/* Watchmode US Streaming Platforms Row */}
         {watchmodeSources.length > 0 && !isCloudGame && (
           <View style={styles.watchmodeSection}>
-            <Text style={styles.sectionTitle}>STREAMING ON US PLATFORMS</Text>
+            <Text style={styles.sectionTitle}>{i18n.t('streaming_on_us_platforms')}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sourcesScroll}>
               {watchmodeSources.map((src, index) => (
                 <TouchableOpacity
@@ -717,7 +718,7 @@ const MoviePlayerScreen = ({ route, navigation }) => {
         )}
 
         {/* Synopsis Section */}
-        <Text style={styles.sectionTitle}>SYNOPSIS</Text>
+        <Text style={styles.sectionTitle}>{i18n.t('synopsis')}</Text>
         <Text style={styles.synopsisText}>{activeDesc || "Experience ultra-high-fidelity cinematic streaming, optimized for spatial audio."}</Text>
       </ScrollView>
     </View>

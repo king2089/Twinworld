@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, StyleSheet, StatusBar, Platform } from 'react-native';
-import { Directory, File, cacheDirectory } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
+import { cacheDirectory } from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import * as SplashScreen from 'expo-splash-screen';
@@ -12,6 +13,7 @@ import { useThemeStore } from './src/store/useThemeStore';
 import { notificationService } from './src/services/notificationService';
 import RootNavigator from './src/gates/RootNavigator';
 import NeuralHandshake from './src/components/NeuralHandshake';
+import NotchUploadPill from './src/components/NotchUploadPill';
 import { supabase } from './src/utils/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import { getRuntimeConfig } from './src/services/runtimeConfig';
@@ -234,6 +236,7 @@ export default function App() {
             onComplete={() => setHandshakeVisible(false)}
           />
         </NavigationContainer>
+        <NotchUploadPill />
       </View>
     </SafeAreaProvider>
   );

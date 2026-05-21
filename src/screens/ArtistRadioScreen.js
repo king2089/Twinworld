@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   StyleSheet, 
@@ -352,7 +353,7 @@ const ArtistRadioMainScreen = ({ navigation }) => {
           
           <View style={styles.liveBadge}>
              <View style={styles.liveDot} />
-              <Text style={styles.liveText}>TWIN RADIO v2.0.0</Text>
+              <Text style={styles.liveText}>{i18n.t('twin_radio_v2_0_0')}</Text>
           </View>
 
           {/* Live listener count */}
@@ -449,7 +450,7 @@ const ArtistRadioMainScreen = ({ navigation }) => {
                >
                  <MaterialCommunityIcons name="gift" size={20} color={showGiftTray ? '#fff' : '#FF3399'} />
                </LinearGradient>
-               <Text style={[styles.footerLabel, { color: '#FF3399' }]}>GIFT</Text>
+               <Text style={[styles.footerLabel, { color: '#FF3399' }]}>{i18n.t('gift')}</Text>
              </TouchableOpacity>
 
              <TouchableOpacity
@@ -457,7 +458,7 @@ const ArtistRadioMainScreen = ({ navigation }) => {
                onPress={() => navigation.navigate('RadioSubmit')}
              >
                 <MaterialCommunityIcons name="upload" size={24} color="#7B2FFF" />
-                <Text style={[styles.footerLabel, { color: '#7B2FFF' }]}>SUBMIT</Text>
+                <Text style={[styles.footerLabel, { color: '#7B2FFF' }]}>{i18n.t('submit')}</Text>
              </TouchableOpacity>
              <TouchableOpacity 
                style={styles.footerAction} 
@@ -468,7 +469,7 @@ const ArtistRadioMainScreen = ({ navigation }) => {
                }}
              >
                 <MaterialCommunityIcons name="radio" size={24} color="#00CCFF" />
-                <Text style={[styles.footerLabel, { color: '#00CCFF' }]}>MINI</Text>
+                <Text style={[styles.footerLabel, { color: '#00CCFF' }]}>{i18n.t('mini')}</Text>
              </TouchableOpacity>
           </View>
         </Animated.View>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
@@ -223,6 +224,18 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     }
   }, []);
 
+  const isOwner = useMemo(() => {
+    return authProfile?.id === SYSTEM_SETTINGS.OWNER_ID ||
+           user?.id === SYSTEM_SETTINGS.OWNER_ID ||
+           authProfile?.username?.toLowerCase() === 'kendall';
+  }, [authProfile?.id, user?.id, authProfile?.username]);
+
+  const isOwnerOrDev = useMemo(() => {
+    return isOwner ||
+           authProfile?.username?.toLowerCase() === 'hoodtv' ||
+           user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
+  }, [isOwner, authProfile?.username, user?.id]);
+
   const fetchPendingTracks = useCallback(async () => {
     if (!isOwner) return;
     try {
@@ -292,18 +305,6 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       if (data) setProfileStats({ followers: data.follower_count || 0, views: data.total_views || 0 });
     } catch (e) { }
   }, [user?.id]);
-
-  const isOwner = useMemo(() => {
-    return authProfile?.id === SYSTEM_SETTINGS.OWNER_ID || 
-           user?.id === SYSTEM_SETTINGS.OWNER_ID || 
-           authProfile?.username?.toLowerCase() === 'kendall';
-  }, [authProfile?.id, user?.id, authProfile?.username]);
-
-  const isOwnerOrDev = useMemo(() => {
-    return isOwner || 
-           authProfile?.username?.toLowerCase() === 'hoodtv' ||
-           user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
-  }, [isOwner, authProfile?.username, user?.id]);
 
   const fetchTelemetry = useCallback(async () => {
     if (!isOwner) return;
@@ -666,8 +667,6 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       runOnJS(updateProfile)({ pulse_speed_val: speedSliderPos.value });
     }), [updateProfile, windowWidth, speedSliderPos]);
 
-  console.log('[DEBUG] isOwner:', isOwner, 'authProfile.id:', authProfile?.id, 'user.id:', user?.id, 'Expected:', SYSTEM_SETTINGS.OWNER_ID);
-
   const checkIsItemLocked = useCallback((item) => {
     // Owner bypasses all locks
     if (isOwner) return false;
@@ -918,7 +917,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         <View style={styles.resonanceBar}>
                           <View style={[styles.resonanceFill, { width: '75%', backgroundColor: vibe.primary }]} />
                         </View>
-                        <Text style={styles.resonanceLabel}>RESONANCE LEVEL: ELITE</Text>
+                        <Text style={styles.resonanceLabel}>{i18n.t('resonance_level_elite')}</Text>
                       </View>
                     </View>
 
@@ -965,10 +964,10 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                 {activeTab === 'perf' && (
                   <Animated.View entering={FadeIn}>
-                    <Text style={styles.sectionTitle}>NEURAL PERFORMANCE</Text>
+                    <Text style={styles.sectionTitle}>{i18n.t('neural_performance')}</Text>
 
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>REFRESH RATE</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('refresh_rate')}</Text>
                       <View style={styles.pillRow}>
                         {['60 FPS', '120 FPS'].map(fps => {
                           const val = parseInt(fps);
@@ -994,7 +993,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     </View>
 
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>FRAME LOCK RANGE</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('frame_lock_range')}</Text>
                       <View style={styles.lockInfo}>
                         <MaterialCommunityIcons name="lock-check" size={20} color="#00FFCC" />
                         <Text style={styles.lockText}>
@@ -1005,7 +1004,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     </View>
 
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>NEURAL EFFICIENCY SCORE</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('neural_efficiency_score')}</Text>
                       <View style={styles.efficiencyContainer}>
                         <LinearGradient
                           colors={['rgba(0, 255, 204, 0.13)', 'rgba(0, 255, 204, 0)']}
@@ -1022,7 +1021,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                               return Math.min(99.9, base + fpsBonus + fidelityBonus + lockBonus);
                             })()}%
                           </Animated.Text>
-                          <Text style={styles.efficiencyLabel}>STABLE MANIFESTATION (LOCKED)</Text>
+                          <Text style={styles.efficiencyLabel}>{i18n.t('stable_manifestation_locked')}</Text>
                         </LinearGradient>
                       </View>
                     </View>
@@ -1038,13 +1037,13 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                       <View style={styles.auditPulse}>
                         <MaterialCommunityIcons name="molecule" size={18} color="#fff" />
                       </View>
-                      <Text style={styles.auditBtnText}>INITIATE NEURAL AUDIT</Text>
+                      <Text style={styles.auditBtnText}>{i18n.t('initiate_neural_audit')}</Text>
                     </TouchableOpacity>
 
                     <View style={styles.hardwareSummary}>
-                      <Text style={styles.hardwareLabel}>HARDWARE MANIFEST</Text>
+                      <Text style={styles.hardwareLabel}>{i18n.t('hardware_manifest')}</Text>
                       <View style={styles.manifestRow}>
-                        <Text style={styles.manifestText}>ENGINE: SPECTRAL v2.0</Text>
+                        <Text style={styles.manifestText}>{i18n.t('engine_spectral_v2_0')}</Text>
                         <Text style={styles.manifestText}>CORE: {hardwareManifest.os}</Text>
                         <Text style={styles.manifestText}>MEMORY: {hardwareManifest.ram}</Text>
                       </View>
@@ -1054,10 +1053,10 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                 {activeTab === 'gfx' && (
                   <Animated.View entering={FadeIn}>
-                    <Text style={styles.sectionTitle}>DIMENSIONAL GFX</Text>
+                    <Text style={styles.sectionTitle}>{i18n.t('dimensional_gfx')}</Text>
 
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>RENDERING QUALITY</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('rendering_quality')}</Text>
                       <View style={styles.pillRow}>
                         {QUALITY_MODES.map(mode => {
                           let quality = mode.toLowerCase();
@@ -1077,7 +1076,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     </View>
 
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>FIDELITY MODE</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('fidelity_mode')}</Text>
                       <View style={styles.pillRow}>
                         {['PERFORMANCE', 'BALANCED', 'FIDELITY'].map(mode => (
                           <TouchableOpacity
@@ -1109,7 +1108,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     </View>
 
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>ACTIVE VISUAL NODES</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('active_visual_nodes')}</Text>
                       <View style={styles.nodesGrid}>
                         <TouchableOpacity
                           style={styles.nodeItem}
@@ -1119,7 +1118,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           }}
                         >
                           <MaterialCommunityIcons name="lightning-bolt" size={16} color={authProfile?.light_up_moments ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.light_up_moments ? '#fff' : '#444' }]}>LIGHT UP v2.0</Text>
+                          <Text style={[styles.nodeText, { color: authProfile?.light_up_moments ? '#fff' : '#444' }]}>{i18n.t('light_up_v2_0')}</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
@@ -1130,7 +1129,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           }}
                         >
                           <MaterialCommunityIcons name="ray-start-arrow" size={16} color={authProfile?.ray_tracing_enabled ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.ray_tracing_enabled ? '#fff' : '#444' }]}>RAY TRACING v2</Text>
+                          <Text style={[styles.nodeText, { color: authProfile?.ray_tracing_enabled ? '#fff' : '#444' }]}>{i18n.t('ray_tracing_v2')}</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
@@ -1141,7 +1140,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           }}
                         >
                           <MaterialCommunityIcons name="cube-outline" size={16} color={authProfile?.ui_depth_enabled ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.ui_depth_enabled ? '#fff' : '#444' }]}>3D DEPTH</Text>
+                          <Text style={[styles.nodeText, { color: authProfile?.ui_depth_enabled ? '#fff' : '#444' }]}>{i18n.t('3d_depth')}</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
@@ -1152,7 +1151,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           }}
                         >
                           <MaterialCommunityIcons name="cube-scan" size={16} color={authProfile?.spatial_ui_enabled ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.spatial_ui_enabled ? '#fff' : '#444' }]}>SPATIAL UI</Text>
+                          <Text style={[styles.nodeText, { color: authProfile?.spatial_ui_enabled ? '#fff' : '#444' }]}>{i18n.t('spatial_ui')}</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
@@ -1163,7 +1162,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           }}
                         >
                           <MaterialCommunityIcons name="reflect-horizontal" size={16} color={authProfile?.dynamic_body_reflections ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.dynamic_body_reflections ? '#fff' : '#444' }]}>BODY REFLECTIONS</Text>
+                          <Text style={[styles.nodeText, { color: authProfile?.dynamic_body_reflections ? '#fff' : '#444' }]}>{i18n.t('body_reflections')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -1171,7 +1170,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     {authProfile?.spatial_ui_enabled !== false && (
                       <View style={[styles.settingGroup, { marginTop: 15 }]}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                          <Text style={styles.settingLabel}>3D UI PARALLAX STRENGTH (L-TO-R)</Text>
+                          <Text style={styles.settingLabel}>{i18n.t('3d_ui_parallax_strength_l_to_r')}</Text>
                           <Text style={[styles.settingLabel, { color: authProfile?.vibe_color || vibe.primary }]}>
                             {localParallax.toFixed(1)}x
                           </Text>
@@ -1184,9 +1183,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           </Animated.View>
                         </GestureDetector>
                         
-                        <Text style={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 9, fontFamily: 'Inter-Medium', marginTop: 4, lineHeight: 12 }}>
-                          Calibrate the horizontal (left-to-right) kinetic offset and elastic slide speed when tilting or dragging.
-                        </Text>
+                        <Text style={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 9, fontFamily: 'Inter-Medium', marginTop: 4, lineHeight: 12 }}>{i18n.t('calibrate_the_horizontal_left_to_right_k')}</Text>
                       </View>
                     )}
 
@@ -1206,7 +1203,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         end={{ x: 1, y: 0 }}
                       >
                         <MaterialCommunityIcons name="orbit-variant" size={20} color="#fff" />
-                        <Text style={styles.advancedBtnText}>OPEN ADVANCED NEURAL HUB</Text>
+                        <Text style={styles.advancedBtnText}>{i18n.t('open_advanced_neural_hub')}</Text>
                       </LinearGradient>
                     </TouchableOpacity>
                   </Animated.View>
@@ -1214,7 +1211,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                 {activeTab === 'custom' && (
                   <Animated.View entering={FadeIn}>
-                    <Text style={styles.sectionTitle}>NEURAL AURA CUSTOMIZATION</Text>
+                    <Text style={styles.sectionTitle}>{i18n.t('neural_aura_customization')}</Text>
                     <View style={styles.vibeRow}>
                       {renderingService.getVibePalette().map(color => (
                         <TouchableOpacity
@@ -1230,7 +1227,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                     <View style={[styles.settingGroup, { marginTop: 30 }]}>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 }}>
-                        <Text style={styles.settingLabel}>GLOW INTENSITY</Text>
+                        <Text style={styles.settingLabel}>{i18n.t('glow_intensity')}</Text>
                         <Text style={[styles.settingLabel, { color: vibe.primary }]}>
                           {/* Percentage handled by a simplified display for now or a ReText if available */}
                           MASTER AURA
@@ -1246,7 +1243,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     </View>
 
                     <View style={[styles.settingGroup, { marginTop: 10 }]}>
-                      <Text style={styles.settingLabel}>NEURAL PRESETS</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('neural_presets')}</Text>
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
                         {[
                           { id: 'hyper', label: 'HYPER-GLOW', colors: ['#FF3399', '#00CCFF'], intensity: 0.9, speed: 600, quality: 'high' },
@@ -1279,7 +1276,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     </View>
 
                     <View style={[styles.settingGroup, { marginTop: 20 }]}>
-                      <Text style={styles.settingLabel}>ASTRONOMICAL THEME CONTROLLER</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('astronomical_theme_controller')}</Text>
                       <View style={styles.pillRow}>
                         {[
                           { id: 'astro', label: '🌓 AUTO SYNC', icon: 'weather-sunset' },
@@ -1339,10 +1336,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                     <View style={[styles.settingGroup, { marginTop: 20 }]}>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 }}>
-                        <Text style={styles.settingLabel}>PULSE SPEED</Text>
-                        <Text style={[styles.settingLabel, { color: vibe.primary }]}>
-                          MASTER RHYTHM
-                        </Text>
+                        <Text style={styles.settingLabel}>{i18n.t('pulse_speed')}</Text>
+                        <Text style={[styles.settingLabel, { color: vibe.primary }]}>{i18n.t('master_rhythm')}</Text>
                       </View>
 
                       <GestureDetector
@@ -1356,7 +1351,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     </View>
 
                     <View style={[styles.settingGroup, { marginTop: 25 }]}>
-                      <Text style={styles.settingLabel}>TACTILE RESONANCE WAVEFORM</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('tactile_resonance_waveform')}</Text>
                       <View style={styles.pillRow}>
                         {[
                           { id: 'none', label: '📳 OFF', icon: 'vibrate-off' },
@@ -1388,7 +1383,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                           <MaterialCommunityIcons name="microphone-variant" size={16} color={vibe.primary} />
-                          <Text style={styles.settingLabel}>ACOUSTIC VIBE SYNC</Text>
+                          <Text style={styles.settingLabel}>{i18n.t('acoustic_vibe_sync')}</Text>
                         </View>
                         <TouchableOpacity
                           style={[styles.toggleTrack, { backgroundColor: acousticSyncEnabled ? vibe.primary : 'rgba(255,255,255,0.1)' }]}
@@ -1412,7 +1407,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                 {activeTab === 'artist' && (
                   <Animated.View entering={FadeIn}>
-                    <Text style={[styles.sectionTitle, { color: '#FF5F1F' }]}>ARTIST PORTAL</Text>
+                    <Text style={[styles.sectionTitle, { color: '#FF5F1F' }]}>{i18n.t('artist_portal')}</Text>
                     
                     {/* Glassmorphic Brand Banner */}
                     <View style={[styles.settingGroup, { borderColor: 'rgba(255, 95, 31, 0.3)', backgroundColor: 'rgba(255, 95, 31, 0.05)' }]}>
@@ -1421,8 +1416,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           <MaterialCommunityIcons name="music-clef-treble" size={24} color="#FF5F1F" />
                         </BlurView>
                         <View>
-                          <Text style={{ color: '#fff', fontSize: 13, fontWeight: 'bold', fontFamily: 'Outfit-Bold', letterSpacing: 0.5 }}>ACOUSTIC DISTRIBUTION ACTIVE</Text>
-                          <Text style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: 10, fontFamily: 'Inter-Medium', marginTop: 1 }}>Ethereal Coral-Tangerine v1.0</Text>
+                          <Text style={{ color: '#fff', fontSize: 13, fontWeight: 'bold', fontFamily: 'Outfit-Bold', letterSpacing: 0.5 }}>{i18n.t('acoustic_distribution_active')}</Text>
+                          <Text style={{ color: 'rgba(255, 255, 255, 0.6)', fontSize: 10, fontFamily: 'Inter-Medium', marginTop: 1 }}>{i18n.t('ethereal_coral_tangerine_v1_0')}</Text>
                         </View>
                       </View>
                     </View>
@@ -1434,28 +1429,28 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         <Text style={{ color: '#fff', fontSize: 16, fontWeight: 'bold', fontFamily: 'Outfit-Bold' }}>
                           {artistStats.totalStreams > 1000 ? `${(artistStats.totalStreams / 1000).toFixed(1)}K` : artistStats.totalStreams}
                         </Text>
-                        <Text style={{ color: 'rgba(255, 255, 255, 0.5)', fontSize: 8, fontFamily: 'Inter-Medium' }}>GLOBAL STREAMS</Text>
+                        <Text style={{ color: 'rgba(255, 255, 255, 0.5)', fontSize: 8, fontFamily: 'Inter-Medium' }}>{i18n.t('global_streams')}</Text>
                       </View>
                       <View style={{ flex: 1, backgroundColor: 'rgba(255, 255, 255, 0.03)', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 12, padding: 12, alignItems: 'center' }}>
                         <MaterialCommunityIcons name="currency-usd" size={20} color="#FF5F1F" style={{ marginBottom: 4 }} />
                         <Text style={{ color: '#fff', fontSize: 16, fontWeight: 'bold', fontFamily: 'Outfit-Bold' }}>
                           {artistStats.totalEarned.toLocaleString()}
                         </Text>
-                        <Text style={{ color: 'rgba(255, 255, 255, 0.5)', fontSize: 8, fontFamily: 'Inter-Medium' }}>EARNED TC</Text>
+                        <Text style={{ color: 'rgba(255, 255, 255, 0.5)', fontSize: 8, fontFamily: 'Inter-Medium' }}>{i18n.t('earned_tc')}</Text>
                       </View>
                       <View style={{ flex: 1, backgroundColor: 'rgba(255, 255, 255, 0.03)', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 12, padding: 12, alignItems: 'center' }}>
                         <MaterialCommunityIcons name="music-box-multiple-outline" size={20} color="#FF5F1F" style={{ marginBottom: 4 }} />
                         <Text style={{ color: '#fff', fontSize: 16, fontWeight: 'bold', fontFamily: 'Outfit-Bold' }}>
                           {artistStats.activeCount} / {artistTracks.length}
                         </Text>
-                        <Text style={{ color: 'rgba(255, 255, 255, 0.5)', fontSize: 8, fontFamily: 'Inter-Medium' }}>ACTIVE SOUNDS</Text>
+                        <Text style={{ color: 'rgba(255, 255, 255, 0.5)', fontSize: 8, fontFamily: 'Inter-Medium' }}>{i18n.t('active_sounds')}</Text>
                       </View>
                     </View>
 
                     {/* Active Uploads / Submissions */}
-                    <Text style={[styles.settingLabel, { color: '#FF5F1F', marginBottom: 10 }]}>ACTIVE RELEASES</Text>
+                    <Text style={[styles.settingLabel, { color: '#FF5F1F', marginBottom: 10 }]}>{i18n.t('active_releases')}</Text>
                     {artistTracks.length === 0 ? (
-                      <Text style={[styles.presetLabel, { color: '#666', fontStyle: 'italic', marginBottom: 20 }]}>No songs distributed yet. Tap the button below to upload!</Text>
+                      <Text style={[styles.presetLabel, { color: '#666', fontStyle: 'italic', marginBottom: 20 }]}>{i18n.t('no_songs_distributed_yet_tap_the_button_')}</Text>
                     ) : (
                       <View style={{ gap: 10, marginBottom: 20 }}>
                         {artistTracks.map((item) => (
@@ -1490,14 +1485,14 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                       <View style={[styles.auditPulse, { backgroundColor: '#FF5F1F' }]}>
                         <MaterialCommunityIcons name="cloud-upload" size={18} color="#fff" />
                       </View>
-                      <Text style={[styles.auditBtnText, { color: '#fff' }]}>LAUNCH MUSIC UPLOADER</Text>
+                      <Text style={[styles.auditBtnText, { color: '#fff' }]}>{i18n.t('launch_music_uploader')}</Text>
                     </TouchableOpacity>
                   </Animated.View>
                 )}
 
                 {activeTab === 'config' && (
                   <Animated.View entering={FadeIn}>
-                    <Text style={styles.sectionTitle}>DIMENSION NODES</Text>
+                    <Text style={styles.sectionTitle}>{i18n.t('dimension_nodes')}</Text>
                     {HUB_ITEMS.map(item => {
                       const isActive = (authProfile?.custom_menu_config || []).includes(item.id);
                       return (
@@ -1518,7 +1513,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     })}
 
                     <View style={[styles.settingGroup, { marginTop: 30 }]}>
-                      <Text style={styles.sectionTitle}>SECURITY MANIFEST</Text>
+                      <Text style={styles.sectionTitle}>{i18n.t('security_manifest')}</Text>
                       <TouchableOpacity
                         style={styles.configItem}
                         onPress={() => {
@@ -1527,7 +1522,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         }}
                       >
                         <MaterialCommunityIcons name="face-recognition" size={24} color={authProfile?.biometric_enabled ? '#00FFCC' : '#444'} />
-                        <Text style={[styles.configLabel, { color: authProfile?.biometric_enabled ? '#fff' : '#444' }]}>BIOMETRIC SOVEREIGN GATE</Text>
+                        <Text style={[styles.configLabel, { color: authProfile?.biometric_enabled ? '#fff' : '#444' }]}>{i18n.t('biometric_sovereign_gate')}</Text>
                         <View style={[styles.toggle, authProfile?.biometric_enabled && { backgroundColor: '#00FFCC' }]} />
                       </TouchableOpacity>
                     </View>
@@ -1536,31 +1531,31 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                 {activeTab === 'owner' && isOwner && (
                   <Animated.View entering={FadeIn}>
-                    <Text style={styles.sectionTitle}>MASTER ARCHITECT TOOLS</Text>
+                    <Text style={styles.sectionTitle}>{i18n.t('master_architect_tools')}</Text>
 
                     {/* 5. Live Server Telemetry */}
                     <View style={styles.statsRow}>
                       <View style={[styles.statBox, { minWidth: windowWidth < 500 ? '30%' : 0 }]}>
                         <Text style={[styles.statVal, { color: '#00FFCC' }]}>{telemetry.activeNodes}</Text>
-                        <Text style={styles.statLabel}>ACTIVE NODES</Text>
+                        <Text style={styles.statLabel}>{i18n.t('active_nodes')}</Text>
                       </View>
                       <View style={[styles.statBox, { minWidth: windowWidth < 500 ? '30%' : 0 }]}>
                         <Text style={[styles.statVal, { color: '#FF3399' }]}>{telemetry.latency}ms</Text>
-                        <Text style={styles.statLabel}>LATENCY</Text>
+                        <Text style={styles.statLabel}>{i18n.t('latency')}</Text>
                       </View>
                       <View style={[styles.statBox, { minWidth: windowWidth < 500 ? '30%' : 0 }]}>
                         <Text style={[styles.statVal, { color: '#FFD700' }]}>{telemetry.totalWealth}</Text>
-                        <Text style={styles.statLabel}>CIRCULATING TC</Text>
+                        <Text style={styles.statLabel}>{i18n.t('circulating_tc')}</Text>
                       </View>
                     </View>
 
                     <TouchableOpacity style={[styles.auditBtn, { marginBottom: 30 }]} onPress={fetchTelemetry}>
-                      <Text style={styles.auditBtnText}>REFRESH TELEMETRY</Text>
+                      <Text style={styles.auditBtnText}>{i18n.t('refresh_telemetry')}</Text>
                     </TouchableOpacity>
 
                     {/* 3. Ghost Mode, Admin Badging & Global Maintenance Lockdown */}
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>SYSTEM OVERRIDES</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('system_overrides')}</Text>
                       <TouchableOpacity
                         style={styles.configItem}
                         onPress={() => {
@@ -1569,7 +1564,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         }}
                       >
                         <MaterialCommunityIcons name="ghost" size={24} color={authProfile?.ghost_mode ? '#00FFCC' : '#444'} />
-                        <Text style={[styles.configLabel, { color: authProfile?.ghost_mode ? '#fff' : '#444' }]}>GHOST MODE (STEALTH VIEWING)</Text>
+                        <Text style={[styles.configLabel, { color: authProfile?.ghost_mode ? '#fff' : '#444' }]}>{i18n.t('ghost_mode_stealth_viewing')}</Text>
                         <View style={[styles.toggle, authProfile?.ghost_mode && { backgroundColor: '#00FFCC' }]} />
                       </TouchableOpacity>
 
@@ -1581,7 +1576,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         }}
                       >
                         <MaterialCommunityIcons name="shield-star" size={24} color={authProfile?.owner_badge ? '#FFD700' : '#444'} />
-                        <Text style={[styles.configLabel, { color: authProfile?.owner_badge ? '#fff' : '#444' }]}>FORCE ADMIN BADGE</Text>
+                        <Text style={[styles.configLabel, { color: authProfile?.owner_badge ? '#fff' : '#444' }]}>{i18n.t('force_admin_badge')}</Text>
                         <View style={[styles.toggle, authProfile?.owner_badge && { backgroundColor: '#FFD700' }]} />
                       </TouchableOpacity>
 
@@ -1590,14 +1585,14 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         onPress={handleToggleMaintenance}
                       >
                         <MaterialCommunityIcons name="lock-alert" size={24} color={maintenanceModeActive ? '#FF3399' : '#444'} />
-                        <Text style={[styles.configLabel, { color: maintenanceModeActive ? '#fff' : '#444' }]}>GLOBAL MAINTENANCE LOCKDOWN</Text>
+                        <Text style={[styles.configLabel, { color: maintenanceModeActive ? '#fff' : '#444' }]}>{i18n.t('global_maintenance_lockdown')}</Text>
                         <View style={[styles.toggle, maintenanceModeActive && { backgroundColor: '#FF3399' }]} />
                       </TouchableOpacity>
                     </View>
 
                     {/* 1. Global Neural Broadcasts */}
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>GLOBAL BROADCAST</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('global_broadcast')}</Text>
                       <TextInput 
                         style={styles.ownerInput} 
                         placeholder="Enter system broadcast message..." 
@@ -1606,13 +1601,13 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         onChangeText={setBroadcastMessage}
                       />
                       <TouchableOpacity style={[styles.auditBtn, { backgroundColor: '#FF339922', borderColor: '#FF3399' }]} onPress={handleBroadcast}>
-                        <Text style={[styles.auditBtnText, { color: '#FF3399' }]}>DEPLOY TO ALL DEVICES</Text>
+                        <Text style={[styles.auditBtnText, { color: '#FF3399' }]}>{i18n.t('deploy_to_all_devices')}</Text>
                       </TouchableOpacity>
                     </View>
 
                     {/* Vibe Takeover (Global Aesthetic Control) */}
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>GLOBAL VIBE TAKEOVER (AESTHETIC FORCE)</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('global_vibe_takeover_aesthetic_force')}</Text>
                       <TextInput 
                         style={styles.ownerInput} 
                         placeholder="Vibe Hex Color (e.g. #FF3399, Blank to reset)" 
@@ -1622,20 +1617,20 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                       />
                       <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: 'rgba(255, 51, 153, 0.1)', borderColor: '#FF3399' }]} onPress={() => handleApplyVibeTakeover('#FF3399')}>
-                          <Text style={[styles.itemLabel, { color: '#FF3399' }]}>NEON PINK</Text>
+                          <Text style={[styles.itemLabel, { color: '#FF3399' }]}>{i18n.t('neon_pink')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: 'rgba(0, 255, 204, 0.1)', borderColor: '#00FFCC' }]} onPress={() => handleApplyVibeTakeover('#00FFCC')}>
-                          <Text style={[styles.itemLabel, { color: '#00FFCC' }]}>ECO GREEN</Text>
+                          <Text style={[styles.itemLabel, { color: '#00FFCC' }]}>{i18n.t('eco_green')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: 'rgba(255, 255, 255, 0.1)', borderColor: '#ccc' }]} onPress={() => handleApplyVibeTakeover('')}>
-                          <Text style={[styles.itemLabel, { color: '#ccc' }]}>RESET</Text>
+                          <Text style={[styles.itemLabel, { color: '#ccc' }]}>{i18n.t('reset')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
 
                     {/* Subscription God-Mode (VIP Pass) */}
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>SUBSCRIPTION OVERRIDE (VIP GRANT)</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('subscription_override_vip_grant')}</Text>
                       <TextInput 
                         style={styles.ownerInput} 
                         placeholder="Target Username / UUID" 
@@ -1645,34 +1640,34 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                       />
                       <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: 'rgba(0, 255, 204, 0.1)', borderColor: '#00FFCC' }]} onPress={() => handleGrantVIP(true)}>
-                          <Text style={[styles.itemLabel, { color: '#00FFCC' }]}>GRANT VIP PASS</Text>
+                          <Text style={[styles.itemLabel, { color: '#00FFCC' }]}>{i18n.t('grant_vip_pass')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: 'rgba(255, 51, 153, 0.1)', borderColor: '#FF3399' }]} onPress={() => handleGrantVIP(false)}>
-                          <Text style={[styles.itemLabel, { color: '#FF3399' }]}>REVOKE VIP</Text>
+                          <Text style={[styles.itemLabel, { color: '#FF3399' }]}>{i18n.t('revoke_vip')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
 
                     {/* Autonomous Pulse Throttle (Twin AI Control) */}
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>AUTONOMOUS PULSE SPEED (TWIN AI)</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('autonomous_pulse_speed_twin_ai')}</Text>
                       <Text style={[styles.presetLabel, { color: vibe.primary, marginBottom: 10, alignSelf: 'flex-start' }]}>Current Speed: {pulseSpeedSetting === 0 ? 'PAUSED' : `${pulseSpeedSetting}ms`}</Text>
                       <View style={{ flexDirection: 'row', gap: 10 }}>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: pulseSpeedSetting === 500 ? 'rgba(0, 255, 204, 0.1)' : 'transparent', borderColor: '#00FFCC' }]} onPress={() => handleSetPulseSpeed(500)}>
-                          <Text style={[styles.itemLabel, { color: '#00FFCC', fontSize: 8 }]}>OVERDRIVE (500ms)</Text>
+                          <Text style={[styles.itemLabel, { color: '#00FFCC', fontSize: 8 }]}>{i18n.t('overdrive_500ms')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: pulseSpeedSetting === 5000 ? 'rgba(0, 204, 255, 0.1)' : 'transparent', borderColor: '#00CCFF' }]} onPress={() => handleSetPulseSpeed(5000)}>
-                          <Text style={[styles.itemLabel, { color: '#00CCFF', fontSize: 8 }]}>NORMAL (5s)</Text>
+                          <Text style={[styles.itemLabel, { color: '#00CCFF', fontSize: 8 }]}>{i18n.t('normal_5s')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: pulseSpeedSetting === 0 ? 'rgba(255, 51, 153, 0.1)' : 'transparent', borderColor: '#FF3399' }]} onPress={() => handleSetPulseSpeed(0)}>
-                          <Text style={[styles.itemLabel, { color: '#FF3399', fontSize: 8 }]}>STASIS (PAUSED)</Text>
+                          <Text style={[styles.itemLabel, { color: '#FF3399', fontSize: 8 }]}>{i18n.t('stasis_paused')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
 
                     {/* My Twin AI Calibration Override */}
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>MY TWIN AI PROGRESS CALIBRATION</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('my_twin_ai_progress_calibration')}</Text>
                       <Text style={[styles.presetLabel, { color: vibe.primary, marginBottom: 10, alignSelf: 'flex-start' }]}>Current Status: {mytwinProgress}% Synced</Text>
                       <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
                         {[45, 65, 85, 95, 100].map(pct => (
@@ -1707,9 +1702,9 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                     {/* Phase 3: Acoustic Forge Curation Matrix */}
                     <View style={styles.settingGroup}>
-                      <Text style={[styles.settingLabel, { color: '#FF5F1F' }]}>ACOUSTIC CURATION MATRIX</Text>
+                      <Text style={[styles.settingLabel, { color: '#FF5F1F' }]}>{i18n.t('acoustic_curation_matrix')}</Text>
                       {pendingTracks.length === 0 ? (
-                        <Text style={[styles.presetLabel, { color: '#666', fontStyle: 'italic', marginTop: 10 }]}>No pending audio tracks awaiting forge audit.</Text>
+                        <Text style={[styles.presetLabel, { color: '#666', fontStyle: 'italic', marginTop: 10 }]}>{i18n.t('no_pending_audio_tracks_awaiting_forge_a')}</Text>
                       ) : (
                         <View style={{ gap: 12, marginTop: 10 }}>
                           {pendingTracks.map((track) => (
@@ -1720,7 +1715,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                                   <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 10, fontFamily: 'Inter-Medium' }}>Artist: @{track.profiles?.username || 'Unknown'}</Text>
                                 </View>
                                 <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: 'rgba(255, 95, 31, 0.15)' }}>
-                                  <Text style={{ color: '#FF5F1F', fontSize: 8, fontWeight: 'bold', fontFamily: 'Outfit-Bold' }}>PENDING REVIEW</Text>
+                                  <Text style={{ color: '#FF5F1F', fontSize: 8, fontWeight: 'bold', fontFamily: 'Outfit-Bold' }}>{i18n.t('pending_review')}</Text>
                                 </View>
                               </View>
 
@@ -1730,13 +1725,13 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                                   style={[styles.gridItem, { flex: 1, backgroundColor: 'rgba(52, 199, 89, 0.1)', borderColor: '#34C759' }]}
                                   onPress={() => handleCuration(track.id, true, track.genre)}
                                 >
-                                  <Text style={[styles.itemLabel, { color: '#34C759', fontSize: 9 }]}>APPROVE SOUND</Text>
+                                  <Text style={[styles.itemLabel, { color: '#34C759', fontSize: 9 }]}>{i18n.t('approve_sound')}</Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity 
                                   style={[styles.gridItem, { flex: 1, backgroundColor: 'rgba(255, 59, 48, 0.1)', borderColor: '#FF3B30' }]}
                                   onPress={() => handleCuration(track.id, false, null)}
                                 >
-                                  <Text style={[styles.itemLabel, { color: '#FF3B30', fontSize: 9 }]}>REJECT SOUND</Text>
+                                  <Text style={[styles.itemLabel, { color: '#FF3B30', fontSize: 9 }]}>{i18n.t('reject_sound')}</Text>
                                 </TouchableOpacity>
                               </View>
                             </View>
@@ -1747,7 +1742,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                     {/* 2. Economy God Mode */}
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>ECONOMY OVERRIDE (MINTING)</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('economy_override_minting')}</Text>
                       <TextInput 
                         style={styles.ownerInput} 
                         placeholder="Target User UUID (Blank for Self)" 
@@ -1765,17 +1760,17 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                       />
                       <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1 }]} onPress={() => handleMint(true)}>
-                          <Text style={styles.itemLabel}>MINT TO TARGET</Text>
+                          <Text style={styles.itemLabel}>{i18n.t('mint_to_target')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity style={[styles.gridItem, { flex: 1, backgroundColor: 'rgba(255, 215, 0, 0.1)', borderColor: '#FFD700' }]} onPress={() => handleMint(false)}>
-                          <Text style={[styles.itemLabel, { color: '#FFD700' }]}>MINT TO SELF</Text>
+                          <Text style={[styles.itemLabel, { color: '#FFD700' }]}>{i18n.t('mint_to_self')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
 
                     {/* 4. The Void (Instant Moderation) */}
                     <View style={styles.settingGroup}>
-                      <Text style={styles.settingLabel}>THE VOID (QUARANTINE)</Text>
+                      <Text style={styles.settingLabel}>{i18n.t('the_void_quarantine')}</Text>
                       <TextInput 
                         style={styles.ownerInput} 
                         placeholder="Target Content ID / Video ID" 
@@ -1784,7 +1779,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         onChangeText={setTargetContentId} 
                       />
                       <TouchableOpacity style={[styles.auditBtn, { backgroundColor: '#FF000022', borderColor: '#FF0000' }]} onPress={handleQuarantine}>
-                        <Text style={[styles.auditBtnText, { color: '#FF0000' }]}>SEND TO VOID</Text>
+                        <Text style={[styles.auditBtnText, { color: '#FF0000' }]}>{i18n.t('send_to_void')}</Text>
                       </TouchableOpacity>
                     </View>
 
@@ -1948,7 +1943,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
             <LinearGradient colors={['rgba(5, 8, 22, 0.99)', '#030206']} style={StyleSheet.absoluteFillObject} />
             <SafeAreaView style={{ flex: 1 }}>
               <View style={styles.portalHeader}>
-                <Text style={styles.portalHeaderTitle}>HEYGEN ACTIVE PORTAL</Text>
+                <Text style={styles.portalHeaderTitle}>{i18n.t('heygen_active_portal')}</Text>
                 <TouchableOpacity 
                   style={styles.portalCloseBtn} 
                   onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setShowSummonModal(false); setHeygenHTML(''); }}

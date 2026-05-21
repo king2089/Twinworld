@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   View, 
@@ -93,7 +94,7 @@ const GamerTournamentsScreen = ({ navigation }) => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>NEURAL TOURNAMENTS</Text>
+        <Text style={styles.headerTitle}>{i18n.t('neural_tournaments')}</Text>
         <TouchableOpacity onPress={() => navigation.navigate('UpdateCommandCenter')}>
           <MaterialCommunityIcons name="update" size={24} color="#00CCFF" />
         </TouchableOpacity>
@@ -120,14 +121,14 @@ const GamerTournamentsScreen = ({ navigation }) => {
               <View style={styles.featuredContent}>
                 <View style={styles.liveBadge}>
                   <View style={styles.liveDot} />
-                  <Text style={styles.liveText}>LIVE STREAMING</Text>
+                  <Text style={styles.liveText}>{i18n.t('live_streaming')}</Text>
                 </View>
                 <Text style={styles.featuredTitle}>{activeTournament.title}</Text>
                 <Text style={styles.featuredSubtitle}>{activeTournament.subtitle}</Text>
                 
                 <View style={styles.prizeRow}>
                   <View>
-                    <Text style={styles.prizeLabel}>PRIZE POOL</Text>
+                    <Text style={styles.prizeLabel}>{i18n.t('prize_pool')}</Text>
                     <Text style={styles.prizeValue}>{activeTournament.prizePool}</Text>
                   </View>
                   <TouchableOpacity 
@@ -191,7 +192,7 @@ const GamerTournamentsScreen = ({ navigation }) => {
               >
                 <LinearGradient colors={['#FFD700', '#FF3399']} style={styles.simulateWinGradient}>
                    <MaterialCommunityIcons name="trophy" size={20} color="#000" />
-                   <Text style={styles.simulateWinText}>SIMULATE SU22 WIN</Text>
+                   <Text style={styles.simulateWinText}>{i18n.t('simulate_su22_win')}</Text>
                 </LinearGradient>
               </TouchableOpacity>
             )}
@@ -199,15 +200,15 @@ const GamerTournamentsScreen = ({ navigation }) => {
             {isWinner && (
               <BlurView intensity={50} tint="dark" style={styles.winnerCard}>
                  <MaterialCommunityIcons name="star-face" size={50} color="#FFD700" />
-                 <Text style={styles.winnerTitle}>SU22 CHAMPION</Text>
-                 <Text style={styles.winnerAmount}>+$5,000.00 TRANSFERRED</Text>
+                 <Text style={styles.winnerTitle}>{i18n.t('su22_champion')}</Text>
+                 <Text style={styles.winnerAmount}>{i18n.t('5_000_00_transferred')}</Text>
               </BlurView>
             )}
 
             {/* Prize Pool Breakdown */}
             {activeTournament.breakdown && (
               <View style={styles.breakdownSection}>
-                <Text style={styles.sectionTitle}>POOL PRIZE ALLOCATION</Text>
+                <Text style={styles.sectionTitle}>{i18n.t('pool_prize_allocation')}</Text>
                 <View style={styles.breakdownGrid}>
                   {activeTournament.breakdown.map((item, idx) => (
                     <BlurView key={idx} intensity={10} tint="light" style={styles.breakdownItem}>
@@ -226,41 +227,41 @@ const GamerTournamentsScreen = ({ navigation }) => {
         <View style={styles.statsStrip}>
            <View style={styles.statItem}>
              <Text style={styles.statVal}>{activeTournament.participants}/{activeTournament.maxParticipants}</Text>
-             <Text style={styles.statLab}>PLAYERS</Text>
+             <Text style={styles.statLab}>{i18n.t('players')}</Text>
            </View>
            <View style={styles.divider} />
            <View style={styles.statItem}>
              <Text style={styles.statVal}>{activeTournament.entryFee}</Text>
-             <Text style={styles.statLab}>ENTRY</Text>
+             <Text style={styles.statLab}>{i18n.t('entry')}</Text>
            </View>
            <View style={styles.divider} />
            <View style={styles.statItem}>
-             <Text style={[styles.statVal, { color: '#00FF99' }]}>SECURE</Text>
-             <Text style={styles.statLab}>PAYOUT</Text>
+             <Text style={[styles.statVal, { color: '#00FF99' }]}>{i18n.t('secure')}</Text>
+             <Text style={styles.statLab}>{i18n.t('payout')}</Text>
            </View>
         </View>
 
         {/* Rules Section */}
-        <Text style={styles.sectionTitle}>NEURAL RULES</Text>
+        <Text style={styles.sectionTitle}>{i18n.t('neural_rules')}</Text>
         <BlurView intensity={20} tint="light" style={styles.rulesCard}>
            <View style={styles.ruleItem}>
              <MaterialCommunityIcons name="target" size={20} color={vibe.primary} />
-             <Text style={styles.ruleText}>Last Team Standing wins the full $5,000 Neural Payout.</Text>
+             <Text style={styles.ruleText}>{i18n.t('last_team_standing_wins_the_full_5_000_n')}</Text>
            </View>
            <View style={styles.ruleItem}>
              <MaterialCommunityIcons name="security" size={20} color={vibe.primary} />
-             <Text style={styles.ruleText}>Anti-cheat synchronization must be active for all players.</Text>
+             <Text style={styles.ruleText}>{i18n.t('anti_cheat_synchronization_must_be_activ')}</Text>
            </View>
            <View style={styles.ruleItem}>
              <MaterialCommunityIcons name="broadcast" size={20} color={vibe.primary} />
-             <Text style={styles.ruleText}>Winner will be broadcasted live to the entire Twin World.</Text>
+             <Text style={styles.ruleText}>{i18n.t('winner_will_be_broadcasted_live_to_the_e')}</Text>
            </View>
         </BlurView>
 
         {/* Other Tournaments */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>UPCOMING EVENTS</Text>
-          <TouchableOpacity><Text style={styles.filterText}>FILTER</Text></TouchableOpacity>
+          <Text style={styles.sectionTitle}>{i18n.t('upcoming_events')}</Text>
+          <TouchableOpacity><Text style={styles.filterText}>{i18n.t('filter')}</Text></TouchableOpacity>
         </View>
 
         {tournaments.slice(1).map(t => (
@@ -307,11 +308,11 @@ const GamerTournamentsScreen = ({ navigation }) => {
           >
             <ScrollView contentContainerStyle={styles.modalContent}>
               <MaterialCommunityIcons name="molecule" size={64} color={vibe.primary} />
-              <Text style={styles.modalTitle}>FORGE ARENA</Text>
-              <Text style={styles.modalDesc}>Set your terms, define the stakes, and broadcast to the dimension.</Text>
+              <Text style={styles.modalTitle}>{i18n.t('forge_arena')}</Text>
+              <Text style={styles.modalDesc}>{i18n.t('set_your_terms_define_the_stakes_and_bro')}</Text>
               
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>TOURNAMENT TITLE</Text>
+                <Text style={styles.inputLabel}>{i18n.t('tournament_title')}</Text>
                 <TextInput 
                   style={styles.input} 
                   placeholder="e.g. SU22 PRO LEAGUE" 
@@ -322,7 +323,7 @@ const GamerTournamentsScreen = ({ navigation }) => {
               </View>
 
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>PRIZE POOL (USD)</Text>
+                <Text style={styles.inputLabel}>{i18n.t('prize_pool_usd')}</Text>
                 <TextInput 
                   style={styles.input} 
                   placeholder="e.g. 5000" 
@@ -334,7 +335,7 @@ const GamerTournamentsScreen = ({ navigation }) => {
               </View>
 
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>ENTRY FEE (0 = FREE)</Text>
+                <Text style={styles.inputLabel}>{i18n.t('entry_fee_0_free')}</Text>
                 <TextInput 
                   style={styles.input} 
                   placeholder="e.g. 10" 
@@ -377,7 +378,7 @@ const GamerTournamentsScreen = ({ navigation }) => {
               </TouchableOpacity>
 
               <TouchableOpacity onPress={() => setShowCreateModal(false)}>
-                <Text style={styles.cancelText}>ABORT MISSION</Text>
+                <Text style={styles.cancelText}>{i18n.t('abort_mission')}</Text>
               </TouchableOpacity>
             </ScrollView>
           </KeyboardAvoidingView>

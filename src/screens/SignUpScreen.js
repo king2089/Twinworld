@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   StyleSheet, 
@@ -97,8 +98,8 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
           <LinearGradient colors={['rgba(20,20,30,0.95)', 'rgba(5,5,10,0.98)']} style={pickerStyles.sheetGradient} />
           
           <View style={pickerStyles.header}>
-            <Text style={pickerStyles.title}>IDENTITY SYNCHRONIZATION</Text>
-            <Text style={pickerStyles.subtitle}>SELECT DATE OF BIRTH</Text>
+            <Text style={pickerStyles.title}>{i18n.t('identity_synchronization')}</Text>
+            <Text style={pickerStyles.subtitle}>{i18n.t('select_date_of_birth')}</Text>
           </View>
           
           <View style={pickerStyles.pickerRow}>
@@ -109,7 +110,7 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
 
             {/* MONTH WHEEL */}
             <View style={pickerStyles.wheelColumn}>
-              <Text style={pickerStyles.columnLabel}>MONTH</Text>
+              <Text style={pickerStyles.columnLabel}>{i18n.t('month')}</Text>
               <ScrollView
                 ref={monthRef}
                 snapToInterval={40}
@@ -132,7 +133,7 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
 
             {/* DAY WHEEL */}
             <View style={pickerStyles.wheelColumn}>
-              <Text style={pickerStyles.columnLabel}>DAY</Text>
+              <Text style={pickerStyles.columnLabel}>{i18n.t('day')}</Text>
               <ScrollView
                 ref={dayRef}
                 snapToInterval={40}
@@ -155,7 +156,7 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
 
             {/* YEAR WHEEL */}
             <View style={pickerStyles.wheelColumn}>
-              <Text style={pickerStyles.columnLabel}>YEAR</Text>
+              <Text style={pickerStyles.columnLabel}>{i18n.t('year')}</Text>
               <ScrollView
                 ref={yearRef}
                 snapToInterval={40}
@@ -179,12 +180,12 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
 
           <View style={pickerStyles.footer}>
             <TouchableOpacity style={pickerStyles.cancelBtn} onPress={onClose}>
-              <Text style={pickerStyles.cancelBtnText}>ABORT</Text>
+              <Text style={pickerStyles.cancelBtnText}>{i18n.t('abort')}</Text>
             </TouchableOpacity>
             
             <TouchableOpacity style={pickerStyles.confirmBtn} onPress={handleConfirm}>
               <LinearGradient colors={['#00CCFF', '#FF3399']} style={pickerStyles.confirmGradient}>
-                <Text style={pickerStyles.confirmBtnText}>CONFIRM</Text>
+                <Text style={pickerStyles.confirmBtnText}>{i18n.t('confirm')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>
@@ -362,8 +363,8 @@ const SignUpScreen = ({ navigation, route }) => {
                   resizeMode="contain"
                 />
               </View>
-              <Text style={styles.title}>TWIN WORLD</Text>
-              <Text style={styles.subtitle}>CREATE SPATIAL IDENTITY</Text>
+              <Text style={styles.title}>{i18n.t('twin_world')}</Text>
+              <Text style={styles.subtitle}>{i18n.t('create_spatial_identity')}</Text>
               
               {referralToken && (
                 <View style={styles.referralBadge}>
@@ -378,7 +379,7 @@ const SignUpScreen = ({ navigation, route }) => {
                 
                 {/* Username Input */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>USERNAME</Text>
+                  <Text style={styles.inputLabel}>{i18n.t('username')}</Text>
                   <BlurView intensity={8} tint="light" style={styles.inputBlur}>
                     <Ionicons name="at" size={20} color="#00CCFF" style={styles.inputIcon} />
                     <TextInput
@@ -394,7 +395,7 @@ const SignUpScreen = ({ navigation, route }) => {
 
                 {/* Email Address Node */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>EMAIL ADDRESS</Text>
+                  <Text style={styles.inputLabel}>{i18n.t('email_address')}</Text>
                   <BlurView intensity={8} tint="light" style={styles.inputBlur}>
                     <Ionicons name="mail-outline" size={20} color="#FF3399" style={styles.inputIcon} />
                     <TextInput
@@ -411,7 +412,7 @@ const SignUpScreen = ({ navigation, route }) => {
 
                 {/* Date of Birth Node */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>DATE OF BIRTH</Text>
+                  <Text style={styles.inputLabel}>{i18n.t('date_of_birth')}</Text>
                   <TouchableOpacity 
                     activeOpacity={0.8}
                     onPress={() => {
@@ -436,7 +437,7 @@ const SignUpScreen = ({ navigation, route }) => {
 
                 {/* Password Access Codes */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>PASSWORD</Text>
+                  <Text style={styles.inputLabel}>{i18n.t('password')}</Text>
                   <BlurView intensity={8} tint="light" style={styles.inputBlur}>
                     <Ionicons name="key-outline" size={20} color="#fff" style={styles.inputIcon} />
                     <TextInput
@@ -465,7 +466,7 @@ const SignUpScreen = ({ navigation, route }) => {
                 </View>
 
                 <Text style={styles.termsText}>
-                  By synchronizing with the core database, you agree to comply with our <Text style={styles.linkText}>Protocols</Text> and <Text style={styles.linkText}>Identity Shield</Text>.
+                  By synchronizing with the core database, you agree to comply with our <Text style={styles.linkText}>{i18n.t('protocols')}</Text> and <Text style={styles.linkText}>{i18n.t('identity_shield')}</Text>.
                 </Text>
 
                 {/* Cybernetic synchronization action button */}
@@ -485,7 +486,7 @@ const SignUpScreen = ({ navigation, route }) => {
                       <ActivityIndicator color="#fff" />
                     ) : (
                       <View style={styles.actionContent}>
-                        <Text style={styles.actionButtonText}>INITIATE SYNC</Text>
+                        <Text style={styles.actionButtonText}>{i18n.t('initiate_sync')}</Text>
                         <Ionicons name="planet-outline" size={18} color="#fff" />
                       </View>
                     )}
@@ -494,14 +495,14 @@ const SignUpScreen = ({ navigation, route }) => {
 
                 {/* Navigation connection to login hub */}
                 <View style={styles.footer}>
-                  <Text style={styles.footerLabel}>Already synced? </Text>
+                  <Text style={styles.footerLabel}>{i18n.t('already_synced')}</Text>
                   <TouchableOpacity 
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                       navigation.navigate('Login');
                     }}
                   >
-                    <Text style={styles.loginLink}>Login Hub</Text>
+                    <Text style={styles.loginLink}>{i18n.t('login_hub')}</Text>
                   </TouchableOpacity>
                 </View>
 

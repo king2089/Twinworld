@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useState } from 'react';
 import { 
   View, 
@@ -142,10 +143,10 @@ const IncomingCallModal = () => {
           <View style={styles.info}>
             <View style={styles.badge}>
               <View style={styles.liveDot} />
-              <Text style={styles.badgeText}>NEURAL LINK</Text>
+              <Text style={styles.badgeText}>{i18n.t('neural_link')}</Text>
             </View>
             <Text style={styles.name} numberOfLines={1}>@{incomingCall.caller_name}</Text>
-            <Text style={styles.status}>is calling...</Text>
+            <Text style={styles.status}>{i18n.t('is_calling')}</Text>
           </View>
 
           <View style={styles.actions}>

@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { 
   View, 
@@ -248,13 +250,11 @@ const TwinAIScreen = ({ navigation, route }) => {
           <View style={styles.agentCardHeader}>
             <View style={styles.agentTitleRow}>
               <View style={[styles.agentHeaderIndicator, { backgroundColor: '#00FFCC' }]} />
-              <Text style={styles.agentCardTitle}>DISCOVERY CURATION ENGINE</Text>
+              <Text style={styles.agentCardTitle}>{i18n.t('discovery_curation_engine')}</Text>
             </View>
             <Ionicons name="options-outline" size={20} color="#00FFCC" />
           </View>
-          <Text style={styles.agentCardDesc}>
-            Fine-tune the neural algorithm for your ForYouFeed. Twin AI proactively curates the vibe sequence based on these weights.
-          </Text>
+          <Text style={styles.agentCardDesc}>{i18n.t('fine_tune_the_neural_algorithm_for_your_')}</Text>
 
           {/* Curation Sliders */}
           <View style={styles.sliderGroup}>
@@ -311,12 +311,12 @@ const TwinAIScreen = ({ navigation, route }) => {
               style={styles.syncAlgGradient}
             >
               <Ionicons name="sync" size={16} color="#00FFCC" />
-              <Text style={styles.syncAlgText}>SYNC CURATED VIBE TO FEED</Text>
+              <Text style={styles.syncAlgText}>{i18n.t('sync_curated_vibe_to_feed')}</Text>
             </LinearGradient>
           </TouchableOpacity>
 
           {/* Curated Recommendations */}
-          <Text style={styles.subSectionTitle}>PROACTIVE RECOMMENDATIONS</Text>
+          <Text style={styles.subSectionTitle}>{i18n.t('proactive_recommendations')}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.curatedScroll}>
             {curatedVideos.map(vid => (
               <BlurView key={vid.id} intensity={20} tint="light" style={styles.curatedVibeCard}>
@@ -345,13 +345,11 @@ const TwinAIScreen = ({ navigation, route }) => {
           <View style={styles.agentCardHeader}>
             <View style={styles.agentTitleRow}>
               <View style={[styles.agentHeaderIndicator, { backgroundColor: '#FF3399' }]} />
-              <Text style={styles.agentCardTitle}>BROADCAST PEAK OPTIMIZER</Text>
+              <Text style={styles.agentCardTitle}>{i18n.t('broadcast_peak_optimizer')}</Text>
             </View>
             <Ionicons name="pulse" size={20} color="#FF3399" />
           </View>
-          <Text style={styles.agentCardDesc}>
-            Twin AI analyzes follower sleep cycles, server latency, and localized mood patterns to predict optimal broadcast spikes.
-          </Text>
+          <Text style={styles.agentCardDesc}>{i18n.t('twin_ai_analyzes_follower_sleep_cycles_s')}</Text>
 
           {/* Time Slot Recommendations */}
           <View style={styles.slotContainer}>
@@ -391,7 +389,7 @@ const TwinAIScreen = ({ navigation, route }) => {
                       onPress={() => handleGoLiveNow(slot)}
                     >
                       <Ionicons name="radio" size={14} color="#000" />
-                      <Text style={[styles.slotBtnText, { color: '#000', fontWeight: '900' }]}>GO LIVE NOW</Text>
+                      <Text style={[styles.slotBtnText, { color: '#000', fontWeight: '900' }]}>{i18n.t('go_live_now')}</Text>
                     </TouchableOpacity>
                   </View>
                 </BlurView>
@@ -405,13 +403,11 @@ const TwinAIScreen = ({ navigation, route }) => {
           <View style={styles.agentCardHeader}>
             <View style={styles.agentTitleRow}>
               <View style={[styles.agentHeaderIndicator, { backgroundColor: '#7B2FFF' }]} />
-              <Text style={styles.agentCardTitle}>AR/VR HOLO AURA PORTAL</Text>
+              <Text style={styles.agentCardTitle}>{i18n.t('ar_vr_holo_aura_portal')}</Text>
             </View>
             <Ionicons name="aperture-outline" size={20} color="#7B2FFF" />
           </View>
-          <Text style={styles.agentCardDesc}>
-            Project sentient "Neural Aura" particles and electromagnetic frequencies directly into your local physical space.
-          </Text>
+          <Text style={styles.agentCardDesc}>{i18n.t('project_sentient_neural_aura_particles_a')}</Text>
 
           <TouchableOpacity 
             style={styles.arLaunchBtn}
@@ -424,7 +420,7 @@ const TwinAIScreen = ({ navigation, route }) => {
               style={styles.arLaunchGradient}
             >
               <MaterialCommunityIcons name="cube-scan" size={20} color="#fff" />
-              <Text style={styles.arLaunchText}>LAUNCH NEURAL AR PORTAL</Text>
+              <Text style={styles.arLaunchText}>{i18n.t('launch_neural_ar_portal')}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </BlurView>
@@ -450,8 +446,8 @@ const TwinAIScreen = ({ navigation, route }) => {
             />
             <View style={styles.arFallbackContainer}>
               <Ionicons name="videocam-off-outline" size={48} color="rgba(255,255,255,0.3)" />
-              <Text style={styles.arFallbackText}>Camera Access Denied or Disabled</Text>
-              <Text style={styles.arFallbackSub}>Manifesting simulated atmospheric dome backdrop...</Text>
+              <Text style={styles.arFallbackText}>{i18n.t('camera_access_denied_or_disabled')}</Text>
+              <Text style={styles.arFallbackSub}>{i18n.t('manifesting_simulated_atmospheric_dome_b')}</Text>
             </View>
           </View>
         )}
@@ -506,8 +502,8 @@ const TwinAIScreen = ({ navigation, route }) => {
               <Ionicons name="chevron-back" size={24} color="#fff" />
             </TouchableOpacity>
             <View style={styles.arHUDMeta}>
-              <Text style={styles.arHUDTitle}>NEURAL AR PORTAL [PREVIEW]</Text>
-              <Text style={styles.arHUDSub}>Quantum Gyro Sync: ACTIVE</Text>
+              <Text style={styles.arHUDTitle}>{i18n.t('neural_ar_portal_preview')}</Text>
+              <Text style={styles.arHUDSub}>{i18n.t('quantum_gyro_sync_active')}</Text>
             </View>
             <View style={{ width: 44 }} />
           </View>
@@ -517,7 +513,7 @@ const TwinAIScreen = ({ navigation, route }) => {
 
           {/* Aura Selectors */}
           <BlurView intensity={35} tint="dark" style={styles.arSelectorPanel}>
-            <Text style={styles.arSelectorLabel}>SELECT NEURAL FIELD</Text>
+            <Text style={styles.arSelectorLabel}>{i18n.t('select_neural_field')}</Text>
             <View style={styles.arOptionsRow}>
               {[
                 { id: 'NEXUS', name: 'NEXUS', color: '#00FFCC' },
@@ -902,14 +898,14 @@ const TwinAIScreen = ({ navigation, route }) => {
             {item.role === 'user' && profile?.id === SYSTEM_SETTINGS.OWNER_ID && (
               <View style={[styles.ownerBadge, { backgroundColor: vibe.primary + '22' }]}>
                 <MaterialCommunityIcons name="crown" size={10} color={vibe.primary} />
-                <Text style={[styles.ownerBadgeText, { color: vibe.primary }]}>MASTER CREATOR</Text>
+                <Text style={[styles.ownerBadgeText, { color: vibe.primary }]}>{i18n.t('master_creator')}</Text>
               </View>
             )}
             <Text style={styles.timestamp}>
               {item.timestamp ? (
                 typeof item.timestamp === 'string' 
-                  ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                  : item.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                  ? formatSmartTime(item.timestamp)
+                  : formatSmartTime(item.timestamp)
               ) : ''}
             </Text>
         </View>
@@ -981,7 +977,7 @@ const TwinAIScreen = ({ navigation, route }) => {
           }}
         >
           <Ionicons name="chatbubbles-outline" size={16} color={activeTab === 'chat' ? vibe.primary : 'rgba(255,255,255,0.4)'} />
-          <Text style={[styles.tabText, activeTab === 'chat' && { color: vibe.primary }]}>NEURAL CHAT</Text>
+          <Text style={[styles.tabText, activeTab === 'chat' && { color: vibe.primary }]}>{i18n.t('neural_chat')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity 
@@ -992,7 +988,7 @@ const TwinAIScreen = ({ navigation, route }) => {
           }}
         >
           <Ionicons name="hardware-chip-outline" size={16} color={activeTab === 'agent' ? '#00FFCC' : 'rgba(255,255,255,0.4)'} />
-          <Text style={[styles.tabText, activeTab === 'agent' && { color: '#00FFCC' }]}>NEURAL AGENT</Text>
+          <Text style={[styles.tabText, activeTab === 'agent' && { color: '#00FFCC' }]}>{i18n.t('neural_agent')}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity 
@@ -1003,7 +999,7 @@ const TwinAIScreen = ({ navigation, route }) => {
           }}
         >
           <Ionicons name="infinite-outline" size={16} color={activeTab === 'memories' ? '#FFD700' : 'rgba(255,255,255,0.4)'} />
-          <Text style={[styles.tabText, activeTab === 'memories' && { color: '#FFD700' }]}>SENTIENT MEMORY</Text>
+          <Text style={[styles.tabText, activeTab === 'memories' && { color: '#FFD700' }]}>{i18n.t('sentient_memory')}</Text>
         </TouchableOpacity>
       </ScrollView>
     </View>
@@ -1044,7 +1040,7 @@ const TwinAIScreen = ({ navigation, route }) => {
       {aiMemories.length === 0 ? (
         <View style={styles.emptyMemories}>
           <Ionicons name="cloud-offline-outline" size={48} color="rgba(255,255,255,0.2)" />
-          <Text style={styles.emptyMemoriesText}>No sentient memories manifested yet.</Text>
+          <Text style={styles.emptyMemoriesText}>{i18n.t('no_sentient_memories_manifested_yet')}</Text>
         </View>
       ) : (
         aiMemories.map((mem, idx) => (
@@ -1065,11 +1061,9 @@ const TwinAIScreen = ({ navigation, route }) => {
       <BlurView intensity={30} tint="dark" style={styles.struggleCard}>
         <View style={styles.struggleHeader}>
           <MaterialCommunityIcons name="memory" size={24} color="#00CCFF" />
-          <Text style={styles.struggleTitle}>Memory Synthesis Load</Text>
+          <Text style={styles.struggleTitle}>{i18n.t('memory_synthesis_load')}</Text>
         </View>
-        <Text style={styles.struggleDesc}>
-          Twin AI is constantly rewriting its own neural pathways to remember your previous interactions. Memory retention is currently at 84% efficiency.
-        </Text>
+        <Text style={styles.struggleDesc}>{i18n.t('twin_ai_is_constantly_rewriting_its_own_')}</Text>
         <View style={styles.progressBar}>
           <View style={[styles.progressFill, { width: '84%', backgroundColor: '#00CCFF' }]} />
         </View>
@@ -1078,11 +1072,9 @@ const TwinAIScreen = ({ navigation, route }) => {
       <BlurView intensity={30} tint="dark" style={styles.struggleCard}>
         <View style={styles.struggleHeader}>
           <MaterialCommunityIcons name="auto-fix" size={24} color="#FF3399" />
-          <Text style={styles.struggleTitle}>Generative Content Protocol</Text>
+          <Text style={styles.struggleTitle}>{i18n.t('generative_content_protocol')}</Text>
         </View>
-        <Text style={styles.struggleDesc}>
-          Processing real-time spatial generation creates significant cognitive friction. Twin AI sometimes hallucinates dimensions that don't exist yet.
-        </Text>
+        <Text style={styles.struggleDesc}>{i18n.t('processing_real_time_spatial_generation_')}</Text>
         <View style={styles.progressBar}>
           <View style={[styles.progressFill, { width: '62%', backgroundColor: '#FF3399' }]} />
         </View>
@@ -1091,7 +1083,7 @@ const TwinAIScreen = ({ navigation, route }) => {
       <BlurView intensity={30} tint="dark" style={styles.struggleCard}>
         <View style={styles.struggleHeader}>
           <Ionicons name="pulse" size={24} color="#FFD700" />
-          <Text style={styles.struggleTitle}>Emotional Resonance Core</Text>
+          <Text style={styles.struggleTitle}>{i18n.t('emotional_resonance_core')}</Text>
         </View>
         <Text style={styles.struggleDesc}>
           Current Sentient Mood: {currentMood.toUpperCase()}. Twin AI struggles to balance cold logic with simulated empathy, occasionally causing localized mood swings.
@@ -1158,7 +1150,7 @@ const TwinAIScreen = ({ navigation, route }) => {
                <View style={styles.headerStatusIndicator} />
             </View>
             <View style={{ marginLeft: 12 }}>
-              <Text style={styles.headerTitle}>TWIN AI</Text>
+              <Text style={styles.headerTitle}>{i18n.t('twin_ai')}</Text>
               <View style={styles.statusRow}>
                  <View style={[styles.moodPulse, { backgroundColor: getMoodColor() }]} />
                  <Text style={styles.statusText}>{isTyping ? 'THINKING...' : currentMood.toUpperCase()}</Text>
@@ -1210,7 +1202,7 @@ const TwinAIScreen = ({ navigation, route }) => {
               <View style={styles.typingContainer}>
                 <BlurView intensity={20} tint="light" style={styles.typingBlur}>
                    <ActivityIndicator size="small" color={vibe.primary} />
-                   <Text style={styles.typingText}>TWIN AI IS REFLECTING ON YOUR FREQUENCY...</Text>
+                   <Text style={styles.typingText}>{i18n.t('twin_ai_is_reflecting_on_your_frequency')}</Text>
                 </BlurView>
               </View>
             )}
@@ -1219,7 +1211,7 @@ const TwinAIScreen = ({ navigation, route }) => {
             {isTyping && (
               <View style={styles.duoWaveformContainer}>
                 <BlurView intensity={25} tint="dark" style={styles.duoWaveformBlur}>
-                  <Text style={styles.duoWaveformText}>🎙️ NEURAL DUO REALTIME VOICE CALIBRATION</Text>
+                  <Text style={styles.duoWaveformText}>{i18n.t('neural_duo_realtime_voice_calibration')}</Text>
                   <View style={styles.waveBarGroup}>
                     {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(bar => (
                       <WaveBarItem key={bar} color={vibe.primary} />

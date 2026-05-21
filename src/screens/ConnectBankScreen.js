@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, 
@@ -96,7 +97,7 @@ const ConnectBankScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>BANK CONNECT</Text>
+          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>{i18n.t('bank_connect')}</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -107,8 +108,8 @@ const ConnectBankScreen = ({ navigation }) => {
               style={styles.heroGradient}
             >
               <MaterialCommunityIcons name="bank" size={48} color="#fff" />
-              <Text style={styles.heroTitle}>NEURAL FINANCE</Text>
-              <Text style={styles.heroSubtitle}>Securely link your account for global payouts</Text>
+              <Text style={styles.heroTitle}>{i18n.t('neural_finance')}</Text>
+              <Text style={styles.heroSubtitle}>{i18n.t('securely_link_your_account_for_global_pa')}</Text>
             </LinearGradient>
           </View>
 
@@ -124,7 +125,7 @@ const ConnectBankScreen = ({ navigation }) => {
                   style={styles.stripeLinkGradient}
                 >
                   <FontAwesome name="cc-stripe" size={24} color="#fff" />
-                  <Text style={styles.stripeLinkText}>STRIPE LOGIN</Text>
+                  <Text style={styles.stripeLinkText}>{i18n.t('stripe_login')}</Text>
                 </LinearGradient>
               </TouchableOpacity>
             )}
@@ -138,11 +139,11 @@ const ConnectBankScreen = ({ navigation }) => {
             
             <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>OR MANUAL COORDINATES</Text>
+              <Text style={styles.dividerText}>{i18n.t('or_manual_coordinates')}</Text>
               <View style={styles.dividerLine} />
             </View>
 
-            <Text style={[styles.inputLabel, { color: colors.textMuted }]}>ACCOUNT HOLDER NAME</Text>
+            <Text style={[styles.inputLabel, { color: colors.textMuted }]}>{i18n.t('account_holder_name')}</Text>
             <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.inputWrapper}>
               <TextInput
                 style={[styles.input, { color: colors.textPrimary }]}
@@ -153,7 +154,7 @@ const ConnectBankScreen = ({ navigation }) => {
               />
             </BlurView>
 
-            <Text style={[styles.inputLabel, { color: colors.textMuted }]}>ROUTING NUMBER</Text>
+            <Text style={[styles.inputLabel, { color: colors.textMuted }]}>{i18n.t('routing_number')}</Text>
             <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.inputWrapper}>
               <TextInput
                 style={[styles.input, { color: colors.textPrimary }]}
@@ -166,7 +167,7 @@ const ConnectBankScreen = ({ navigation }) => {
               />
             </BlurView>
 
-            <Text style={[styles.inputLabel, { color: colors.textMuted }]}>ACCOUNT NUMBER</Text>
+            <Text style={[styles.inputLabel, { color: colors.textMuted }]}>{i18n.t('account_number')}</Text>
             <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.inputWrapper}>
               <TextInput
                 style={[styles.input, { color: colors.textPrimary }]}
@@ -179,7 +180,7 @@ const ConnectBankScreen = ({ navigation }) => {
               />
             </BlurView>
 
-            <Text style={[styles.inputLabel, { color: colors.textMuted }]}>BANK NAME (OPTIONAL)</Text>
+            <Text style={[styles.inputLabel, { color: colors.textMuted }]}>{i18n.t('bank_name_optional')}</Text>
             <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.inputWrapper}>
               <TextInput
                 style={[styles.input, { color: colors.textPrimary }]}
@@ -193,9 +194,7 @@ const ConnectBankScreen = ({ navigation }) => {
 
           <View style={styles.securityInfo}>
             <Ionicons name="lock-closed" size={16} color="#34C759" />
-            <Text style={styles.securityText}>
-              Your data is encrypted using Quantum Neural Security (QNS). Twin World never stores your full account credentials.
-            </Text>
+            <Text style={styles.securityText}>{i18n.t('your_data_is_encrypted_using_quantum_neu')}</Text>
           </View>
 
           <TouchableOpacity 
@@ -211,16 +210,14 @@ const ConnectBankScreen = ({ navigation }) => {
                 <ActivityIndicator color="#fff" />
               ) : (
                 <>
-                  <Text style={styles.connectText}>ESTABLISH NEURAL LINK</Text>
+                  <Text style={styles.connectText}>{i18n.t('establish_neural_link')}</Text>
                   <Ionicons name="flash" size={18} color="#fff" />
                 </>
               )}
             </LinearGradient>
           </TouchableOpacity>
 
-          <Text style={styles.disclaimer}>
-            By establishing this link, you agree to our Neural Payout Terms of Service and Financial Integrity Protocol.
-          </Text>
+          <Text style={styles.disclaimer}>{i18n.t('by_establishing_this_link_you_agree_to_o')}</Text>
         </ScrollView>
       </SafeAreaView>
     </View>

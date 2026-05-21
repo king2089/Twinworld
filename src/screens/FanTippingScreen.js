@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React from 'react';
 import { 
   StyleSheet, 
@@ -48,7 +49,7 @@ const FanTippingScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>FAN TIPPING</Text>
+          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>{i18n.t('fan_tipping_1')}</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -59,14 +60,14 @@ const FanTippingScreen = ({ navigation }) => {
               style={styles.heroGradient}
             >
               <MaterialCommunityIcons name="heart" size={48} color="#fff" />
-              <Text style={styles.heroTitle}>DIRECT SUPPORT</Text>
-              <Text style={styles.heroSubtitle}>Your community is syncing with your node</Text>
+              <Text style={styles.heroTitle}>{i18n.t('direct_support')}</Text>
+              <Text style={styles.heroSubtitle}>{i18n.t('your_community_is_syncing_with_your_node')}</Text>
             </LinearGradient>
           </View>
 
           <View style={styles.statsRow}>
             <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.totalCard}>
-              <Text style={[styles.totalLabel, { color: colors.textMuted }]}>TOTAL TIPS</Text>
+              <Text style={[styles.totalLabel, { color: colors.textMuted }]}>{i18n.t('total_tips')}</Text>
               <Text style={[styles.totalValue, { color: colors.textPrimary }]}>
                 ${tippingStats?.total?.toFixed(2) || '0.00'}
               </Text>
@@ -76,7 +77,7 @@ const FanTippingScreen = ({ navigation }) => {
             </BlurView>
           </View>
 
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>TOP SUPPORTERS</Text>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('top_supporters')}</Text>
           {topSupporters.length > 0 ? (
             topSupporters.map((fan) => (
               <View key={fan.id} style={[styles.fanRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -95,16 +96,16 @@ const FanTippingScreen = ({ navigation }) => {
           ) : (
             <View style={styles.emptyView}>
               <Ionicons name="heart-outline" size={48} color={colors.textMuted} style={{ opacity: 0.2 }} />
-              <Text style={[styles.emptyText, { color: colors.textMuted }]}>No direct support detected yet.</Text>
+              <Text style={[styles.emptyText, { color: colors.textMuted }]}>{i18n.t('no_direct_support_detected_yet')}</Text>
             </View>
           )}
 
           <View style={styles.settingsCard}>
-            <Text style={[styles.settingsTitle, { color: colors.textPrimary }]}>Tip Settings</Text>
+            <Text style={[styles.settingsTitle, { color: colors.textPrimary }]}>{i18n.t('tip_settings')}</Text>
             <View style={styles.settingItem}>
               <View>
-                <Text style={[styles.settingLabel, { color: colors.textPrimary }]}>Accept Tips</Text>
-                <Text style={[styles.settingDesc, { color: colors.textMuted }]}>Allow fans to send direct support</Text>
+                <Text style={[styles.settingLabel, { color: colors.textPrimary }]}>{i18n.t('accept_tips')}</Text>
+                <Text style={[styles.settingDesc, { color: colors.textMuted }]}>{i18n.t('allow_fans_to_send_direct_support')}</Text>
               </View>
               <Ionicons name="toggle" size={32} color="#34C759" />
             </View>
@@ -118,7 +119,7 @@ const FanTippingScreen = ({ navigation }) => {
               colors={['#FF3399', '#FF00CC']}
               style={styles.thankGradient}
             >
-              <Text style={styles.thankText}>THANK TOP FANS</Text>
+              <Text style={styles.thankText}>{i18n.t('thank_top_fans')}</Text>
               <Ionicons name="chatbubbles" size={20} color="#fff" />
             </LinearGradient>
           </TouchableOpacity>

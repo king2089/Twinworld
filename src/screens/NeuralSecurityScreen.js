@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   StyleSheet, 
@@ -178,10 +180,10 @@ const NeuralSecurityScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>SENTINEL <Text style={{ color: '#00CCFF' }}>HUB</Text></Text>
+          <Text style={styles.headerTitle}>SENTINEL <Text style={{ color: '#00CCFF' }}>{i18n.t('hub')}</Text></Text>
           <View style={styles.statusBadge}>
             <View style={styles.statusDot} />
-            <Text style={styles.statusText}>ACTIVE</Text>
+            <Text style={styles.statusText}>{i18n.t('active')}</Text>
           </View>
         </View>
 
@@ -190,7 +192,7 @@ const NeuralSecurityScreen = ({ navigation }) => {
             <Animated.View style={[styles.shieldOuter, { transform: [{ scale: pulseAnim }] }]}>
               <View style={styles.shieldInner}>
                 <MaterialCommunityIcons name="shield-airplane" size={60} color="#00CCFF" />
-                <Text style={styles.riskLabel}>RISK LEVEL</Text>
+                <Text style={styles.riskLabel}>{i18n.t('risk_level')}</Text>
                 <Text style={[styles.riskValue, { color: riskScore > 50 ? '#FF3333' : '#34C759' }]}>
                   {riskScore}%
                 </Text>
@@ -212,7 +214,7 @@ const NeuralSecurityScreen = ({ navigation }) => {
           <BlurView intensity={showEffects ? 30 : 15} tint="dark" style={styles.narrativeCard}>
              <View style={styles.narrativeHeader}>
                 <Ionicons name="chatbubble-ellipses-outline" size={14} color="#00CCFF" />
-                <Text style={styles.narrativeTitle}>SENTINEL NARRATIVE</Text>
+                <Text style={styles.narrativeTitle}>{i18n.t('sentinel_narrative')}</Text>
              </View>
              <Text style={styles.narrativeText}>{threatNarrative}</Text>
           </BlurView>
@@ -221,7 +223,7 @@ const NeuralSecurityScreen = ({ navigation }) => {
             <BlurView intensity={40} tint="dark" style={styles.handshakeCard}>
               <View style={styles.handshakeHeader}>
                 <MaterialCommunityIcons name="handshake" size={24} color="#FF3399" />
-                <Text style={styles.handshakeTitle}>NEURAL HANDSHAKE REQUIRED</Text>
+                <Text style={styles.handshakeTitle}>{i18n.t('neural_handshake_required')}</Text>
               </View>
               <Text style={styles.handshakePrompt}>{handshakeChallenge}</Text>
               <TextInput
@@ -240,14 +242,14 @@ const NeuralSecurityScreen = ({ navigation }) => {
                 {verifying ? (
                   <ActivityIndicator color="#fff" />
                 ) : (
-                  <Text style={styles.verifyBtnText}>VERIFY FREQUENCY</Text>
+                  <Text style={styles.verifyBtnText}>{i18n.t('verify_frequency')}</Text>
                 )}
               </TouchableOpacity>
             </BlurView>
           )}
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>ACTIVE GUARDS</Text>
+            <Text style={styles.sectionTitle}>{i18n.t('active_guards')}</Text>
             {renderGuard('Temporal Sync', 'SYNCHRONIZED', 'time-outline', '#00CCFF')}
             {renderGuard('Biometric Gate', 'LOCKED', 'finger-print-outline', '#34C759')}
             {renderGuard('Spatial Gating', 'ENFORCED', 'location-outline', '#7B2FFF')}
@@ -255,7 +257,7 @@ const NeuralSecurityScreen = ({ navigation }) => {
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>NEURAL AUDIT HISTORY</Text>
+            <Text style={styles.sectionTitle}>{i18n.t('neural_audit_history')}</Text>
             <BlurView intensity={showEffects ? 25 : 10} tint="dark" style={styles.logCard}>
               {logs.length > 0 ? logs.map((log, idx) => (
                 <View key={log.id} style={[styles.logItem, idx === logs.length - 1 && { marginBottom: 0 }]}>
@@ -263,12 +265,12 @@ const NeuralSecurityScreen = ({ navigation }) => {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.logText}>{log.reason || 'Neural Audit Performed'}</Text>
                     <Text style={styles.logTime}>
-                      {new Date(log.created_at).toLocaleTimeString()} • {log.metadata?.platform || 'Twin World Engine'}
+                      {formatSmartTime(log.created_at)} • {log.metadata?.platform || 'Twin World Engine'}
                     </Text>
                   </View>
                 </View>
               )) : (
-                <Text style={styles.emptyLogsText}>No security events detected in this dimension.</Text>
+                <Text style={styles.emptyLogsText}>{i18n.t('no_security_events_detected_in_this_dime')}</Text>
               )}
             </BlurView>
           </View>
@@ -283,7 +285,7 @@ const NeuralSecurityScreen = ({ navigation }) => {
               style={styles.killGradient}
             >
               <MaterialCommunityIcons name="power" size={24} color="#fff" />
-              <Text style={styles.killText}>LOCK DIMENSION (KILL SWITCH)</Text>
+              <Text style={styles.killText}>{i18n.t('lock_dimension_kill_switch')}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </ScrollView>

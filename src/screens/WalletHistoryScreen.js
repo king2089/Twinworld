@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Dimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -70,7 +71,7 @@ const WalletHistoryScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>TRANSACTION LEDGER</Text>
+          <Text style={styles.headerTitle}>{i18n.t('transaction_ledger')}</Text>
           <View style={{ width: 40 }} />
         </View>
 
@@ -82,7 +83,7 @@ const WalletHistoryScreen = ({ navigation }) => {
           ListEmptyComponent={() => (
             <View style={styles.emptyContainer}>
               <MaterialCommunityIcons name="history" size={48} color="rgba(255,255,255,0.1)" />
-              <Text style={styles.emptyText}>No transactions manifested in this dimension.</Text>
+              <Text style={styles.emptyText}>{i18n.t('no_transactions_manifested_in_this_dimen')}</Text>
             </View>
           )}
         />

@@ -1,9 +1,23 @@
 import { create } from 'zustand';
+import { Platform } from 'react-native';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { mediaCache } from '../utils/MediaCache';
 import * as Haptics from 'expo-haptics';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Notifications from 'expo-notifications';
 import { supabase } from '../utils/supabase';
+import LiveUploadActivity from '../native/LiveUploadActivity';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
 import { MOCK_DISCOVER, SEED_VIDEOS } from '../data/mockData';
 import { DEFAULT_AVATAR, DEFAULT_VIDEO_THUMB } from '../constants/media';
 
@@ -20,6 +34,8 @@ export const useVideoStore = create(
   stories: [],
   followingStories: [], // Stories from followed users, grouped
   loading: false,
+  isUploading: false,
+  uploadProgress: 0,
   discoverLoading: false,
   profileLoading: false,
   risingCreators: [],
@@ -359,7 +375,7 @@ export const useVideoStore = create(
     });
 
     try {
-      await supabase.from('story_views').upsert({ story_id: storyId, user_id: userId }, { onConflict: 'story_id,user_id' });
+      await supabase.from('story_views').upsert({ story_id: storyId, viewer_id: userId }, { onConflict: 'story_id,viewer_id' });
     } catch (e) {
       console.warn('[VideoStore] Story view tracking failed silently');
     }
@@ -956,7 +972,9 @@ export const useVideoStore = create(
   },
 
   postVideo: async (videoUri, caption, userId, username, musicData = null, collabProjectId = null) => {
-    set({ loading: true, uploadProgress: 5 });
+    const activityId = `video_${Date.now()}`;
+    set({ isUploading: true, loading: true, uploadProgress: 5 });
+    LiveUploadActivity.start(activityId, 'New Vibe');
     try {
       // Manifest a dynamic, highly inspiring default caption if empty or blank
       let finalCaption = caption;
@@ -966,7 +984,7 @@ export const useVideoStore = create(
           "Quantum frequencies aligned ✨",
           "Manifesting the twin paradigm 🪐",
           "Capturing the timeline stream 🌊",
-          "Entering the clover network 🍀",
+          "Entering the Twin World network 🍀",
           "Neural synchronization complete 🛸",
           "Dimensional resonance active 🌀",
           "A new timeline has emerged 🌅",
@@ -987,6 +1005,7 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 15 });
+      LiveUploadActivity.update(0.15, 'Preparing...');
       
       // Better extension detection
       const extension = videoUri.split('.').pop().toLowerCase();
@@ -994,34 +1013,47 @@ export const useVideoStore = create(
       const contentType = isMov ? 'video/quicktime' : 'video/mp4';
       const finalFileName = `${authUid}/${Date.now()}.${extension}`;
 
-      const response = await fetch(videoUri);
-      const arrayBuffer = await response.arrayBuffer();
-      console.log('--- Starting Neural Upload (ArrayBuffer) ---', { uri: videoUri, size: arrayBuffer.byteLength, type: contentType });
+      const supabaseUrl = 'https://ucfzkreczbzfqvjnelwk.supabase.co';
+      const uploadUrl = `${supabaseUrl}/storage/v1/object/videos/${finalFileName}`;
       
-      set({ uploadProgress: 40 });
+      console.log('--- Starting Native OS Background Upload ---', { uri: videoUri, type: contentType });
       
-      // 2. Upload to 'videos' bucket
-      set({ uploadProgress: 60 });
-      console.log('--- Synchronizing with Storage ---', finalFileName);
-      const { data: storageData, error: storageError } = await supabase.storage
-        .from('videos')
-        .upload(finalFileName, arrayBuffer, {
-          contentType: contentType,
-          upsert: true
-        });
+      Notifications.scheduleNotificationAsync({
+        content: { title: 'Upload Started', body: 'Manifesting your vibe in the background...' },
+        trigger: null,
+      });
 
-      if (storageError) {
-        console.error('--- Storage Sync Failed ---', storageError);
-        throw storageError;
+      set({ uploadProgress: 50 });
+      LiveUploadActivity.update(0.50, 'Uploading...');
+      
+      let uploadResult;
+      if (Platform.OS === 'ios') {
+        uploadResult = await LiveUploadActivity.startBackgroundUpload(uploadUrl, videoUri, session.access_token, contentType);
+      } else {
+        uploadResult = await FileSystem.uploadAsync(uploadUrl, videoUri, {
+          httpMethod: 'POST',
+          sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+            'Content-Type': contentType,
+          },
+        });
+      }
+
+      if (uploadResult.status !== 200) {
+        console.error('--- Background Upload Failed ---', uploadResult);
+        throw new Error('Background upload failed');
       }
 
       set({ uploadProgress: 85 });
+      LiveUploadActivity.update(0.85, 'Processing...');
       const { data: { publicUrl } } = supabase.storage
         .from('videos')
         .getPublicUrl(finalFileName);
 
       // 3. Finalizing (Insert into database)
       set({ uploadProgress: 95 });
+      LiveUploadActivity.update(0.95, 'Finalizing...');
       const { data, error: tableError } = await supabase
         .from('videos')
         .insert([{
@@ -1052,21 +1084,36 @@ export const useVideoStore = create(
 
       // 4. Refresh & Success
       set({ uploadProgress: 100 });
+      LiveUploadActivity.end('Manifested! 🍀');
       const { fetchVideos, fetchDiscoverVideos } = get();
       await Promise.all([fetchVideos(), fetchDiscoverVideos()]);
 
-      setTimeout(() => set({ uploadProgress: 0, loading: false }), 500);
+      Notifications.scheduleNotificationAsync({
+        content: { title: 'Upload Complete', body: 'Your new Vibe is now live! 🍀' },
+        trigger: null,
+      });
+
+      setTimeout(() => set({ uploadProgress: 0, loading: false, isUploading: false }), 1500);
       return data[0];
     } catch (e) {
       console.log('UPLOAD ERROR RAW:', e);
       console.log('UPLOAD ERROR JSON:', JSON.stringify(e, null, 2));
-      set({ loading: false, uploadProgress: 0 });
+      
+      Notifications.scheduleNotificationAsync({
+        content: { title: 'Upload Failed', body: 'The manifestation could not be completed.' },
+        trigger: null,
+      });
+
+      LiveUploadActivity.end('Upload Failed');
+      set({ loading: false, uploadProgress: 0, isUploading: false });
       throw e;
     }
   },
 
   postStory: async (videoUri, caption, userId, musicData = null, collabProjectId = null, isStoryAI = false) => {
-    set({ loading: true, uploadProgress: 5 });
+    const storyActivityId = `story_${Date.now()}`;
+    set({ isUploading: true, loading: true, uploadProgress: 5 });
+    LiveUploadActivity.start(storyActivityId, 'New Story');
     try {
       // Manifest a dynamic, highly inspiring default caption if empty or blank
       let finalCaption = caption;
@@ -1076,7 +1123,7 @@ export const useVideoStore = create(
           "Quantum frequencies aligned ✨",
           "Manifesting the twin paradigm 🪐",
           "Capturing the timeline stream 🌊",
-          "Entering the clover network 🍀",
+          "Entering the Twin World network 🍀",
           "Neural synchronization complete 🛸",
           "Dimensional resonance active 🌀",
           "A new timeline has emerged 🌅",
@@ -1097,39 +1144,53 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 15 });
+      LiveUploadActivity.update(0.15, 'Preparing Story...');
       
       const extension = videoUri.split('.').pop().toLowerCase();
       const isMov = extension === 'mov';
       const contentType = isMov ? 'video/quicktime' : 'video/mp4';
       const finalFileName = `stories/${authUid}/${Date.now()}.${extension}`;
 
-      const response = await fetch(videoUri);
-      const arrayBuffer = await response.arrayBuffer();
-      console.log('--- Starting Neural Story Upload (ArrayBuffer) ---', { uri: videoUri, size: arrayBuffer.byteLength, type: contentType });
+      const supabaseUrl = 'https://ucfzkreczbzfqvjnelwk.supabase.co';
+      const uploadUrl = `${supabaseUrl}/storage/v1/object/videos/${finalFileName}`;
+
+      console.log('--- Starting Native OS Background Story Upload ---', { uri: videoUri, type: contentType });
       
-      set({ uploadProgress: 40 });
+      Notifications.scheduleNotificationAsync({
+        content: { title: 'Story Uploading', body: 'Manifesting your Story in the background...' },
+        trigger: null,
+      });
+
+      set({ uploadProgress: 50 });
+      LiveUploadActivity.update(0.50, 'Uploading Story...');
       
-      // 2. Upload to 'videos' bucket
-      set({ uploadProgress: 60 });
-      const { data: storageData, error: storageError } = await supabase.storage
-        .from('videos')
-        .upload(finalFileName, arrayBuffer, {
-          contentType: contentType,
-          cacheControl: '3600',
-          upsert: false
+      let uploadResult;
+      if (Platform.OS === 'ios') {
+        uploadResult = await LiveUploadActivity.startBackgroundUpload(uploadUrl, videoUri, session.access_token, contentType);
+      } else {
+        uploadResult = await FileSystem.uploadAsync(uploadUrl, videoUri, {
+          httpMethod: 'POST',
+          sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+            'Content-Type': contentType,
+          },
         });
+      }
       
-      if (storageError) {
-        console.error('[Storage Failure]', storageError);
-        throw storageError;
+      if (uploadResult.status !== 200) {
+        console.error('[Background Story Storage Failure]', uploadResult);
+        throw new Error('Background upload failed');
       }
 
       set({ uploadProgress: 85 });
+      LiveUploadActivity.update(0.85, 'Processing Story...');
       const { data: { publicUrl } } = supabase.storage
         .from('videos')
         .getPublicUrl(finalFileName);
 
       set({ uploadProgress: 95 });
+      LiveUploadActivity.update(0.95, 'Finalizing Story...');
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       
       const { data, error: tableError } = await supabase
@@ -1164,6 +1225,7 @@ export const useVideoStore = create(
       }
 
       set({ uploadProgress: 100 });
+      LiveUploadActivity.end('Story Live! 🍀');
       const { fetchUserStories, fetchFollowingStories, fetchStories } = get();
       try {
         await Promise.all([
@@ -1174,12 +1236,13 @@ export const useVideoStore = create(
       } catch (err) {
         console.warn('[VideoStore] Story refresh warning:', err.message);
       }
-      setTimeout(() => set({ uploadProgress: 0, loading: false }), 500);
+      setTimeout(() => set({ uploadProgress: 0, loading: false, isUploading: false }), 1500);
       return data[0];
     } catch (e) {
       console.log('UPLOAD ERROR RAW:', e);
       console.log('UPLOAD ERROR JSON:', JSON.stringify(e, null, 2));
-      set({ loading: false, uploadProgress: 0 });
+      LiveUploadActivity.end('Story Failed');
+      set({ loading: false, uploadProgress: 0, isUploading: false });
       throw e;
     }
   },
@@ -1338,12 +1401,26 @@ export const useVideoStore = create(
 
   fetchStoryViewers: async (storyId) => {
     try {
-      const { data, error } = await supabase.rpc('get_story_viewers', { 
-        p_story_id: storyId 
-      });
+      const { data, error } = await supabase
+        .from('story_views')
+        .select(`
+          created_at,
+          viewer_id,
+          profiles (
+            username,
+            avatar_url
+          )
+        `)
+        .eq('story_id', storyId)
+        .order('created_at', { ascending: false });
 
       if (error) throw error;
-      return data || [];
+      return (data || []).map(v => ({
+        user_id: v.viewer_id,
+        username: v.profiles?.username || 'user',
+        avatar_url: v.profiles?.avatar_url,
+        viewed_at: v.created_at
+      }));
     } catch (err) {
       console.error('Error fetching story viewers:', err.message);
       return [];

@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
@@ -197,7 +199,7 @@ const ChatThreadScreen = ({ route, navigation }) => {
             <TouchableOpacity 
               activeOpacity={0.8}
               onPress={() => {
-                if (item.media_type === 'story') {
+                if (item.media_type === 'story' || item.media_type === 'story_reply') {
                   // Story Interaction Logic
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   // We'd need to fetch the full story object or navigate to a viewer
@@ -206,11 +208,11 @@ const ChatThreadScreen = ({ route, navigation }) => {
               style={styles.mediaContainer}
             >
               <Image source={{ uri: item.media_url }} style={styles.mediaContent} />
-              {item.media_type === 'story' && (
+              {(item.media_type === 'story' || item.media_type === 'story_reply') && (
                 <View style={styles.storyOverlay}>
                   <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={StyleSheet.absoluteFill} />
                   <Ionicons name="play-circle" size={40} color="#fff" />
-                  <Text style={styles.storyLabel}>STORY MANIFESTATION</Text>
+                  <Text style={styles.storyLabel}>{i18n.t('story_manifestation')}</Text>
                 </View>
               )}
               <BlurView intensity={20} style={StyleSheet.absoluteFill} />
@@ -229,7 +231,7 @@ const ChatThreadScreen = ({ route, navigation }) => {
                 {item.reactions?.map((r, i) => <Text key={i} style={styles.reactionMini}>{r}</Text>)}
                 <View style={styles.timeRow}>
                   <Text style={styles.myTimeText}>
-                    {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {formatSmartTime(item.created_at)}
                   </Text>
                   {item.is_read && <Ionicons name="checkmark-done" size={12} color="#00CCFF" style={{ marginLeft: 4 }} />}
                 </View>
@@ -241,7 +243,7 @@ const ChatThreadScreen = ({ route, navigation }) => {
               <View style={styles.bubbleFooter}>
                 {item.reactions?.map((r, i) => <Text key={i} style={styles.reactionMini}>{r}</Text>)}
                 <Text style={styles.theirTimeText}>
-                  {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {formatSmartTime(item.created_at)}
                 </Text>
               </View>
             </BlurView>
@@ -296,7 +298,7 @@ const ChatThreadScreen = ({ route, navigation }) => {
                 <Text style={styles.headerName}>{otherUser?.username || otherUser?.user || 'Twin Node'}</Text>
                 <View style={styles.statusDot} />
               </View>
-              <Text style={styles.headerStatus}>NEURAL LINK ACTIVE</Text>
+              <Text style={styles.headerStatus}>{i18n.t('neural_link_active')}</Text>
             </View>
           </View>
 
@@ -351,7 +353,7 @@ const ChatThreadScreen = ({ route, navigation }) => {
             <View style={styles.replyPreview}>
               <View style={styles.replyBar} />
               <View style={styles.replyInfo}>
-                <Text style={styles.replyTitle}>Replying to Node</Text>
+                <Text style={styles.replyTitle}>{i18n.t('replying_to_node')}</Text>
                 <Text style={styles.replyText} numberOfLines={1}>{replyTo.content}</Text>
               </View>
               <TouchableOpacity onPress={() => setReplyTo(null)}>
@@ -400,7 +402,7 @@ const ChatThreadScreen = ({ route, navigation }) => {
         <View style={styles.modalOverlay}>
           <BlurView intensity={95} tint="dark" style={styles.mediaPortal}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>SHARED DIMENSIONS</Text>
+              <Text style={styles.modalTitle}>{i18n.t('shared_dimensions')}</Text>
               <TouchableOpacity onPress={() => setShowMediaPortal(false)}>
                 <Ionicons name="close" size={24} color="#fff" />
               </TouchableOpacity>
@@ -408,7 +410,7 @@ const ChatThreadScreen = ({ route, navigation }) => {
             <View style={styles.mediaGrid}>
               <View style={styles.emptyMedia}>
                 <Ionicons name="planet-outline" size={40} color="rgba(255,255,255,0.2)" />
-                <Text style={styles.emptyMediaText}>NO SHARED FREQUENCIES YET</Text>
+                <Text style={styles.emptyMediaText}>{i18n.t('no_shared_frequencies_yet')}</Text>
               </View>
             </View>
           </BlurView>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useState } from 'react';
 import { 
   View, 
@@ -103,7 +104,7 @@ const BlockedNodesScreen = ({ navigation }) => {
         style={[styles.unblockBtn, { borderColor: colors.primary }]}
         onPress={() => handleUnblock(item)}
       >
-        <Text style={[styles.unblockBtnText, { color: colors.primary }]}>UNBLOCK</Text>
+        <Text style={[styles.unblockBtnText, { color: colors.primary }]}>{i18n.t('unblock')}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -116,7 +117,7 @@ const BlockedNodesScreen = ({ navigation }) => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={28} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>BLOCKED <Text style={{ color: '#FF3399' }}>NODES</Text></Text>
+        <Text style={styles.headerTitle}>BLOCKED <Text style={{ color: '#FF3399' }}>{i18n.t('nodes')}</Text></Text>
         <View style={{ width: 40 }} />
       </View>
 
@@ -133,10 +134,8 @@ const BlockedNodesScreen = ({ navigation }) => {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="shield-outline" size={64} color="rgba(255,255,255,0.1)" />
-              <Text style={styles.emptyTitle}>NO ISOLATED NODES</Text>
-              <Text style={styles.emptySubtitle}>
-                Your frequency is currently clear. Any nodes you block will appear here.
-              </Text>
+              <Text style={styles.emptyTitle}>{i18n.t('no_isolated_nodes')}</Text>
+              <Text style={styles.emptySubtitle}>{i18n.t('your_frequency_is_currently_clear_any_no')}</Text>
             </View>
           }
         />

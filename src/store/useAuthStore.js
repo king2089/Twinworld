@@ -8,6 +8,7 @@ import { neuralSecurityService } from '../services/neuralSecurityService';
 import { notificationService } from '../services/notificationService';
 import { useNeuralStore } from './useNeuralStore';
 import * as Device from 'expo-device';
+import i18n from '../i18n';
 
 const withTimeout = (promise, ms = 12000) =>
   Promise.race([
@@ -107,6 +108,14 @@ export const useAuthStore = create((set, get) => ({
       }
 
       if (userProfile) {
+        // --- GLOBAL i18n LOCALE SYNC ---
+        if (userProfile.languages && userProfile.languages.length > 0) {
+          const mainLang = userProfile.languages[0].substring(0, 2).toLowerCase();
+          if (['en', 'es', 'fr', 'ja'].includes(mainLang)) {
+            i18n.locale = mainLang;
+          }
+        }
+
         HapticEngine.updateSettings(userProfile);
         const neuralStore = useNeuralStore.getState();
         neuralStore.syncWithProfile(userProfile);
@@ -198,6 +207,13 @@ export const useAuthStore = create((set, get) => ({
           userProfile = profile;
           onboarded = !!(profile?.bio || profile?.avatar_url);
           if (userProfile) {
+            // --- GLOBAL i18n LOCALE SYNC ---
+            if (userProfile.languages && userProfile.languages.length > 0) {
+              const mainLang = userProfile.languages[0].substring(0, 2).toLowerCase();
+              if (['en', 'es', 'fr', 'ja'].includes(mainLang)) {
+                i18n.locale = mainLang;
+              }
+            }
             HapticEngine.updateSettings(userProfile);
           }
         }

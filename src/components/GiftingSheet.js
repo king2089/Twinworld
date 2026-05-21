@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState } from 'react';
 import { 
   StyleSheet, 
@@ -86,9 +87,9 @@ const GiftingSheet = ({ targetUserId, targetUsername, onGiftSent, onClose }) => 
         
         <View style={styles.header}>
           <Text style={styles.headerTitle}>SUPPORT @{targetUsername}</Text>
-          <Text style={styles.headerSubtitle}>Transmit neural value to this content node</Text>
+          <Text style={styles.headerSubtitle}>{i18n.t('transmit_neural_value_to_this_content_no')}</Text>
           <View style={styles.balanceBadge}>
-            <Text style={styles.balanceLabel}>YOUR BALANCE:</Text>
+            <Text style={styles.balanceLabel}>{i18n.t('your_balance_1')}</Text>
             <Text style={styles.balanceValue}>${Number(userBalance).toFixed(2)}</Text>
           </View>
         </View>
@@ -147,7 +148,7 @@ const GiftingSheet = ({ targetUserId, targetUsername, onGiftSent, onClose }) => 
 
         <View style={styles.footer}>
           <Ionicons name="shield-checkmark" size={12} color="rgba(255,255,255,0.4)" />
-          <Text style={styles.footerText}>Secure dimensional transaction via Twin World Finance</Text>
+          <Text style={styles.footerText}>{i18n.t('secure_dimensional_transaction_via_twin_')}</Text>
         </View>
       </BlurView>
     </View>

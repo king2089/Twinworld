@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, 
@@ -247,7 +248,7 @@ const CreatorAcademyScreen = ({ navigation }) => {
               <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
             </BlurView>
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>CREATOR ACADEMY</Text>
+          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>{i18n.t('creator_academy')}</Text>
           <TouchableOpacity style={styles.backButton}>
             <BlurView intensity={20} tint={isDark ? "dark" : "light"} style={styles.backBlur}>
               <Ionicons name="bookmark-outline" size={20} color={colors.textPrimary} />
@@ -266,8 +267,8 @@ const CreatorAcademyScreen = ({ navigation }) => {
               style={styles.heroCard}
             >
               <View style={styles.heroTextContent}>
-                <Text style={styles.heroTitle}>Master the Art of the Vibe</Text>
-                <Text style={styles.heroSubtitle}>Your guide to becoming a top architect in the Twin World.</Text>
+                <Text style={styles.heroTitle}>{i18n.t('master_the_art_of_the_vibe')}</Text>
+                <Text style={styles.heroSubtitle}>{i18n.t('your_guide_to_becoming_a_top_architect_i')}</Text>
                 <TouchableOpacity 
                   style={styles.continueButton}
                   onPress={() => {
@@ -296,24 +297,24 @@ const CreatorAcademyScreen = ({ navigation }) => {
               style={[styles.tab, activeTab === 'courses' && { borderBottomColor: colors.primary }]}
               onPress={() => setActiveTab('courses')}
             >
-              <Text style={[styles.tabText, { color: activeTab === 'courses' ? colors.textPrimary : colors.textMuted }]}>Courses</Text>
+              <Text style={[styles.tabText, { color: activeTab === 'courses' ? colors.textPrimary : colors.textMuted }]}>{i18n.t('courses')}</Text>
             </TouchableOpacity>
             <TouchableOpacity 
               style={[styles.tab, activeTab === 'guides' && { borderBottomColor: colors.primary }]}
               onPress={() => setActiveTab('guides')}
             >
-              <Text style={[styles.tabText, { color: activeTab === 'guides' ? colors.textPrimary : colors.textMuted }]}>Guides</Text>
+              <Text style={[styles.tabText, { color: activeTab === 'guides' ? colors.textPrimary : colors.textMuted }]}>{i18n.t('guides')}</Text>
             </TouchableOpacity>
             <TouchableOpacity 
               style={[styles.tab, activeTab === 'events' && { borderBottomColor: colors.primary }]}
               onPress={() => setActiveTab('events')}
             >
-              <Text style={[styles.tabText, { color: activeTab === 'events' ? colors.textPrimary : colors.textMuted }]}>Events</Text>
+              <Text style={[styles.tabText, { color: activeTab === 'events' ? colors.textPrimary : colors.textMuted }]}>{i18n.t('events')}</Text>
             </TouchableOpacity>
           </View>
 
           <View style={styles.moduleList}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>FEATURED MODULES</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('featured_modules')}</Text>
             {loading ? (
               <ActivityIndicator color={colors.primary} style={{ marginTop: 20 }} />
             ) : (
@@ -327,7 +328,7 @@ const CreatorAcademyScreen = ({ navigation }) => {
                   <Ionicons name={calculateTotalProgress() === 100 ? "ribbon" : "ribbon-outline"} size={40} color="#FFD700" />
                </View>
                <View style={styles.certTextContent}>
-                  <Text style={styles.certTitle}>Vibe Architect Certification</Text>
+                  <Text style={styles.certTitle}>{i18n.t('vibe_architect_certification')}</Text>
                   <Text style={styles.certDesc}>
                     {calculateTotalProgress() === 100 
                       ? "Congratulations! You are a certified Vibe Architect." 
@@ -356,17 +357,14 @@ const CreatorAcademyScreen = ({ navigation }) => {
               >
                 <Ionicons name="ribbon" size={80} color="#fff" />
               </LinearGradient>
-              <Text style={styles.gradTitle}>GRADUATION COMPLETE</Text>
-              <Text style={styles.gradSubtitle}>You are now a Certified Vibe Architect</Text>
-              <Text style={styles.gradDesc}>
-                Advanced creative nodes have been unlocked in your Spatial Studio. 
-                Your profile now displays the Architect Badge.
-              </Text>
+              <Text style={styles.gradTitle}>{i18n.t('graduation_complete')}</Text>
+              <Text style={styles.gradSubtitle}>{i18n.t('you_are_now_a_certified_vibe_architect')}</Text>
+              <Text style={styles.gradDesc}>{i18n.t('advanced_creative_nodes_have_been_unlock')}</Text>
               <TouchableOpacity 
                 style={styles.gradBtn}
                 onPress={() => setShowGraduation(false)}
               >
-                <Text style={styles.gradBtnText}>ENTER THE STUDIO</Text>
+                <Text style={styles.gradBtnText}>{i18n.t('enter_the_studio')}</Text>
               </TouchableOpacity>
             </View>
           </BlurView>

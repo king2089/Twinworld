@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Dimensions, Image, TextInput, Alert, ActivityIndicator, ScrollView, Platform, Animated as RNAnimated } from 'react-native';
 import Animated, { 
@@ -93,15 +94,15 @@ const NeuralAssetCard = () => {
       >
         <View style={styles.graphicCardOverlay}>
           <View style={styles.graphicCardHeader}>
-            <Text style={styles.graphicCardTitle}>TWIN WORLD</Text>
+            <Text style={styles.graphicCardTitle}>{i18n.t('twin_world')}</Text>
             <MaterialCommunityIcons name="integrated-circuit-chip" size={24} color="#FFE600" />
           </View>
           <View style={styles.graphicCardBody}>
-            <Text style={styles.graphicCardNumber}>**** **** **** 2026</Text>
-            <Text style={styles.graphicCardLabel}>NEURAL CREATOR NODE</Text>
+            <Text style={styles.graphicCardNumber}>{i18n.t('2026')}</Text>
+            <Text style={styles.graphicCardLabel}>{i18n.t('neural_creator_node')}</Text>
           </View>
           <View style={styles.graphicCardFooter}>
-            <Text style={styles.graphicCardStatus}>ACTIVE FREQUENCY</Text>
+            <Text style={styles.graphicCardStatus}>{i18n.t('active_frequency')}</Text>
             <View style={styles.graphicCardPulse} />
           </View>
         </View>
@@ -300,8 +301,8 @@ const OnboardingScreen = ({ navigation }) => {
 
   const renderStep1 = () => (
     <View style={styles.content}>
-      <Text style={styles.title}>Add Profile Picture</Text>
-      <Text style={styles.subtitle}>Let the community see your vibe</Text>
+      <Text style={styles.title}>{i18n.t('add_profile_picture')}</Text>
+      <Text style={styles.subtitle}>{i18n.t('let_the_community_see_your_vibe')}</Text>
       <TouchableOpacity style={styles.imageContainer} onPress={pickImage}>
         <View style={styles.imageGlow} />
         {image ? (
@@ -309,12 +310,12 @@ const OnboardingScreen = ({ navigation }) => {
         ) : (
           <LinearGradient colors={['rgba(0, 255, 153, 0.1)', 'rgba(0, 255, 153, 0.05)']} style={styles.imagePlaceholder}>
             <Ionicons name="camera" size={40} color="#FF3399" />
-            <Text style={styles.uploadText}>Tap to Upload</Text>
+            <Text style={styles.uploadText}>{i18n.t('tap_to_upload')}</Text>
           </LinearGradient>
         )}
       </TouchableOpacity>
       <TouchableOpacity style={styles.nextButton} onPress={() => setStep(2)}>
-        <Text style={styles.nextButtonText}>Continue</Text>
+        <Text style={styles.nextButtonText}>{i18n.t('continue')}</Text>
         <Ionicons name="arrow-forward" size={20} color="#000" />
       </TouchableOpacity>
     </View>
@@ -322,8 +323,8 @@ const OnboardingScreen = ({ navigation }) => {
 
   const renderStep2 = () => (
     <View style={styles.content}>
-      <Text style={styles.title}>Tell us about you</Text>
-      <Text style={styles.subtitle}>Complete your primary identity bio</Text>
+      <Text style={styles.title}>{i18n.t('tell_us_about_you')}</Text>
+      <Text style={styles.subtitle}>{i18n.t('complete_your_primary_identity_bio')}</Text>
       <View style={styles.bioContainer}>
         <TextInput
           style={styles.bioInput}
@@ -337,7 +338,7 @@ const OnboardingScreen = ({ navigation }) => {
         <Text style={styles.charCount}>{bio.length}/150</Text>
       </View>
       <TouchableOpacity style={styles.nextButton} onPress={() => setStep(3)}>
-        <Text style={styles.nextButtonText}>Continue</Text>
+        <Text style={styles.nextButtonText}>{i18n.t('continue')}</Text>
         <Ionicons name="arrow-forward" size={20} color="#000" />
       </TouchableOpacity>
     </View>
@@ -345,8 +346,8 @@ const OnboardingScreen = ({ navigation }) => {
 
   const renderStep3 = () => (
     <View style={styles.content}>
-      <Text style={styles.title}>Your Identity</Text>
-      <Text style={styles.subtitle}>Help us personalize your dimension</Text>
+      <Text style={styles.title}>{i18n.t('your_identity')}</Text>
+      <Text style={styles.subtitle}>{i18n.t('help_us_personalize_your_dimension')}</Text>
       <View style={styles.genderContainer}>
         {['Male', 'Female', 'Non-binary'].map((g) => (
           <TouchableOpacity 
@@ -360,7 +361,7 @@ const OnboardingScreen = ({ navigation }) => {
         ))}
       </View>
       <TouchableOpacity style={[styles.nextButton, !gender && { opacity: 0.5 }]} onPress={() => gender && setStep(Platform.OS === 'ios' ? 4 : 5)} disabled={!gender}>
-        <Text style={styles.nextButtonText}>Continue</Text>
+        <Text style={styles.nextButtonText}>{i18n.t('continue')}</Text>
         <Ionicons name="arrow-forward" size={20} color="#000" />
       </TouchableOpacity>
     </View>
@@ -371,23 +372,23 @@ const OnboardingScreen = ({ navigation }) => {
       <View style={styles.appleIconCircle}>
         <MaterialCommunityIcons name="apple" size={60} color="#FF2D55" />
       </View>
-      <Text style={styles.title}>Apple Music Sync</Text>
-      <Text style={styles.subtitle}>Powered by Twin World and Apple Music</Text>
-      <Text style={styles.descriptionText}>Link your Apple Music to manifest your favorite frequencies and unlock neural discovery.</Text>
+      <Text style={styles.title}>{i18n.t('apple_music_sync_1')}</Text>
+      <Text style={styles.subtitle}>{i18n.t('powered_by_twin_world_and_apple_music')}</Text>
+      <Text style={styles.descriptionText}>{i18n.t('link_your_apple_music_to_manifest_your_f')}</Text>
       <TouchableOpacity style={[styles.nextButton, { backgroundColor: '#FF2D55' }]} onPress={handleAppleMusicSync}>
-        <Text style={[styles.nextButtonText, { color: '#fff' }]}>Sync Apple Music</Text>
+        <Text style={[styles.nextButtonText, { color: '#fff' }]}>{i18n.t('sync_apple_music_1')}</Text>
         <MaterialCommunityIcons name="apple" size={24} color="#fff" />
       </TouchableOpacity>
-      <TouchableOpacity style={styles.skipButton} onPress={() => setStep(5)}><Text style={styles.skipText}>Skip for now</Text></TouchableOpacity>
+      <TouchableOpacity style={styles.skipButton} onPress={() => setStep(5)}><Text style={styles.skipText}>{i18n.t('skip_for_now')}</Text></TouchableOpacity>
     </View>
   );
 
   const renderStep5 = () => (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Identity Modes</Text>
-      <Text style={styles.subtitle}>Define your role in the ecosystem</Text>
+      <Text style={styles.title}>{i18n.t('identity_modes')}</Text>
+      <Text style={styles.subtitle}>{i18n.t('define_your_role_in_the_ecosystem')}</Text>
       <View style={styles.artistToggleContainer}>
-        <Text style={styles.artistToggleLabel}>Enable Artist Mode</Text>
+        <Text style={styles.artistToggleLabel}>{i18n.t('enable_artist_mode')}</Text>
         <TouchableOpacity 
           style={[styles.miniSwitch, isArtist && { backgroundColor: '#FF3399' }]} 
           onPress={() => {
@@ -400,7 +401,7 @@ const OnboardingScreen = ({ navigation }) => {
         </TouchableOpacity>
       </View>
       <View style={styles.artistToggleContainer}>
-        <Text style={styles.artistToggleLabel}>Enable Creator Mode</Text>
+        <Text style={styles.artistToggleLabel}>{i18n.t('enable_creator_mode')}</Text>
         <TouchableOpacity 
           style={[styles.miniSwitch, isCreator && { backgroundColor: '#00CCFF' }]} 
           onPress={() => {
@@ -413,7 +414,7 @@ const OnboardingScreen = ({ navigation }) => {
         </TouchableOpacity>
       </View>
       <View style={styles.artistToggleContainer}>
-        <Text style={styles.artistToggleLabel}>Enable Blogger Mode</Text>
+        <Text style={styles.artistToggleLabel}>{i18n.t('enable_blogger_mode')}</Text>
         <TouchableOpacity 
           style={[styles.miniSwitch, isBlogger && { backgroundColor: '#FFCC00' }]} 
           onPress={() => {
@@ -426,7 +427,7 @@ const OnboardingScreen = ({ navigation }) => {
         </TouchableOpacity>
       </View>
       <TouchableOpacity style={styles.nextButton} onPress={() => setStep(6)}>
-        <Text style={styles.nextButtonText}>Finalize Identity</Text>
+        <Text style={styles.nextButtonText}>{i18n.t('finalize_identity')}</Text>
         <Ionicons name="arrow-forward" size={20} color="#000" />
       </TouchableOpacity>
     </ScrollView>
@@ -434,18 +435,18 @@ const OnboardingScreen = ({ navigation }) => {
 
   const renderStep6 = () => (
     <View style={styles.content}>
-      <Text style={styles.title}>The Twin World</Text>
-      <Text style={styles.subtitle}>Collaboration & Synergy Briefing</Text>
+      <Text style={styles.title}>{i18n.t('the_twin_world')}</Text>
+      <Text style={styles.subtitle}>{i18n.t('collaboration_synergy_briefing')}</Text>
       <View style={styles.creatorInfoCard}>
         <View style={styles.uiBriefInfo}>
-          <View style={styles.infoRow}><Ionicons name="musical-notes" size={20} color="#FF3399" /><Text style={styles.infoText}>Artists: Broadcast to global radio frequencies.</Text></View>
-          <View style={styles.infoRow}><Ionicons name="newspaper" size={20} color="#FFCC00" /><Text style={styles.infoText}>Bloggers: Shared views and payouts with artists.</Text></View>
-          <View style={styles.infoRow}><Ionicons name="flash" size={20} color="#00CCFF" /><Text style={styles.infoText}>Creators: Access high-resolution neural analytics.</Text></View>
+          <View style={styles.infoRow}><Ionicons name="musical-notes" size={20} color="#FF3399" /><Text style={styles.infoText}>{i18n.t('artists_broadcast_to_global_radio_freque')}</Text></View>
+          <View style={styles.infoRow}><Ionicons name="newspaper" size={20} color="#FFCC00" /><Text style={styles.infoText}>{i18n.t('bloggers_shared_views_and_payouts_with_a')}</Text></View>
+          <View style={styles.infoRow}><Ionicons name="flash" size={20} color="#00CCFF" /><Text style={styles.infoText}>{i18n.t('creators_access_high_resolution_neural_a')}</Text></View>
         </View>
       </View>
-      <Text style={styles.agreementText}>By entering, you agree to the Twin World Synergy Protocols and Community Standards.</Text>
+      <Text style={styles.agreementText}>{i18n.t('by_entering_you_agree_to_the_twin_world_')}</Text>
       <TouchableOpacity style={styles.finishButton} onPress={nextStep}>
-        <Text style={styles.finishButtonText}>Finalize Protocol</Text>
+        <Text style={styles.finishButtonText}>{i18n.t('finalize_protocol')}</Text>
         <Ionicons name="arrow-forward" size={24} color="#fff" />
       </TouchableOpacity>
     </View>
@@ -453,8 +454,8 @@ const OnboardingScreen = ({ navigation }) => {
 
   const renderStep7 = () => (
     <View style={styles.content}>
-      <Text style={styles.title}>Mastery Protocol</Text>
-      <Text style={styles.subtitle}>How to Manifest & Monetize</Text>
+      <Text style={styles.title}>{i18n.t('mastery_protocol')}</Text>
+      <Text style={styles.subtitle}>{i18n.t('how_to_manifest_monetize')}</Text>
       
       <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
         <View style={styles.tutorialNode}>
@@ -465,8 +466,8 @@ const OnboardingScreen = ({ navigation }) => {
               <Ionicons name="radio" size={32} color="#FF3399" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>Radio Payouts</Text>
-              <Text style={styles.tutorialBody}>Artists earn revenue on every unique frequency play. Broadcast your tracks to the global radio network.</Text>
+              <Text style={styles.tutorialTitle}>{i18n.t('radio_payouts')}</Text>
+              <Text style={styles.tutorialBody}>{i18n.t('artists_earn_revenue_on_every_unique_fre')}</Text>
             </View>
           </TutorialCard>
 
@@ -475,8 +476,8 @@ const OnboardingScreen = ({ navigation }) => {
               <MaterialCommunityIcons name="cash" size={32} color="#FFE600" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>Fan Gifting</Text>
-              <Text style={styles.tutorialBody}>Fans send real-time tokens and gifts to your feed. Monetize your creative manifestations instantly.</Text>
+              <Text style={styles.tutorialTitle}>{i18n.t('fan_gifting')}</Text>
+              <Text style={styles.tutorialBody}>{i18n.t('fans_send_real_time_tokens_and_gifts_to_')}</Text>
             </View>
           </TutorialCard>
 
@@ -485,8 +486,8 @@ const OnboardingScreen = ({ navigation }) => {
               <Ionicons name="sync" size={32} color="#00CCFF" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>Blogger Synergy</Text>
-              <Text style={styles.tutorialBody}>Curate the world's best content. Share views with artists and collect your synergistic payout share.</Text>
+              <Text style={styles.tutorialTitle}>{i18n.t('blogger_synergy')}</Text>
+              <Text style={styles.tutorialBody}>{i18n.t('curate_the_world_s_best_content_share_vi')}</Text>
             </View>
           </TutorialCard>
 
@@ -495,8 +496,8 @@ const OnboardingScreen = ({ navigation }) => {
               <MaterialCommunityIcons name="storefront" size={32} color="#FFCC00" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>Asset Market</Text>
-              <Text style={styles.tutorialBody}>Trade premium AI Self identities and sentient lens configurations in the global Asset Market.</Text>
+              <Text style={styles.tutorialTitle}>{i18n.t('asset_market_1')}</Text>
+              <Text style={styles.tutorialBody}>{i18n.t('trade_premium_ai_self_identities_and_sen')}</Text>
             </View>
           </TutorialCard>
 
@@ -505,8 +506,8 @@ const OnboardingScreen = ({ navigation }) => {
               <Ionicons name="stats-chart" size={32} color="#00FFCC" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>Neural Analytics</Text>
-              <Text style={styles.tutorialBody}>Monitor your audience reach and synergistic engagement growth directly from your profile.</Text>
+              <Text style={styles.tutorialTitle}>{i18n.t('neural_analytics')}</Text>
+              <Text style={styles.tutorialBody}>{i18n.t('monitor_your_audience_reach_and_synergis')}</Text>
             </View>
           </TutorialCard>
 
@@ -515,8 +516,8 @@ const OnboardingScreen = ({ navigation }) => {
               <Ionicons name="shield-checkmark" size={32} color="#7B2FFF" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>Digital Vault</Text>
-              <Text style={styles.tutorialBody}>Securely store and trade your encrypted AI manifestations and lens presets in your profile vault.</Text>
+              <Text style={styles.tutorialTitle}>{i18n.t('digital_vault')}</Text>
+              <Text style={styles.tutorialBody}>{i18n.t('securely_store_and_trade_your_encrypted_')}</Text>
             </View>
           </TutorialCard>
         </View>
@@ -542,7 +543,7 @@ const OnboardingScreen = ({ navigation }) => {
                  style={[styles.infoModalButton, { backgroundColor: selectedInfo.color }]} 
                  onPress={() => setSelectedInfo(null)}
                >
-                 <Text style={styles.infoModalButtonText}>Acknowledged</Text>
+                 <Text style={styles.infoModalButtonText}>{i18n.t('acknowledged')}</Text>
                </TouchableOpacity>
             </LinearGradient>
           </NeuralBlur>
@@ -550,7 +551,7 @@ const OnboardingScreen = ({ navigation }) => {
       )}
 
       <TouchableOpacity style={[styles.finishButton, { marginTop: 20 }]} onPress={nextStep}>
-        <Text style={styles.finishButtonText}>Manifest Mastery</Text>
+        <Text style={styles.finishButtonText}>{i18n.t('manifest_mastery')}</Text>
         <Ionicons name="arrow-forward" size={24} color="#fff" />
       </TouchableOpacity>
     </View>
@@ -581,8 +582,8 @@ const OnboardingScreen = ({ navigation }) => {
 
     return (
       <View style={styles.content}>
-        <Text style={styles.title}>Neural Translation</Text>
-        <Text style={styles.subtitle}>Select the languages you manifest in</Text>
+        <Text style={styles.title}>{i18n.t('neural_translation')}</Text>
+        <Text style={styles.subtitle}>{i18n.t('select_the_languages_you_manifest_in')}</Text>
         
         <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }} contentContainerStyle={{ paddingBottom: 20 }}>
           <View style={styles.languageGrid}>
@@ -605,7 +606,7 @@ const OnboardingScreen = ({ navigation }) => {
           {/* ─── NEXT-GEN AI STAGE & OWNER HUB PREVIEW SYSTEM ─── */}
           <View style={styles.featurePreviewDivider} />
           
-          <Text style={styles.featurePreviewHeader}>NEXT-GEN CORES LOADED</Text>
+          <Text style={styles.featurePreviewHeader}>{i18n.t('next_gen_cores_loaded')}</Text>
           
           <View style={styles.featurePreviewCard}>
             <BlurView intensity={15} style={styles.featureCardBlur}>
@@ -614,24 +615,24 @@ const OnboardingScreen = ({ navigation }) => {
               <View style={styles.featureRow}>
                 <MaterialCommunityIcons name="integrated-circuit-chip" size={20} color="#00CCFF" />
                 <View style={styles.featureTexts}>
-                  <Text style={styles.featureTitle}>Quantum Stage (Sextant V3)</Text>
-                  <Text style={styles.featureDesc}>Early access queue for cinema-grade Dreamina 3.0 & Voice Sync generation.</Text>
+                  <Text style={styles.featureTitle}>{i18n.t('quantum_stage_sextant_v3')}</Text>
+                  <Text style={styles.featureDesc}>{i18n.t('early_access_queue_for_cinema_grade_drea')}</Text>
                 </View>
               </View>
 
               <View style={styles.featureRow}>
                 <MaterialCommunityIcons name="shield-check" size={20} color="#FF3399" />
                 <View style={styles.featureTexts}>
-                  <Text style={styles.featureTitle}>Role Capability Gates</Text>
-                  <Text style={styles.featureDesc}>Unlock locked creator, artist, gamer, or blogger items in Command Hub.</Text>
+                  <Text style={styles.featureTitle}>{i18n.t('role_capability_gates')}</Text>
+                  <Text style={styles.featureDesc}>{i18n.t('unlock_locked_creator_artist_gamer_or_bl')}</Text>
                 </View>
               </View>
 
               <View style={styles.featureRow}>
                 <MaterialCommunityIcons name="crown" size={20} color="#FFD700" />
                 <View style={styles.featureTexts}>
-                  <Text style={styles.featureTitle}>AI Sentry Follower Verification</Text>
-                  <Text style={styles.featureDesc}>2,000+ follower auto-tester check with real-time Owner Hub audit pipeline.</Text>
+                  <Text style={styles.featureTitle}>{i18n.t('ai_sentry_follower_verification')}</Text>
+                  <Text style={styles.featureDesc}>{i18n.t('2_000_follower_auto_tester_check_with_re')}</Text>
                 </View>
               </View>
             </BlurView>
@@ -641,7 +642,7 @@ const OnboardingScreen = ({ navigation }) => {
         <TouchableOpacity style={styles.finishButton} onPress={handleFinish} disabled={loading}>
           {loading ? <ActivityIndicator color="#fff" /> : (
             <>
-              <Text style={styles.finishButtonText}>Begin Your Journey</Text>
+              <Text style={styles.finishButtonText}>{i18n.t('begin_your_journey')}</Text>
               <Ionicons name="sparkles" size={24} color="#fff" />
             </>
           )}

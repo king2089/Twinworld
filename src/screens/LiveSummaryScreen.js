@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated, Easing, Dimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -51,29 +52,29 @@ export default function LiveSummaryScreen({ route, navigation }) {
       
       <Animated.View style={[styles.content, { opacity: fadeAnim, transform: [{ translateY: slideAnim }, { scale: scaleAnim }] }]}>
         <MaterialCommunityIcons name="broadcast" size={64} color="#FF3366" style={{ marginBottom: 20 }} />
-        <Text style={styles.title}>LIVE ENDED</Text>
-        <Text style={styles.subtitle}>Your neural link has been safely disconnected.</Text>
+        <Text style={styles.title}>{i18n.t('live_ended')}</Text>
+        <Text style={styles.subtitle}>{i18n.t('your_neural_link_has_been_safely_disconn')}</Text>
 
         <View style={styles.statsGrid}>
           <View style={styles.statBox}>
             <Ionicons name="people" size={28} color="#00CCFF" />
             <Text style={styles.statValue}>{viewerCount}</Text>
-            <Text style={styles.statLabel}>Total Viewers</Text>
+            <Text style={styles.statLabel}>{i18n.t('total_viewers')}</Text>
           </View>
           <View style={styles.statBox}>
             <Ionicons name="time" size={28} color="#FFD700" />
             <Text style={styles.statValue}>{formatDuration(duration)}</Text>
-            <Text style={styles.statLabel}>Duration</Text>
+            <Text style={styles.statLabel}>{i18n.t('duration')}</Text>
           </View>
           <View style={styles.statBox}>
             <MaterialCommunityIcons name="diamond-stone" size={28} color="#FF3399" />
             <Text style={styles.statValue}>{coinsEarned}</Text>
-            <Text style={styles.statLabel}>Coins Earned</Text>
+            <Text style={styles.statLabel}>{i18n.t('coins_earned')}</Text>
           </View>
           <View style={styles.statBox}>
             <Ionicons name="person-add" size={28} color="#00FF66" />
             <Text style={styles.statValue}>+{newFollowers}</Text>
-            <Text style={styles.statLabel}>New Followers</Text>
+            <Text style={styles.statLabel}>{i18n.t('new_followers')}</Text>
           </View>
         </View>
 
@@ -90,7 +91,7 @@ export default function LiveSummaryScreen({ route, navigation }) {
             end={{ x: 1, y: 0 }}
             style={styles.gradientBtn}
           >
-            <Text style={styles.doneBtnText}>RETURN TO MATRIX</Text>
+            <Text style={styles.doneBtnText}>{i18n.t('return_to_matrix')}</Text>
           </LinearGradient>
         </TouchableOpacity>
       </Animated.View>

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   StyleSheet, 
@@ -88,8 +89,8 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
           <LinearGradient colors={['rgba(20,20,30,0.95)', 'rgba(5,5,10,0.98)']} style={pickerStyles.sheetGradient} />
           
           <View style={pickerStyles.header}>
-            <Text style={pickerStyles.title}>IDENTITY SYNCHRONIZATION</Text>
-            <Text style={pickerStyles.subtitle}>SELECT DATE OF BIRTH</Text>
+            <Text style={pickerStyles.title}>{i18n.t('identity_synchronization')}</Text>
+            <Text style={pickerStyles.subtitle}>{i18n.t('select_date_of_birth')}</Text>
           </View>
           
           <View style={pickerStyles.pickerRow}>
@@ -100,7 +101,7 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
 
             {/* MONTH WHEEL */}
             <View style={pickerStyles.wheelColumn}>
-              <Text style={pickerStyles.columnLabel}>MONTH</Text>
+              <Text style={pickerStyles.columnLabel}>{i18n.t('month')}</Text>
               <ScrollView
                 ref={monthRef}
                 snapToInterval={40}
@@ -123,7 +124,7 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
 
             {/* DAY WHEEL */}
             <View style={pickerStyles.wheelColumn}>
-              <Text style={pickerStyles.columnLabel}>DAY</Text>
+              <Text style={pickerStyles.columnLabel}>{i18n.t('day')}</Text>
               <ScrollView
                 ref={dayRef}
                 snapToInterval={40}
@@ -146,7 +147,7 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
 
             {/* YEAR WHEEL */}
             <View style={pickerStyles.wheelColumn}>
-              <Text style={pickerStyles.columnLabel}>YEAR</Text>
+              <Text style={pickerStyles.columnLabel}>{i18n.t('year')}</Text>
               <ScrollView
                 ref={yearRef}
                 snapToInterval={40}
@@ -170,12 +171,12 @@ const NeuralDatePickerModal = ({ visible, onClose, value, onSelect }) => {
 
           <View style={pickerStyles.footer}>
             <TouchableOpacity style={pickerStyles.cancelBtn} onPress={onClose}>
-              <Text style={pickerStyles.cancelBtnText}>ABORT</Text>
+              <Text style={pickerStyles.cancelBtnText}>{i18n.t('abort')}</Text>
             </TouchableOpacity>
             
             <TouchableOpacity style={pickerStyles.confirmBtn} onPress={handleConfirm}>
               <LinearGradient colors={['#00CCFF', '#FF3399']} style={pickerStyles.confirmGradient}>
-                <Text style={pickerStyles.confirmBtnText}>CONFIRM</Text>
+                <Text style={pickerStyles.confirmBtnText}>{i18n.t('confirm')}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </View>
@@ -349,11 +350,11 @@ const EditProfileScreen = ({ navigation }) => {
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <Ionicons name="chevron-back" size={28} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>IDENTITY CORE</Text>
+        <Text style={styles.headerTitle}>{i18n.t('identity_core')}</Text>
         <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
           {saving ? <ActivityIndicator size="small" color="#fff" /> : (
             <LinearGradient colors={['#00CCFF', '#FF3399']} style={styles.saveGradient}>
-              <Text style={styles.saveText}>SYNC</Text>
+              <Text style={styles.saveText}>{i18n.t('sync')}</Text>
             </LinearGradient>
           )}
         </TouchableOpacity>
@@ -372,11 +373,11 @@ const EditProfileScreen = ({ navigation }) => {
               </View>
             </LinearGradient>
           </TouchableOpacity>
-          <Text style={styles.manifestTag}>MANIFESTING IDENTITY</Text>
+          <Text style={styles.manifestTag}>{i18n.t('manifesting_identity')}</Text>
         </View>
 
         <View style={styles.form}>
-          <Text style={[styles.sectionLabel, { color: '#00CCFF' }]}>NEURAL PARAMETERS</Text>
+          <Text style={[styles.sectionLabel, { color: '#00CCFF' }]}>{i18n.t('neural_parameters')}</Text>
           <BlurView intensity={20} tint="light" style={styles.glassCard}>
             <View style={styles.inputRow}>
               <Ionicons name="person-outline" size={18} color="#00CCFF" />
@@ -422,7 +423,7 @@ const EditProfileScreen = ({ navigation }) => {
             />
           </BlurView>
 
-          <Text style={[styles.sectionLabel, { color: '#FF3399' }]}>NODE CAPABILITIES</Text>
+          <Text style={[styles.sectionLabel, { color: '#FF3399' }]}>{i18n.t('node_capabilities')}</Text>
           <View style={styles.nodeRow}>
             {[
               { id: 'artist', icon: 'musical-notes', color: '#FF3399', active: isArtist, set: setIsArtist, label: 'ARTIST' },
@@ -447,7 +448,7 @@ const EditProfileScreen = ({ navigation }) => {
             ))}
           </View>
 
-          <Text style={[styles.sectionLabel, { color: '#00CCFF' }]}>TRANSMISSION BIO</Text>
+          <Text style={[styles.sectionLabel, { color: '#00CCFF' }]}>{i18n.t('transmission_bio')}</Text>
           <BlurView intensity={20} tint="light" style={styles.glassCard}>
             <TextInput 
               style={[styles.input, { height: 100, textAlignVertical: 'top', color: '#FF3399' }]} 
@@ -459,7 +460,7 @@ const EditProfileScreen = ({ navigation }) => {
             />
           </BlurView>
 
-          <Text style={[styles.sectionLabel, { color: '#FF3399' }]}>AURA FREQUENCY</Text>
+          <Text style={[styles.sectionLabel, { color: '#FF3399' }]}>{i18n.t('aura_frequency')}</Text>
           <View style={styles.vibeRow}>
             {['#00CCFF', '#FF3399', '#00FF99', '#7B2FFF', '#FFD700'].map(color => (
               <TouchableOpacity 

@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   StyleSheet, 
@@ -7,8 +8,6 @@ import {
   TouchableOpacity, 
   TextInput,
   LayoutAnimation,
-  Platform,
-  UIManager,
   ActivityIndicator,
   Image,
   Dimensions,
@@ -26,9 +25,6 @@ import * as Haptics from 'expo-haptics';
 
 const { width } = Dimensions.get('window');
 
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 const CategoryCard = ({ item, isSelected, onPress }) => {
   return (
@@ -124,10 +120,10 @@ const HelpCenterScreen = ({ navigation }) => {
             </BlurView>
           </TouchableOpacity>
           <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerTitle}>SUPPORT HUB</Text>
+            <Text style={styles.headerTitle}>{i18n.t('support_hub')}</Text>
             <View style={styles.statusRow}>
               <View style={styles.statusDot} />
-              <Text style={styles.statusText}>CLOVER NETWORK: STABLE</Text>
+              <Text style={styles.statusText}>{i18n.t('twinworld_network_stable')}</Text>
             </View>
           </View>
           <TouchableOpacity style={styles.headerAction}>
@@ -166,7 +162,7 @@ const HelpCenterScreen = ({ navigation }) => {
 
             {/* Trending */}
             <View style={styles.trendingSection}>
-              <Text style={styles.sectionHeader}>TRENDING PULSES</Text>
+              <Text style={styles.sectionHeader}>{i18n.t('trending_pulses')}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.trendingScroll}>
                 {trending.map((topic, i) => (
                   <TouchableOpacity 
@@ -185,7 +181,7 @@ const HelpCenterScreen = ({ navigation }) => {
             </View>
 
             {/* Category Grid */}
-            <Text style={styles.sectionHeader}>CATEGORIES</Text>
+            <Text style={styles.sectionHeader}>{i18n.t('categories')}</Text>
             <View style={styles.categoryGrid}>
               {categories.map((cat) => (
                 <CategoryCard 
@@ -214,8 +210,8 @@ const HelpCenterScreen = ({ navigation }) => {
                   <View style={styles.aiPulse} />
                 </View>
                 <View style={styles.aiContent}>
-                  <Text style={styles.aiTitle}>TWIN AI SUPPORT</Text>
-                  <Text style={styles.aiDesc}>Synchronize your frequency with our sentient neural assistant.</Text>
+                  <Text style={styles.aiTitle}>{i18n.t('twin_ai_support')}</Text>
+                  <Text style={styles.aiDesc}>{i18n.t('synchronize_your_frequency_with_our_sent')}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={24} color="#00CCFF" />
               </LinearGradient>

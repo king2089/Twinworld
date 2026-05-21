@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -378,7 +379,7 @@ const CloudGamingScreen = ({ navigation }) => {
         <StatusBar barStyle="light-content" />
         <LinearGradient colors={['#040209', '#08051a', '#020105']} style={StyleSheet.absoluteFill} />
         <ActivityIndicator size="large" color="#00CCFF" />
-        <Text style={styles.loadingText}>CALIBRATING CLOUD GAMING RIGS...</Text>
+        <Text style={styles.loadingText}>{i18n.t('calibrating_cloud_gaming_rigs')}</Text>
       </View>
     );
   }
@@ -415,10 +416,10 @@ const CloudGamingScreen = ({ navigation }) => {
         </TouchableOpacity>
         
         <View style={styles.brandContainer}>
-          <Text style={styles.brandTitle}>CLOUD GAMING</Text>
+          <Text style={styles.brandTitle}>{i18n.t('cloud_gaming')}</Text>
           <View style={styles.liveIndicator}>
             <View style={styles.liveDot} />
-            <Text style={styles.liveText}>RIGS CALIBRATED</Text>
+            <Text style={styles.liveText}>{i18n.t('rigs_calibrated')}</Text>
           </View>
         </View>
 
@@ -468,7 +469,7 @@ const CloudGamingScreen = ({ navigation }) => {
               {/* Glowing Rig Active Badge */}
               <View style={styles.heroBadge}>
                 <MaterialCommunityIcons name="lightning-bolt" size={14} color="#00FFCC" />
-                <Text style={styles.heroBadgeText}>CLOUD PREVIEW ACTIVE</Text>
+                <Text style={styles.heroBadgeText}>{i18n.t('cloud_preview_active')}</Text>
               </View>
 
               <Text style={styles.heroTitle}>{heroGame.title}</Text>
@@ -518,7 +519,7 @@ const CloudGamingScreen = ({ navigation }) => {
                   style={styles.playGradient}
                 >
                   <Ionicons name="play-sharp" size={20} color="#fff" />
-                  <Text style={styles.playBtnText}>CONNECT CLOUD RIG NOW</Text>
+                  <Text style={styles.playBtnText}>{i18n.t('connect_cloud_rig_now')}</Text>
                 </LinearGradient>
               </TouchableOpacity>
             </View>
@@ -537,7 +538,7 @@ const CloudGamingScreen = ({ navigation }) => {
                 <View style={styles.xboxTagRow}>
                   <Text style={styles.xboxGamertag}>{xboxProfile.gamertag}</Text>
                   <View style={styles.xboxPremiumBadge}>
-                    <Text style={styles.xboxPremiumText}>XBOX GOLD RIG</Text>
+                    <Text style={styles.xboxPremiumText}>{i18n.t('xbox_gold_rig')}</Text>
                   </View>
                 </View>
                 <Text style={styles.xboxPresenceText}>
@@ -561,7 +562,7 @@ const CloudGamingScreen = ({ navigation }) => {
             <View style={styles.speedTestHeader}>
               <View style={styles.speedBrand}>
                 <MaterialCommunityIcons name="speedometer" size={18} color="#00CCFF" />
-                <Text style={styles.speedTitle}>RIG NETWORK DIAGNOSTICS</Text>
+                <Text style={styles.speedTitle}>{i18n.t('rig_network_diagnostics')}</Text>
               </View>
               {speedTestResult && (
                 <View style={styles.qualityBadge}>
@@ -588,17 +589,17 @@ const CloudGamingScreen = ({ navigation }) => {
               <View style={styles.speedMetricsWrapper}>
                 <View style={styles.speedItem}>
                   <Text style={styles.speedVal}>{speedTestResult.latency}</Text>
-                  <Text style={styles.speedLbl}>LATENCY</Text>
+                  <Text style={styles.speedLbl}>{i18n.t('latency')}</Text>
                 </View>
                 <View style={styles.speedDivider} />
                 <View style={styles.speedItem}>
                   <Text style={styles.speedVal}>{speedTestResult.jitter}</Text>
-                  <Text style={styles.speedLbl}>JITTER</Text>
+                  <Text style={styles.speedLbl}>{i18n.t('jitter')}</Text>
                 </View>
                 <View style={styles.speedDivider} />
                 <View style={styles.speedItem}>
-                  <Text style={[styles.speedVal, { color: '#00FFCC' }]}>99.9%</Text>
-                  <Text style={styles.speedLbl}>STABILITY</Text>
+                  <Text style={[styles.speedVal, { color: '#00FFCC' }]}>{i18n.t('99_9')}</Text>
+                  <Text style={styles.speedLbl}>{i18n.t('stability')}</Text>
                 </View>
                 <TouchableOpacity style={styles.retestBtn} onPress={startRigSpeedTest}>
                   <Ionicons name="refresh" size={16} color="rgba(255,255,255,0.6)" />
@@ -606,15 +607,13 @@ const CloudGamingScreen = ({ navigation }) => {
               </View>
             ) : (
               <View style={styles.untestedWrapper}>
-                <Text style={styles.untestedDesc}>
-                  Calibrate your exact connection route speed to the cloud gaming rig to maximize high-fidelity campaign inputs.
-                </Text>
+                <Text style={styles.untestedDesc}>{i18n.t('calibrate_your_exact_connection_route_sp')}</Text>
                 <TouchableOpacity style={styles.speedRunBtn} onPress={startRigSpeedTest}>
                   <LinearGradient
                     colors={['rgba(255,255,255,0.08)', 'rgba(255,255,255,0.02)']}
                     style={styles.speedRunGradient}
                   >
-                    <Text style={styles.speedRunBtnText}>RUN RIG SYSTEM AUDIT</Text>
+                    <Text style={styles.speedRunBtnText}>{i18n.t('run_rig_system_audit')}</Text>
                   </LinearGradient>
                 </TouchableOpacity>
               </View>
@@ -628,7 +627,7 @@ const CloudGamingScreen = ({ navigation }) => {
             <View style={styles.speedTestHeader}>
               <View style={styles.speedBrand}>
                 <MaterialCommunityIcons name="gamepad-variant" size={18} color={isControllerConnected ? "#00FFCC" : "#FF3399"} />
-                <Text style={styles.speedTitle}>BLUETOOTH GAMEPAD HUD</Text>
+                <Text style={styles.speedTitle}>{i18n.t('bluetooth_gamepad_hud')}</Text>
               </View>
               <View style={[styles.qualityBadge, { backgroundColor: isControllerConnected ? 'rgba(0,255,204,0.15)' : 'rgba(255,51,153,0.1)' }]}>
                 <Text style={[styles.qualityText, { color: isControllerConnected ? '#00FFCC' : '#FF3399' }]}>
@@ -669,7 +668,7 @@ const CloudGamingScreen = ({ navigation }) => {
         {continuePlayingList.length > 0 && (
           <View style={styles.shelfContainer}>
             <View style={styles.shelfHeader}>
-              <Text style={styles.shelfTitle}>CONTINUE PLAYING</Text>
+              <Text style={styles.shelfTitle}>{i18n.t('continue_playing')}</Text>
               <MaterialCommunityIcons name="history" size={16} color="#00FFCC" style={{ marginLeft: 8 }} />
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfScroll}>
@@ -711,7 +710,7 @@ const CloudGamingScreen = ({ navigation }) => {
                     </View>
                   </View>
                   <Text style={styles.cardTitle} numberOfLines={1}>{item.title}</Text>
-                  <Text style={styles.cardSubText}>RESUME STREAM</Text>
+                  <Text style={styles.cardSubText}>{i18n.t('resume_stream')}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -720,7 +719,7 @@ const CloudGamingScreen = ({ navigation }) => {
 
         {/* Genre Selector Channels */}
         <View style={styles.genreContainer}>
-          <Text style={styles.sectionHeader}>RIG FREQUENCIES</Text>
+          <Text style={styles.sectionHeader}>{i18n.t('rig_frequencies')}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.genreScroll}>
             {GAME_GENRES.map((genre) => (
               <TouchableOpacity
@@ -752,7 +751,7 @@ const CloudGamingScreen = ({ navigation }) => {
         {displayedGames.length > 0 && (
           <View style={styles.shelfContainer}>
             <View style={styles.shelfHeader}>
-              <Text style={styles.shelfTitle}>AVAILABLE CLOUD CAMPAIGNS</Text>
+              <Text style={styles.shelfTitle}>{i18n.t('available_cloud_campaigns')}</Text>
               <Ionicons name="arrow-forward-sharp" size={16} color="#00CCFF" />
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shelfScroll}>
@@ -802,7 +801,7 @@ const CloudGamingScreen = ({ navigation }) => {
               <View style={styles.drawerHeader}>
                 <View style={styles.drawerHeaderTitle}>
                   <MaterialCommunityIcons name="microsoft-xbox" size={20} color="#107C10" />
-                  <Text style={styles.drawerTitleText}>XBOX FRIENDS</Text>
+                  <Text style={styles.drawerTitleText}>{i18n.t('xbox_friends')}</Text>
                 </View>
                 <TouchableOpacity style={styles.closeDrawerBtn} onPress={() => toggleFriendsDrawer(false)}>
                   <Ionicons name="close" size={20} color="#fff" />
@@ -836,7 +835,7 @@ const CloudGamingScreen = ({ navigation }) => {
                 ) : (
                   <View style={styles.emptyFriends}>
                     <ActivityIndicator size="small" color="#00CCFF" />
-                    <Text style={styles.emptyFriendsText}>SYNCHRONIZING XBOX LIVE NETWORK...</Text>
+                    <Text style={styles.emptyFriendsText}>{i18n.t('synchronizing_xbox_live_network')}</Text>
                   </View>
                 )}
               </ScrollView>

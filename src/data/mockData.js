@@ -1,4 +1,4 @@
-// Mock data for Clover 2.0 - TikTok-like feed
+// Mock data for Twin World 2.0 - TikTok-like feed
 // High-quality seed videos for initial experience
 export const SEED_VIDEOS = [
   {
@@ -29,7 +29,7 @@ export const SEED_VIDEOS = [
       avatar: 'https://i.pravatar.cc/150?u=dance',
       verified: true,
     },
-    description: 'Movement is medicine 💃✨ #dance #energy #clover',
+    description: 'Movement is medicine 💃✨ #dance #energy #twinworld',
     likes: 89100,
     comments: 450,
     shares: 2300,
@@ -161,7 +161,7 @@ export const MOCK_USERS = [
 export const TRENDING_TAGS = [
   { tag: '#fyp', views: '892B' },
   { tag: '#viral', views: '124B' },
-  { tag: '#clover', views: '45.2M' },
+  { tag: '#twinworld', views: '45.2M' },
   { tag: '#vibes', views: '38.7M' },
   { tag: '#dance', views: '289B' },
   { tag: '#trending', views: '156B' },
@@ -171,7 +171,7 @@ export const MY_PROFILE = {
   id: 'me',
   username: '@you',
   displayName: 'You',
-  bio: '🍀 Clover creator | Making waves',
+  bio: '🍀 Twin World creator | Making waves',
   avatar: 'https://i.pravatar.cc/150?img=47',
   followers: '0',
   following: '0',

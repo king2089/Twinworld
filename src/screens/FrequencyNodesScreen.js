@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useEffect, useState } from 'react';
 import { 
   View, 
@@ -88,7 +90,7 @@ const FrequencyNodesScreen = ({ navigation }) => {
         <View>
           <Text style={styles.nodeName}>{item.node_name}</Text>
           <Text style={styles.nodeStatus}>
-            SYNCED: {new Date(item.last_sync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            SYNCED: {formatSmartTime(item.last_sync)}
           </Text>
         </View>
       </View>
@@ -109,16 +111,14 @@ const FrequencyNodesScreen = ({ navigation }) => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={28} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>FREQUENCY <Text style={{ color: '#FFCC00' }}>NODES</Text></Text>
+        <Text style={styles.headerTitle}>FREQUENCY <Text style={{ color: '#FFCC00' }}>{i18n.t('nodes')}</Text></Text>
         <TouchableOpacity style={styles.headerAction} onPress={fetchNodes}>
           <Ionicons name="refresh" size={20} color="#FFCC00" />
         </TouchableOpacity>
       </View>
 
       <View style={styles.infoCard}>
-        <Text style={styles.infoText}>
-          Manage active nodes connected to your frequency. Termination will force an immediate de-sync from the node.
-        </Text>
+        <Text style={styles.infoText}>{i18n.t('manage_active_nodes_connected_to_your_fr')}</Text>
       </View>
 
       {loading ? (
@@ -134,8 +134,8 @@ const FrequencyNodesScreen = ({ navigation }) => {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="wifi-outline" size={64} color="rgba(255,255,255,0.05)" />
-              <Text style={styles.emptyTitle}>NO ACTIVE NODES</Text>
-              <Text style={styles.emptySubtitle}>Your frequency is isolated to this device.</Text>
+              <Text style={styles.emptyTitle}>{i18n.t('no_active_nodes')}</Text>
+              <Text style={styles.emptySubtitle}>{i18n.t('your_frequency_is_isolated_to_this_devic')}</Text>
             </View>
           }
         />

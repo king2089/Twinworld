@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   StyleSheet, 
@@ -751,7 +752,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                   <Text style={styles.artistName}>{profile?.full_name || profile?.username || 'Twin Artist'}</Text>
                   <Text style={styles.artistType}>{profile?.artist_type || 'Neural Artist'}</Text>
                   <View style={styles.archetypeBadge}>
-                    <Text style={styles.archetypeText}>VIBE ARCHITECT</Text>
+                    <Text style={styles.archetypeText}>{i18n.t('vibe_architect')}</Text>
                   </View>
                 </View>
               </View>
@@ -766,25 +767,25 @@ const ArtistPortalScreen = ({ navigation }) => {
                   <Text style={styles.statValue}>
                     {totalStreams > 1000 ? `${(totalStreams / 1000).toFixed(1)}K` : totalStreams}
                   </Text>
-                  <Text style={styles.statTitle}>GLOBAL STREAMS</Text>
+                  <Text style={styles.statTitle}>{i18n.t('global_streams')}</Text>
                 </View>
                 
                 <View style={[styles.statBox, { borderLeftWidth: 1, borderRightWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }]}>
                   <MaterialCommunityIcons name="wallet-outline" size={24} color="#FF5F1F" style={{ marginBottom: 4 }} />
                   <Text style={styles.statValue}>{walletBalance.toLocaleString()}</Text>
-                  <Text style={styles.statTitle}>WALLET TC</Text>
+                  <Text style={styles.statTitle}>{i18n.t('wallet_tc')}</Text>
                 </View>
 
                 <View style={styles.statBox}>
                   <MaterialCommunityIcons name="gift-outline" size={24} color="#FF5F1F" style={{ marginBottom: 4 }} />
                   <Text style={[styles.statValue, { color: '#00CCFF' }]}>{unclaimedEarnings.toLocaleString()}</Text>
-                  <Text style={styles.statTitle}>UNCLAIMED TC</Text>
+                  <Text style={styles.statTitle}>{i18n.t('unclaimed_tc')}</Text>
                 </View>
               </View>
 
               {/* Dynamic engagements chart */}
               <View style={styles.chartContainer}>
-                <Text style={styles.chartLabel}>ENGAGEMENT PULSE (REAL-TIME)</Text>
+                <Text style={styles.chartLabel}>{i18n.t('engagement_pulse_real_time')}</Text>
                 <View style={styles.chartBars}>
                   {[12, 28, 45, 18, 30, 22, 48, 35, 15, 40, 25, 38, 10, 42, 20].map((h, i) => (
                     <View key={i} style={[styles.chartBar, { height: h, backgroundColor: i % 2 === 0 ? '#FF5F1F' : '#FF388B' }]} />
@@ -824,9 +825,9 @@ const ArtistPortalScreen = ({ navigation }) => {
                 <View style={styles.auditorHeader}>
                   <View style={styles.livePulseContainer}>
                     <View style={styles.livePulseDot} />
-                    <Text style={styles.auditorTitle}>NEURAL AI MUSIC AUDITOR</Text>
+                    <Text style={styles.auditorTitle}>{i18n.t('neural_ai_music_auditor')}</Text>
                   </View>
-                  <Text style={styles.auditorSub}>Real-Time Server Review Channels</Text>
+                  <Text style={styles.auditorSub}>{i18n.t('real_time_server_review_channels')}</Text>
                 </View>
 
                 {activeReviews.map((track) => (
@@ -856,7 +857,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                     {/* Platform Progress Routing Panel */}
                     {track.storeStatus && (
                       <View style={styles.platformProgressContainer}>
-                        <Text style={styles.platformProgressTitle}>DISTRIBUTION CHANNEL ROUTING</Text>
+                        <Text style={styles.platformProgressTitle}>{i18n.t('distribution_channel_routing')}</Text>
                         <View style={styles.platformProgressGrid}>
                           {Object.entries(track.storeStatus).map(([store, status]) => {
                             const storeLabels = {
@@ -920,7 +921,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                                       );
                                     }}
                                   >
-                                    <Text style={styles.liveBadgeLinkText}>LISTEN</Text>
+                                    <Text style={styles.liveBadgeLinkText}>{i18n.t('listen')}</Text>
                                   </TouchableOpacity>
                                 ) : (
                                   <Text style={[
@@ -956,7 +957,7 @@ const ArtistPortalScreen = ({ navigation }) => {
             )}
 
             {/* My Releases Section */}
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginTop: 24 }]}>MY RELEASES</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginTop: 24 }]}>{i18n.t('my_releases')}</Text>
             {allReleases.length > 0 ? (
               <View style={styles.releasesContainer}>
                 {allReleases.map((release) => {
@@ -1037,11 +1038,11 @@ const ArtistPortalScreen = ({ navigation }) => {
             ) : (
               <BlurView intensity={15} tint="dark" style={styles.emptyReleasesBox}>
                 <MaterialCommunityIcons name="music-off" size={40} color="rgba(255,255,255,0.15)" />
-                <Text style={styles.emptyReleasesText}>No releases synced. Launch Twin Music to distribute your first frequency manifest!</Text>
+                <Text style={styles.emptyReleasesText}>{i18n.t('no_releases_synced_launch_twin_music_to_')}</Text>
               </BlurView>
             )}
 
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>ACOUSTIC DISTRIBUTION</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('acoustic_distribution')}</Text>
             <ArtistTool 
               icon="music" 
               iconType="material"
@@ -1051,12 +1052,12 @@ const ArtistPortalScreen = ({ navigation }) => {
               glowColor="#00CCFF"
               badge={
                 <View style={[styles.liveBadge, { borderColor: '#00CCFF', backgroundColor: 'rgba(0, 204, 255, 0.1)' }]}>
-                  <Text style={[styles.liveText, { color: '#00CCFF' }]}>HOT</Text>
+                  <Text style={[styles.liveText, { color: '#00CCFF' }]}>{i18n.t('hot')}</Text>
                 </View>
               }
             />
 
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>BROADCASTING</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('broadcasting')}</Text>
             <ArtistTool 
               icon="radio-outline" 
               name="Artist Radio" 
@@ -1066,7 +1067,7 @@ const ArtistPortalScreen = ({ navigation }) => {
               badge={
                 <View style={[styles.liveBadge, { borderColor: '#00FF99', backgroundColor: 'rgba(0, 255, 153, 0.1)' }]}>
                   <View style={[styles.liveDot, { backgroundColor: '#00FF99' }]} />
-                  <Text style={[styles.liveText, { color: '#00FF99' }]}>LIVE</Text>
+                  <Text style={[styles.liveText, { color: '#00FF99' }]}>{i18n.t('live')}</Text>
                 </View>
               }
             />
@@ -1079,7 +1080,7 @@ const ArtistPortalScreen = ({ navigation }) => {
               glowColor="#FF3399"
             />
 
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>MUSIC HUB</Text>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('music_hub')}</Text>
             <ArtistTool 
               icon="color-wand-outline" 
               name="Vibe Studio" 
@@ -1090,7 +1091,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
             {Platform.OS === 'ios' && (
               <>
-                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>IDENTITY SYNC</Text>
+                <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>{i18n.t('identity_sync')}</Text>
                 <ArtistTool 
                   icon="apple" 
                   iconType="material"
@@ -1108,7 +1109,7 @@ const ArtistPortalScreen = ({ navigation }) => {
             )}
 
             <View style={styles.footer}>
-              <Text style={[styles.footerText, { color: colors.textMuted }]}>Twin World Artist Protocol v2.0</Text>
+              <Text style={[styles.footerText, { color: colors.textMuted }]}>{i18n.t('twin_world_artist_protocol_v2_0')}</Text>
             </View>
           </ScrollView>
         ) : (
@@ -1116,11 +1117,11 @@ const ArtistPortalScreen = ({ navigation }) => {
             {/* Phase 2: Forge Upload Form Canvas */}
             <BlurView intensity={30} tint="dark" style={styles.forgePanel}>
               
-              <Text style={styles.forgeSubtitle}>FORGE NEW SOUND MANIFEST</Text>
+              <Text style={styles.forgeSubtitle}>{i18n.t('forge_new_sound_manifest')}</Text>
 
               {/* DistroKid-Style Distribution Manifest Checklist */}
               <View style={styles.checklistCard}>
-                <Text style={styles.checklistTitle}>DISTRIBUTION STATUS CHECKLIST</Text>
+                <Text style={styles.checklistTitle}>{i18n.t('distribution_status_checklist')}</Text>
                 
                 {[
                   { label: 'Set Track Title', completed: !!trackTitle.trim(), detail: trackTitle.trim() ? `"${trackTitle}"` : 'Missing title' },
@@ -1152,7 +1153,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Title Input */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>TRACK TITLE</Text>
+                <Text style={styles.inputLabel}>{i18n.t('track_title')}</Text>
                 <TextInput
                   style={styles.textInput}
                   placeholder="e.g. Neon Horizon"
@@ -1164,7 +1165,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Artist Name Input */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>ARTIST NAME</Text>
+                <Text style={styles.inputLabel}>{i18n.t('artist_name')}</Text>
                 <TextInput
                   style={styles.textInput}
                   placeholder="e.g. Twin Pulse"
@@ -1176,7 +1177,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Featuring Artist Input */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>FEATURING ARTIST (OPTIONAL)</Text>
+                <Text style={styles.inputLabel}>{i18n.t('featuring_artist_optional')}</Text>
                 <TextInput
                   style={styles.textInput}
                   placeholder="e.g. AI Synergy (Separate with commas)"
@@ -1188,7 +1189,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Record Label Name Input */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>RECORD LABEL NAME</Text>
+                <Text style={styles.inputLabel}>{i18n.t('record_label_name')}</Text>
                 <TextInput
                   style={styles.textInput}
                   placeholder="e.g. Independent or Stardust Records"
@@ -1200,7 +1201,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Release Date Selector Trigger */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>RELEASE DATE</Text>
+                <Text style={styles.inputLabel}>{i18n.t('release_date')}</Text>
                 <TouchableOpacity 
                   style={styles.dateSelectorTrigger} 
                   onPress={() => {
@@ -1224,7 +1225,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                 ) : (
                   <View style={styles.pickerInner}>
                     <MaterialCommunityIcons name="image-plus" size={32} color="#FF5F1F" />
-                    <Text style={styles.pickerText}>CHOOSE COVER ARTWORK</Text>
+                    <Text style={styles.pickerText}>{i18n.t('choose_cover_artwork')}</Text>
                   </View>
                 )}
               </TouchableOpacity>
@@ -1245,7 +1246,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Genre Selector */}
               <View style={styles.inputContainer}>
-                 <Text style={styles.inputLabel}>GENRE</Text>
+                 <Text style={styles.inputLabel}>{i18n.t('genre')}</Text>
                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.genreScroll}>
                    {GENRES.map(g => (
                      <TouchableOpacity 
@@ -1261,7 +1262,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
                {/* Vibe Selector */}
                <View style={styles.inputContainer}>
-                 <Text style={styles.inputLabel}>VIBE</Text>
+                 <Text style={styles.inputLabel}>{i18n.t('vibe')}</Text>
                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.genreScroll}>
                    {VIBES.map(v => (
                      <TouchableOpacity 
@@ -1277,7 +1278,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Tempo & BPM */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>TEMPO (BPM)</Text>
+                <Text style={styles.inputLabel}>{i18n.t('tempo_bpm')}</Text>
                 <TextInput
                   style={styles.textInput}
                   placeholder="120"
@@ -1290,7 +1291,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Number of Tracks in Release */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>NUMBER OF TRACKS IN RELEASE</Text>
+                <Text style={styles.inputLabel}>{i18n.t('number_of_tracks_in_release')}</Text>
                 <TextInput
                   style={styles.textInput}
                   placeholder="e.g. 1 for Single, 5 for EP, 10 for Album"
@@ -1306,7 +1307,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Royalty Splits Configurator */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>ROYALTY REVENUE SPLITS</Text>
+                <Text style={styles.inputLabel}>{i18n.t('royalty_revenue_splits')}</Text>
                 <View style={styles.splitToggleRow}>
                   <TouchableOpacity 
                     style={[styles.splitPill, artistSplit === 100 && styles.splitPillActive]}
@@ -1315,7 +1316,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                       setArtistSplit(100);
                     }}
                   >
-                    <Text style={[styles.splitPillText, artistSplit === 100 && { color: '#fff' }]}>100% ARTIST</Text>
+                    <Text style={[styles.splitPillText, artistSplit === 100 && { color: '#fff' }]}>{i18n.t('100_artist')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity 
@@ -1325,7 +1326,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                       setArtistSplit(50);
                     }}
                   >
-                    <Text style={[styles.splitPillText, artistSplit === 50 && { color: '#fff' }]}>50/50 SPLIT</Text>
+                    <Text style={[styles.splitPillText, artistSplit === 50 && { color: '#fff' }]}>{i18n.t('50_50_split')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity 
@@ -1335,7 +1336,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                       setArtistSplit(70); // Default custom starting point
                     }}
                   >
-                    <Text style={[styles.splitPillText, artistSplit !== 100 && artistSplit !== 50 && { color: '#fff' }]}>CUSTOM</Text>
+                    <Text style={[styles.splitPillText, artistSplit !== 100 && artistSplit !== 50 && { color: '#fff' }]}>{i18n.t('custom')}</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -1343,7 +1344,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                   <BlurView intensity={20} tint="dark" style={styles.customSplitBox}>
                     <View style={styles.splitAdjustRow}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.splitTargetLabel}>ARTIST SHARE</Text>
+                        <Text style={styles.splitTargetLabel}>{i18n.t('artist_share')}</Text>
                         <Text style={styles.splitTargetVal}>{artistSplit}%</Text>
                       </View>
                       <View style={styles.splitControls}>
@@ -1374,7 +1375,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
                     <View style={[styles.splitAdjustRow, { marginTop: 10, borderTopWidth: 1, borderColor: 'rgba(255, 255, 255, 0.05)', paddingTop: 10 }]}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.splitTargetLabel}>RECORD LABEL SHARE</Text>
+                        <Text style={styles.splitTargetLabel}>{i18n.t('record_label_share')}</Text>
                         <Text style={[styles.splitTargetVal, { color: '#00CCFF' }]}>{100 - artistSplit}%</Text>
                       </View>
                     </View>
@@ -1384,7 +1385,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Release Stores / Destinations */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>RELEASE DESTINATIONS (STORES)</Text>
+                <Text style={styles.inputLabel}>{i18n.t('release_destinations_stores')}</Text>
                 <View style={styles.storesGrid}>
                   {[
                     { id: 'twin', name: 'Twin Radio', icon: 'transit-connection-variant' },
@@ -1478,7 +1479,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                   end={{ x: 1, y: 0 }}
                   style={styles.submitGradient}
                 >
-                  <Text style={styles.submitText}>INITIATE ACOUSTIC FORGING</Text>
+                  <Text style={styles.submitText}>{i18n.t('initiate_acoustic_forging')}</Text>
                 </LinearGradient>
               </TouchableOpacity>
             </BlurView>
@@ -1508,8 +1509,8 @@ const ArtistPortalScreen = ({ navigation }) => {
             
             {/* Header */}
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>CALIBRATE TEMPORAL LAUNCH</Text>
-              <Text style={styles.modalSubtitle}>Select when your acoustic manifest goes live</Text>
+              <Text style={styles.modalTitle}>{i18n.t('calibrate_temporal_launch')}</Text>
+              <Text style={styles.modalSubtitle}>{i18n.t('select_when_your_acoustic_manifest_goes_')}</Text>
             </View>
 
             {/* Quick-Select Cyber Shortcuts */}
@@ -1524,7 +1525,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                   setSelectedDay(String(d.getDate()).padStart(2, '0'));
                 }}
               >
-                <Text style={styles.quickSelectText}>TODAY</Text>
+                <Text style={styles.quickSelectText}>{i18n.t('today')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity 
@@ -1538,7 +1539,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                   setSelectedDay(String(d.getDate()).padStart(2, '0'));
                 }}
               >
-                <Text style={styles.quickSelectText}>TOMORROW</Text>
+                <Text style={styles.quickSelectText}>{i18n.t('tomorrow')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity 
@@ -1554,7 +1555,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                   setSelectedDay(String(d.getDate()).padStart(2, '0'));
                 }}
               >
-                <Text style={styles.quickSelectText}>FRIDAY DROP</Text>
+                <Text style={styles.quickSelectText}>{i18n.t('friday_drop')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -1562,7 +1563,7 @@ const ArtistPortalScreen = ({ navigation }) => {
             <View style={styles.pickerColumnsContainer}>
               {/* Month Column */}
               <View style={styles.pickerColumn}>
-                <Text style={styles.columnHeader}>MONTH</Text>
+                <Text style={styles.columnHeader}>{i18n.t('month')}</Text>
                 <ScrollView style={{ height: 160 }} showsVerticalScrollIndicator={false}>
                   {['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((m) => {
                     const isSelected = selectedMonth === m;
@@ -1587,7 +1588,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Day Column */}
               <View style={styles.pickerColumn}>
-                <Text style={styles.columnHeader}>DAY</Text>
+                <Text style={styles.columnHeader}>{i18n.t('day')}</Text>
                 <ScrollView style={{ height: 160 }} showsVerticalScrollIndicator={false}>
                   {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map((d) => {
                     const isSelected = selectedDay === d;
@@ -1611,7 +1612,7 @@ const ArtistPortalScreen = ({ navigation }) => {
 
               {/* Year Column */}
               <View style={styles.pickerColumn}>
-                <Text style={styles.columnHeader}>YEAR</Text>
+                <Text style={styles.columnHeader}>{i18n.t('year')}</Text>
                 <ScrollView style={{ height: 160 }} showsVerticalScrollIndicator={false}>
                   {['2026', '2027', '2028', '2029', '2030'].map((y) => {
                     const isSelected = selectedYear === y;
@@ -1640,7 +1641,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                 style={styles.cancelModalBtn} 
                 onPress={() => setIsDatePickerVisible(false)}
               >
-                <Text style={styles.cancelModalBtnText}>ABORT</Text>
+                <Text style={styles.cancelModalBtnText}>{i18n.t('abort')}</Text>
               </TouchableOpacity>
               
               <TouchableOpacity 
@@ -1658,7 +1659,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                   style={StyleSheet.absoluteFill} 
                   borderRadius={14}
                 />
-                <Text style={styles.confirmModalBtnText}>CONFIRM LAUNCH</Text>
+                <Text style={styles.confirmModalBtnText}>{i18n.t('confirm_launch')}</Text>
               </TouchableOpacity>
             </View>
           </BlurView>

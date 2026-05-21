@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, Image } from 'react-native';
 import { BlurView } from 'expo-blur';
@@ -65,7 +66,7 @@ const GamerDashboard = ({ navigation }) => {
 
       if (data) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        alert(`Successfully cashed out $${earnings.toFixed(2)} settled balance to Clover Express Gateway!`);
+        alert(`Successfully cashed out $${earnings.toFixed(2)} settled balance to Twin World Express Gateway!`);
         setEarnings(0);
       } else {
         throw new Error('Transaction failed in secure ledger handshake.');
@@ -184,7 +185,7 @@ const GamerDashboard = ({ navigation }) => {
       {label === 'FOLLOWERS/HR' && (
         <View style={styles.growthBadge}>
           <Ionicons name="caret-up" size={10} color="#00FF99" />
-          <Text style={styles.growthText}>ELITE</Text>
+          <Text style={styles.growthText}>{i18n.t('elite')}</Text>
         </View>
       )}
     </BlurView>
@@ -200,7 +201,7 @@ const GamerDashboard = ({ navigation }) => {
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
           <View>
-            <Text style={styles.headerTitle}>THE HUB</Text>
+            <Text style={styles.headerTitle}>{i18n.t('the_hub')}</Text>
             <Text style={styles.headerSubtitle}>v{SOFTWARE_VERSION.version} • CYBERLINK ACTIVE</Text>
           </View>
           <TouchableOpacity style={styles.profileBtn}>
@@ -212,7 +213,7 @@ const GamerDashboard = ({ navigation }) => {
         <View style={styles.syncCard}>
           <BlurView intensity={40} tint="dark" style={styles.syncBlur}>
             <View style={styles.syncInfo}>
-              <Text style={styles.syncLabel}>NEURAL SYNC ENGINE</Text>
+              <Text style={styles.syncLabel}>{i18n.t('neural_sync_engine')}</Text>
               <Text style={styles.syncStatus}>{isSyncing ? `SYNCHRONIZED: ${activeGame}` : (presence[profile?.id] ? 'NEURAL LINK ACTIVE' : 'NEURAL LINK OFFLINE')}</Text>
             </View>
             <TouchableOpacity 
@@ -235,7 +236,7 @@ const GamerDashboard = ({ navigation }) => {
 
         {/* Neural Metrics */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>THE HUB METRICS</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('the_hub_metrics')}</Text>
           <View style={styles.velocityBadge}>
             <Text style={styles.velocityText}>{stats.velocity} FPM</Text>
           </View>
@@ -249,7 +250,7 @@ const GamerDashboard = ({ navigation }) => {
 
         <View style={styles.milestoneCard}>
           <View style={styles.milestoneHeader}>
-             <Text style={styles.milestoneTitle}>HOURLY MILESTONE (100+ FW/HR)</Text>
+             <Text style={styles.milestoneTitle}>{i18n.t('hourly_milestone_100_fw_hr')}</Text>
              <Text style={[styles.milestoneStatus, { color: stats.followersHr >= 100 ? '#00FF99' : '#FF3399' }]}>
                {stats.followersHr >= 100 ? 'ELITE BONUS ACTIVE' : 'CALIBRATING'}
              </Text>
@@ -268,20 +269,20 @@ const GamerDashboard = ({ navigation }) => {
             end={{x: 1, y: 1}}
           />
           <View style={styles.walletInfo}>
-            <Text style={styles.walletLabel}>NET EARNINGS (5% SHARE)</Text>
+            <Text style={styles.walletLabel}>{i18n.t('net_earnings_5_share')}</Text>
             <Text style={styles.walletBalance}>${earnings.toFixed(2)}</Text>
           </View>
           <TouchableOpacity 
             style={[styles.payoutBtn, { backgroundColor: '#00CCFF' }]}
             onPress={handleCashout}
           >
-            <Text style={styles.payoutBtnText}>INSTANT PAYOUT</Text>
+            <Text style={styles.payoutBtnText}>{i18n.t('instant_payout')}</Text>
             <Ionicons name="flash" size={16} color="#000" />
           </TouchableOpacity>
         </View>
 
         {/* Gifting Hub */}
-        <Text style={styles.sectionTitle}>GIFTING HUB</Text>
+        <Text style={styles.sectionTitle}>{i18n.t('gifting_hub')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.giftList}>
           {['Gamer Fuel', 'Neural Crown', 'Cyber-Donut', 'Neon Heart', 'Void Crystal'].map((gift, idx) => (
             <TouchableOpacity key={idx} style={styles.giftCard}>
@@ -300,11 +301,11 @@ const GamerDashboard = ({ navigation }) => {
 
         {/* Tournaments */}
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>THE HUB TOURNAMENTS</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('the_hub_tournaments')}</Text>
           <TouchableOpacity onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             navigation.navigate('GamerTournaments');
-          }}><Text style={styles.seeAll}>SEE ALL</Text></TouchableOpacity>
+          }}><Text style={styles.seeAll}>{i18n.t('see_all')}</Text></TouchableOpacity>
         </View>
         {activeTournaments.map(t => (
           <TouchableOpacity key={t.id} style={styles.tournamentItem} onPress={() => {
@@ -319,7 +320,7 @@ const GamerDashboard = ({ navigation }) => {
                <View style={styles.tournamentStatus}>
                  <Text style={styles.startsIn}>{t.startsIn}</Text>
                  <View style={styles.registerBtn}>
-                   <Text style={styles.registerText}>ENTRY</Text>
+                   <Text style={styles.registerText}>{i18n.t('entry')}</Text>
                  </View>
                </View>
             </BlurView>
@@ -342,8 +343,8 @@ const GamerDashboard = ({ navigation }) => {
           >
             <MaterialCommunityIcons name="robot-industrial" size={40} color="#fff" />
             <View style={styles.forgeTextContainer}>
-              <Text style={styles.forgeTitle}>AI GAME FORGE</Text>
-              <Text style={styles.forgeSubtitle}>SYNTHESIZE YOUR OWN WORLD IN 10S</Text>
+              <Text style={styles.forgeTitle}>{i18n.t('ai_game_forge')}</Text>
+              <Text style={styles.forgeSubtitle}>{i18n.t('synthesize_your_own_world_in_10s')}</Text>
             </View>
             <Ionicons name="arrow-forward-circle" size={32} color="#fff" />
           </LinearGradient>
@@ -362,9 +363,9 @@ const GamerDashboard = ({ navigation }) => {
             />
             
             <MaterialCommunityIcons name="wallet-giftcard" size={48} color="#00CCFF" style={{ marginBottom: 16 }} />
-            <Text style={styles.modalTitle}>CLOVER INSTANT CASHOUT</Text>
+            <Text style={styles.modalTitle}>{i18n.t('twinworld_instant_cashout')}</Text>
             <Text style={styles.modalDesc}>
-              You are about to cash out your entire settled balance of <Text style={{ color: '#00FFCC', fontWeight: 'bold' }}>${earnings.toFixed(2)}</Text> directly to your registered bank account via Clover Express Settlement.
+              You are about to cash out your entire settled balance of <Text style={{ color: '#00FFCC', fontWeight: 'bold' }}>${earnings.toFixed(2)}</Text> directly to your registered bank account via Twin World Express Settlement.
             </Text>
 
             <View style={styles.modalButtons}>
@@ -372,7 +373,7 @@ const GamerDashboard = ({ navigation }) => {
                 style={[styles.modalBtn, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)' }]} 
                 onPress={() => setShowWithdrawModal(false)}
               >
-                <Text style={[styles.modalBtnText, { color: '#fff' }]}>CANCEL</Text>
+                <Text style={[styles.modalBtnText, { color: '#fff' }]}>{i18n.t('cancel')}</Text>
               </TouchableOpacity>
 
               <TouchableOpacity 
@@ -383,7 +384,7 @@ const GamerDashboard = ({ navigation }) => {
                 {isWithdrawing ? (
                   <ActivityIndicator size="small" color="#000" />
                 ) : (
-                  <Text style={[styles.modalBtnText, { color: '#000' }]}>CONFIRM CASHOUT</Text>
+                  <Text style={[styles.modalBtnText, { color: '#000' }]}>{i18n.t('confirm_cashout')}</Text>
                 )}
               </TouchableOpacity>
             </View>

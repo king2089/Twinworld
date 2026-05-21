@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
@@ -13,7 +14,7 @@ import {
   FlatList,
   ScrollView
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import { NeuralBlur } from '../components/NeuralBlur';
@@ -91,6 +92,7 @@ const CameraScreen = ({ navigation, route }) => {
   const selectedMusic = route.params?.selectedMusic || null;
   
   const [permission, requestPermission] = useCameraPermissions();
+  const [micPermission, requestMicPermission] = useMicrophonePermissions();
   const [cameraType, setCameraType] = useState('back');
   const [flash, setFlash] = useState('off');
   const [timer, setTimer] = useState(0); // 0, 3, 10
@@ -187,6 +189,7 @@ const CameraScreen = ({ navigation, route }) => {
 
   useEffect(() => {
     if (!permission) requestPermission();
+    if (!micPermission) requestMicPermission();
     interfaceOpacity.value = withTiming(1, { duration: 1000 });
   }, []);
 
@@ -201,9 +204,6 @@ const CameraScreen = ({ navigation, route }) => {
   const initialModeIdx = modes.indexOf(initialMode);
   const modeIndicator = useSharedValue(initialModeIdx !== -1 ? initialModeIdx : 1); // Default to initialMode
   
-  useEffect(() => {
-    setIsCameraReady(false);
-  }, [cameraMode]);
 
   useEffect(() => {
     const idx = modes.indexOf(cameraMode);
@@ -297,7 +297,6 @@ const CameraScreen = ({ navigation, route }) => {
       }
 
       const recordOptions = {
-        quality: '1080p',
         maxDuration: videoDuration === '15s' ? 15 : (videoDuration === '60s' ? 60 : 600),
         mute: false,
       };
@@ -365,7 +364,7 @@ const CameraScreen = ({ navigation, route }) => {
 
       triggerHaptic('impactLight');
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['videos'], // Fixed Deprecation: use plural 'videos' in array
+        mediaTypes: ['videos'], // Correct Expo 51 MediaType enum value
         allowsEditing: true,
         quality: 1,
         videoMaxDuration: 600, // Up to 10m for Hub 2.0
@@ -390,7 +389,7 @@ const CameraScreen = ({ navigation, route }) => {
     });
   };
 
-  if (!permission || !permission.granted) return <View style={styles.container} />;
+  if (!permission || !permission.granted || !micPermission || !micPermission.granted) return <View style={styles.container} />;
 
   const LENS_ASSET = 'file:///Users/kendallgipson/.gemini/antigravity/brain/be281ed5-741f-4e88-840f-4354f18490a4/premium_lens_previews_1778803984878.png';
 
@@ -565,12 +564,12 @@ const CameraScreen = ({ navigation, route }) => {
                   end={{ x: 1, y: 1 }} 
                   style={styles.aiTagGradient}
                 >
-                  <Text style={styles.aiTagText}>AI CAST 2.0</Text>
+                  <Text style={styles.aiTagText}>{i18n.t('ai_cast_2_0')}</Text>
                 </LinearGradient>
               </View>
               <View style={styles.aiCastText}>
-                <Text style={styles.aiCastTitle}>Twin AI Cast</Text>
-                <Text style={styles.aiCastSubtitle}>Enter Stage</Text>
+                <Text style={styles.aiCastTitle}>{i18n.t('twin_ai_cast')}</Text>
+                <Text style={styles.aiCastSubtitle}>{i18n.t('enter_stage')}</Text>
               </View>
               <Ionicons 
                 name="chevron-forward" 
@@ -588,7 +587,7 @@ const CameraScreen = ({ navigation, route }) => {
             {!isRecording && (
               <TouchableOpacity onPress={toggleCameraType} style={styles.sideAction}>
                  <MaterialCommunityIcons name="camera-flip" size={26} color="#00CCFF" style={styles.sideIconShadow} />
-                 <Text style={styles.sideLabel}>Flip</Text>
+                 <Text style={styles.sideLabel}>{i18n.t('flip')}</Text>
               </TouchableOpacity>
             )}
             <TouchableOpacity onPress={toggleFlash} style={styles.sideAction}>
@@ -598,7 +597,7 @@ const CameraScreen = ({ navigation, route }) => {
                  color={flash !== 'off' ? "#FFE600" : "#fff"} 
                  style={flash !== 'off' && styles.sideIconShadow}
                />
-               <Text style={styles.sideLabel}>Flash</Text>
+               <Text style={styles.sideLabel}>{i18n.t('flash')}</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={toggleTimer} style={styles.sideAction}>
                <MaterialCommunityIcons 
@@ -618,7 +617,7 @@ const CameraScreen = ({ navigation, route }) => {
                      color={showFilters ? "#00CCFF" : "#fff"} 
                      style={showFilters && styles.sideIconShadow}
                    />
-                   <Text style={styles.sideLabel}>Lenses</Text>
+                   <Text style={styles.sideLabel}>{i18n.t('lenses')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => { setIsEnhanced(!isEnhanced); triggerHaptic('impactLight'); }} style={styles.sideAction}>
                    <MaterialCommunityIcons 
@@ -627,7 +626,7 @@ const CameraScreen = ({ navigation, route }) => {
                      color={isEnhanced ? "#FF3399" : "#fff"} 
                      style={isEnhanced && styles.sideIconShadow}
                    />
-                   <Text style={styles.sideLabel}>Enhance</Text>
+                   <Text style={styles.sideLabel}>{i18n.t('enhance')}</Text>
                 </TouchableOpacity>
               </>
             )}
@@ -651,7 +650,7 @@ const CameraScreen = ({ navigation, route }) => {
             <NeuralBlur intensity={60} tint="dark" style={styles.hubContainer}>
               <View style={styles.hubHeader}>
                 <View style={[styles.hubIndicator, { backgroundColor: vibe.primary }]} />
-                <Text style={styles.hubTitle}>NEURAL LENSES 2.0</Text>
+                <Text style={styles.hubTitle}>{i18n.t('neural_lenses_2_0')}</Text>
                 <TouchableOpacity onPress={() => setShowFilters(false)} style={styles.hubClose}>
                    <Ionicons name="chevron-down" size={20} color="rgba(255,255,255,0.4)" />
                 </TouchableOpacity>
@@ -689,7 +688,7 @@ const CameraScreen = ({ navigation, route }) => {
                       )}
                       {f.isAI && (
                         <View style={[styles.aiBadge, { backgroundColor: f.color }]}>
-                          <Text style={styles.aiBadgeText}>AI</Text>
+                          <Text style={styles.aiBadgeText}>{i18n.t('ai')}</Text>
                         </View>
                       )}
                     </View>
@@ -729,7 +728,7 @@ const CameraScreen = ({ navigation, route }) => {
                     style={styles.galleryThumb} 
                   />
                 </View>
-                <Text style={styles.uploadText}>Clips</Text>
+                <Text style={styles.uploadText}>{i18n.t('clips')}</Text>
               </TouchableOpacity>
 
               {/* MAIN SENTIENT SHUTTER */}
@@ -758,7 +757,7 @@ const CameraScreen = ({ navigation, route }) => {
                   />
                   <Ionicons name="sparkles" size={18} color="#fff" style={styles.effectsIcon} />
                 </View>
-                <Text style={styles.effectsText}>Effects</Text>
+                <Text style={styles.effectsText}>{i18n.t('effects')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -786,7 +785,7 @@ const CameraScreen = ({ navigation, route }) => {
           <View style={{ position: 'absolute', top: height * 0.15, width: '100%', alignItems: 'center', pointerEvents: 'none' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255, 51, 153, 0.2)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#FF3399' }}>
               <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FF3399" />
-              <Text style={{ color: '#FF3399', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginLeft: 6 }}>ENERGY DECAY ACTIVE</Text>
+              <Text style={{ color: '#FF3399', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginLeft: 6 }}>{i18n.t('energy_decay_active')}</Text>
             </View>
           </View>
         )}

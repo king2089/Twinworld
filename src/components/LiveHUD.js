@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, FlatList, Dimensions, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -71,7 +72,7 @@ export function LiveHUD({
         <TouchableOpacity style={styles.topRight} onPress={onClose} activeOpacity={0.8}>
           <NeuralBlur intensity={30} tint="dark" style={styles.endBadge}>
             <View style={styles.endDot} />
-            <Text style={styles.endLabel}>END LIVE</Text>
+            <Text style={styles.endLabel}>{i18n.t('end_live')}</Text>
           </NeuralBlur>
         </TouchableOpacity>
       </View>

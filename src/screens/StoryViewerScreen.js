@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
@@ -11,8 +13,11 @@ import {
   ScrollView,
   StatusBar,
   Platform,
-  ImageBackground
+  ImageBackground,
+  Share,
+  KeyboardAvoidingView
 } from 'react-native';
+import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useAudioPlayer } from 'expo-audio';
 import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
@@ -22,6 +27,7 @@ import SafeAvatar from '../components/SafeAvatar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -31,7 +37,8 @@ import Animated, {
   withRepeat,
   Easing,
   interpolate,
-  Extrapolate
+  Extrapolate,
+  runOnJS
 } from 'react-native-reanimated';
 
 import { useVideoStore } from '../store/useVideoStore';
@@ -42,14 +49,26 @@ import { HapticEngine } from '../utils/HapticEngine';
 import GiftingSheet from '../components/GiftingSheet';
 import { useChatStore } from '../store/useChatStore';
 
-const MONETIZATION_VIBE = '/Users/kendallgipson/.gemini/antigravity/brain/92aae573-63be-43e1-88cc-9e56c13c008b/monetized_story_vibe_1778471877275.png';
+const AI_REPLIES = ["This is fire 🔥", "How did you do this?!", "Aesthetic 💫", "So good!", "Vibes ✨"];
+
+const getTimeAgo = (dateString) => {
+  if (!dateString) return '';
+  const now = new Date();
+  const past = new Date(dateString);
+  const diffMs = now - past;
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 60) return `${Math.max(1, diffMins)}m`;
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours < 24) return `${diffHours}h`;
+  return `${Math.floor(diffHours / 24)}d`;
+};
 
 const StoryViewerScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
   const { stories, initialStoryId } = route.params;
   const user = useAuthStore(state => state?.user);
   const addEarnings = useWalletStore(state => state?.addEarnings);
-  const shareStoryToChat = useChatStore(state => state?.shareStoryToChat);
+  const sendMessage = useChatStore(state => state?.sendMessage);
   const markStoryAsSeen = useVideoStore(state => state.markStoryAsSeen);
   const fetchStoryViewers = useVideoStore(state => state.fetchStoryViewers);
   const toggleLikeStory = useVideoStore(state => state.toggleLikeStory);
@@ -71,6 +90,15 @@ const StoryViewerScreen = ({ navigation, route }) => {
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubPosition, setScrubPosition] = useState(0);
   const [reactions, setReactions] = useState([]);
+  const [aiSummary, setAiSummary] = useState(null);
+  const [isUnlockingAi, setIsUnlockingAi] = useState(false);
+  const [showAiModal, setShowAiModal] = useState(false);
+
+  const heartScale = useSharedValue(0);
+  const heartRotateX = useSharedValue(-45);
+  const heartRotateY = useSharedValue(45);
+  const heartOpacity = useSharedValue(0);
+  const panY = useSharedValue(0);
 
   const currentStory = stories[currentIndex];
   const isOwnStory = user?.id === currentStory.user_id;
@@ -85,6 +113,20 @@ const StoryViewerScreen = ({ navigation, route }) => {
     p.loop = false; // Disable loop to handle auto-advance handshake
     p.play();
   });
+
+  const [currentProgress, setCurrentProgress] = useState(0);
+
+  useEffect(() => {
+    if (!player) return;
+    const interval = setInterval(() => {
+      if (player.playing) {
+        const time = player.currentTime || 0;
+        const dur = player.duration || 1;
+        setCurrentProgress((time / dur) * 100);
+      }
+    }, 100);
+    return () => clearInterval(interval);
+  }, [player]);
 
   // Neural Music Manifest: Initialize secondary frequency if present
   const musicPlayer = useAudioPlayer(currentStory.music?.url || null);
@@ -170,6 +212,7 @@ const StoryViewerScreen = ({ navigation, route }) => {
 
     bloomOpacity.value = withSequence(
       withTiming(0.6, { duration: 300 }),
+      withTiming(0.8, { duration: 200 }),
       withTiming(0, { duration: 800 })
     );
   };
@@ -193,6 +236,49 @@ const StoryViewerScreen = ({ navigation, route }) => {
     );
   };
 
+  const unlockStoryAI = async () => {
+    if (!user) return;
+    setIsUnlockingAi(true);
+    try {
+      // Check if already unlocked
+      let { data: existing } = await supabase
+        .from('story_ai_summaries')
+        .select('summary_text')
+        .eq('story_id', currentStory.id)
+        .single();
+      
+      if (existing) {
+        setAiSummary(existing.summary_text);
+        setShowAiModal(true);
+        setIsUnlockingAi(false);
+        return;
+      }
+
+      // If not, pay to unlock
+      const { data, error } = await supabase.rpc('unlock_story_ai', {
+        target_story_id: currentStory.id,
+        buyer_id: user.id
+      });
+
+      if (error) throw error;
+      
+      // Fetch summary after payment
+      let { data: summary } = await supabase
+        .from('story_ai_summaries')
+        .select('summary_text')
+        .eq('story_id', currentStory.id)
+        .single();
+        
+      setAiSummary(summary?.summary_text || 'AI Summary is generating... please check back later.');
+      setShowAiModal(true);
+      triggerHaptic('success');
+    } catch (error) {
+      console.warn('Failed to unlock AI:', error.message);
+      // Could show an alert here: Insufficient Twin Credits
+    }
+    setIsUnlockingAi(false);
+  };
+
   const earningsStyle = useAnimatedStyle(() => ({
     transform: [{ scale: earningsScale.value }]
   }));
@@ -202,7 +288,8 @@ const StoryViewerScreen = ({ navigation, route }) => {
   }));
 
   const containerStyle = useAnimatedStyle(() => ({
-    opacity: transitionOpacity.value
+    opacity: transitionOpacity.value,
+    transform: [{ translateY: panY.value }]
   }));
 
   const auraStyle = useAnimatedStyle(() => ({
@@ -210,46 +297,101 @@ const StoryViewerScreen = ({ navigation, route }) => {
     transform: [{ scale: interpolate(particleIntensity.value, [0, 1], [0.8, 1.2]) }]
   }));
 
-  return (
-    <View style={styles.container}>
-      <StatusBar hidden />
+  const animatedHeartStyle = useAnimatedStyle(() => ({
+    opacity: heartOpacity.value,
+    transform: [
+      { scale: heartScale.value },
+      { perspective: 800 },
+      { rotateX: `${heartRotateX.value}deg` },
+      { rotateY: `${heartRotateY.value}deg` }
+    ]
+  }));
 
-      <View style={[StyleSheet.absoluteFill, { opacity: 0.6 }]}>
-        <Image
-          source={{ uri: currentStory.video_url }}
-          style={styles.bloomImage}
-          blurRadius={60}
-        />
-        <LinearGradient
-          colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.8)']}
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
+  const doubleTap = Gesture.Tap()
+    .numberOfTaps(2)
+    .runOnJS(true)
+    .onStart(() => {
+      handleLike();
+    });
+
+  const longPress = Gesture.LongPress()
+    .minDuration(200)
+    .runOnJS(true)
+    .onStart(() => {
+      player.pause();
+    })
+    .onEnd(() => {
+      player.play();
+    });
+
+  const goBack = () => navigation.goBack();
+
+  const panGesture = Gesture.Pan()
+    .onChange((event) => {
+      if (event.translationY > 0) {
+        panY.value = event.translationY;
+      }
+    })
+    .onEnd((event) => {
+      if (event.translationY > 150) {
+        runOnJS(goBack)();
+      } else {
+        panY.value = withSpring(0, { damping: 15, stiffness: 300 });
+      }
+    });
+
+  const composedGestures = Gesture.Race(panGesture, Gesture.Exclusive(doubleTap, longPress));
+
+  return (
+    <KeyboardAvoidingView 
+      style={{ flex: 1 }} 
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <GestureHandlerRootView style={styles.container}>
+        <StatusBar hidden />
 
       <Animated.View style={[StyleSheet.absoluteFill, bloomStyle]} pointerEvents="none">
-        <Image source={{ uri: `file://${MONETIZATION_VIBE}` }} style={styles.monetizationVibeBg} opacity={0.3} />
+        <LinearGradient colors={['transparent', vibe.primary + '33', 'transparent']} style={StyleSheet.absoluteFill} />
       </Animated.View>
 
-      <View style={[styles.topControls, { paddingTop: insets.top + 10 }]}>
-        <View style={styles.progressContainer}>
-          {stories.map((_, index) => (
-            <TouchableOpacity
-              key={index}
-              style={styles.progressBarBg}
-              onPressIn={() => setIsScrubbing(true)}
-              onPressOut={() => setIsScrubbing(false)}
-            >
-              <View style={[styles.progressBarFill, {
-                width: index < currentIndex ? '100%' : index === currentIndex ? '50%' : '0%',
-                backgroundColor: vibe.primary
-              }]} />
-            </TouchableOpacity>
-          ))}
-        </View>
+      <GestureDetector gesture={composedGestures}>
+        <Animated.View style={[styles.playerContainer, containerStyle]}>
+          <VideoView
+            player={player}
+            style={styles.videoPlayer}
+            contentFit="cover"
+          />
 
-        <View style={styles.headerInfo}>
-          <TouchableOpacity
-            style={styles.userInfo}
+          <LinearGradient colors={['rgba(0,0,0,0.6)', 'transparent']} style={styles.topGradient} pointerEvents="none" />
+          <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={styles.bottomGradient} pointerEvents="none" />
+
+        <View style={[styles.topControls, { paddingTop: insets.top + 8 }]}>
+          <View style={styles.progressContainer}>
+            {stories.map((_, index) => {
+              const isWatched = index < currentIndex;
+              const isCurrent = index === currentIndex;
+              const widthStr = isWatched ? '100%' : isCurrent ? `${currentProgress}%` : '0%';
+              return (
+                <TouchableOpacity
+                  key={index}
+                  style={styles.progressBarBg}
+                  onPressIn={() => setIsScrubbing(true)}
+                  onPressOut={() => setIsScrubbing(false)}
+                >
+                  <LinearGradient 
+                    colors={['#00CCFF', '#FF3399']} 
+                    start={{ x: 0, y: 0 }} 
+                    end={{ x: 1, y: 0 }}
+                    style={[styles.progressBarFill, { width: widthStr }]} 
+                  />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={styles.headerInfo}>
+            <TouchableOpacity
+              style={styles.userInfo}
             onPress={() => navigation.navigate('UserProfile', { userId: currentStory.user_id })}
           >
             <View style={styles.avatarContainer}>
@@ -263,31 +405,23 @@ const StoryViewerScreen = ({ navigation, route }) => {
             </View>
             <View>
               <Text style={styles.username}>@{currentStory.profiles?.username || 'user'}</Text>
-              <View style={styles.statusRow}>
-                <View style={[styles.liveDot, { backgroundColor: vibe.accent || '#00FFCC' }]} />
-                <Text style={[styles.timeText, { color: vibe.primary }]}>NEURAL PULSE ACTIVE</Text>
-                {currentStory.is_story_ai && (
-                  <View style={styles.aiBadge}>
-                    <Ionicons name="flash" size={10} color="#fff" />
-                    <Text style={styles.aiBadgeText}>STORY AI</Text>
-                  </View>
-                )}
-              </View>
+              <Text style={styles.timeText}>{getTimeAgo(currentStory.created_at)}</Text>
+              {currentStory.is_story_ai && (
+                <View style={styles.aiBadge}>
+                  <Ionicons name="flash" size={10} color="#fff" />
+                  <Text style={styles.aiBadgeText}>{i18n.t('ai')}</Text>
+                </View>
+              )}
             </View>
           </TouchableOpacity>
 
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.closeBtn}>
-            <Ionicons name="close" size={28} color="#fff" />
+            <Ionicons name="close" size={26} color="#fff" />
           </TouchableOpacity>
         </View>
       </View>
 
-      <Animated.View style={[styles.playerContainer, containerStyle]}>
-        <VideoView
-          player={player}
-          style={styles.videoPlayer}
-          contentFit="cover"
-        />
+
 
         <View style={styles.tapZones}>
           <TouchableOpacity style={styles.tapZone} onPress={handlePrev} />
@@ -295,98 +429,121 @@ const StoryViewerScreen = ({ navigation, route }) => {
         </View>
 
         {currentStory.is_story_ai && (
-          <View style={styles.aiGlowOverlay}>
-            <LinearGradient
-              colors={['rgba(255, 51, 153, 0.2)', 'transparent', 'rgba(255, 51, 153, 0.2)']}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
+          <TouchableOpacity 
+            style={styles.aiUnlockBtn} 
+            onPress={unlockStoryAI}
+            disabled={isUnlockingAi}
+          >
+            {isUnlockingAi ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <>
+                <Ionicons name="sparkles" size={16} color="#FF3399" />
+                <Text style={styles.aiUnlockText}>{i18n.t('unlock_ai_breakdown_0_50_tc')}</Text>
+              </>
+            )}
+          </TouchableOpacity>
         )}
 
-        <NeuralBlur intensity={30} tint="dark" style={styles.metaOverlay}>
+        <View style={styles.metaOverlay}>
           <Text style={styles.captionText}>{currentStory.caption || 'Exploring the Twin World...'}</Text>
-          <View style={styles.resonanceBadge}>
-            <Ionicons name="pulse" size={14} color={vibe.primary} />
-            <Text style={[styles.resonanceText, { color: vibe.primary }]}>{syncMatch}% RESONANCE</Text>
-          </View>
-        </NeuralBlur>
+        </View>
 
         {activeBloom && (
           <View style={styles.bloomOverlay}>
             <Text style={styles.bloomEmoji}>{activeBloom}</Text>
           </View>
         )}
-      </Animated.View>
+        </Animated.View>
+      </GestureDetector>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + 15 }]}>
-        <Animated.View style={[styles.earningsTicker, earningsStyle, { borderColor: vibe.primary + '44' }]}>
-          <NeuralBlur intensity={50} tint="dark" style={styles.earningsBlur}>
-            <MaterialCommunityIcons name="cash-multiple" size={16} color={vibe.primary} />
-            <Text style={styles.earningsLabel}>SESSION REVENUE:</Text>
-            <Text style={[styles.earningsValue, { color: vibe.primary }]}>${sessionEarnings.toFixed(4)}</Text>
-          </NeuralBlur>
-        </Animated.View>
-
+        {isReplying && currentStory.is_story_ai && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.aiRepliesRow}>
+            {AI_REPLIES.map((reply, idx) => (
+              <TouchableOpacity 
+                key={idx} 
+                style={styles.aiReplyBadge}
+                onPress={() => setReplyText(reply)}
+              >
+                <Text style={styles.aiReplyText}>{reply}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
         <View style={styles.interactionRow}>
-          <TouchableOpacity
-            style={[styles.inputBox, { borderColor: vibe.primary + '22' }]}
-            onPress={() => setIsReplying(true)}
-          >
-            <NeuralBlur intensity={40} tint="dark" style={styles.inputInner}>
-              <Text style={styles.inputText}>Transmit vibe...</Text>
-            </NeuralBlur>
-          </TouchableOpacity>
+          <View style={styles.inputBox}>
+            <TextInput
+              style={styles.inputText}
+              placeholder="Send message"
+              placeholderTextColor="rgba(255,255,255,0.6)"
+              value={replyText}
+              onChangeText={setReplyText}
+              returnKeyType="send"
+              onFocus={() => {
+                player.pause();
+                setIsReplying(true);
+              }}
+              onBlur={() => {
+                player.play();
+                setIsReplying(false);
+              }}
+              onSubmitEditing={async () => {
+                if (replyText.trim() && user?.id) {
+                  await sendMessage(user.id, currentStory.user_id, replyText, currentStory.thumbnail_url || currentStory.video_url, 'story_reply');
+                  setReplyText('');
+                  triggerHaptic('success');
+                }
+              }}
+            />
+          </View>
 
           <View style={styles.actionButtons}>
             <TouchableOpacity style={styles.actionBtn} onPress={handleLike}>
-              <NeuralBlur intensity={40} tint="dark" style={[styles.actionInner, { borderColor: vibe.primary + '33', borderWidth: 1 }]}>
-                <Ionicons name="heart" size={26} color={vibe.primary} />
-              </NeuralBlur>
+              <Ionicons name="heart-outline" size={30} color="#fff" />
             </TouchableOpacity>
 
-            <View style={styles.vibeReactions}>
-              {['🔥', '🌌', '💎'].map(emoji => (
-                <TouchableOpacity key={emoji} onPress={() => handleReaction(emoji)} style={styles.miniReaction}>
-                  <Text style={{ fontSize: 20 }}>{emoji}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            <TouchableOpacity
+              style={styles.actionBtn}
+              onPress={async () => {
+                try {
+                  await Share.share({
+                    message: `Check out this story from @${currentStory.profiles?.username || 'user'} on Twin World! ${currentStory.video_url}`,
+                  });
+                } catch (error) {
+                  console.error(error.message);
+                }
+              }}
+            >
+              <Feather name="send" size={28} color="#fff" />
+            </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.actionBtn}
               onPress={() => setShowGifting(true)}
             >
-              <LinearGradient colors={[vibe.primary, vibe.secondary]} style={styles.giftGradient}>
-                <MaterialCommunityIcons name="diamond-stone" size={26} color="#fff" />
-              </LinearGradient>
+              <MaterialCommunityIcons name="gift-outline" size={30} color="#fff" />
             </TouchableOpacity>
           </View>
         </View>
       </View>
 
-      {reactions.map(r => (
-        <Animated.View
-          key={r.id}
-          style={[styles.particle, { left: r.x, bottom: 100 }]}
-          entering={withTiming(height, { duration: 1500 })}
-        >
-          <Text style={{ fontSize: 40 }}>{r.emoji}</Text>
-        </Animated.View>
-      ))}
-
-      <Animated.View style={[styles.monetizationAura, auraStyle, { borderColor: vibe.primary + '33' }]} pointerEvents="none">
+      <Animated.View style={[styles.centerHeartContainer, animatedHeartStyle]} pointerEvents="none">
         <LinearGradient
-          colors={['transparent', vibe.primary + '22', 'transparent']}
-          style={StyleSheet.absoluteFill}
+          colors={['#FF3399', '#FF6B6B']}
+          style={styles.heartGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
         />
+        <Ionicons name="heart" size={140} color="#fff" style={styles.centerHeartIcon} />
       </Animated.View>
-
+      
       {showViewers && (
         <View style={styles.viewersOverlay}>
           <NeuralBlur intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
             <SafeAreaView style={{ flex: 1 }}>
               <View style={styles.viewersHeader}>
-                <Text style={styles.viewersTitle}>REACH ANALYTICS</Text>
+                <Text style={styles.viewersTitle}>{i18n.t('reach_analytics')}</Text>
                 <TouchableOpacity onPress={() => setShowViewers(false)}>
                   <Ionicons name="close" size={28} color="#fff" />
                 </TouchableOpacity>
@@ -397,11 +554,31 @@ const StoryViewerScreen = ({ navigation, route }) => {
                     <SafeAvatar uri={viewer.avatar_url} style={styles.viewerAvatar} />
                     <View>
                       <Text style={styles.viewerUsername}>@{viewer.username}</Text>
-                      <Text style={styles.viewerTime}>{new Date(viewer.viewed_at).toLocaleTimeString()}</Text>
+                      <Text style={styles.viewerTime}>{formatSmartTime(viewer.viewed_at)}</Text>
                     </View>
                   </View>
                 ))}
               </ScrollView>
+            </SafeAreaView>
+          </NeuralBlur>
+        </View>
+      )}
+
+      {showAiModal && (
+        <View style={styles.viewersOverlay}>
+          <NeuralBlur intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
+            <SafeAreaView style={{ flex: 1, justifyContent: 'center', padding: 20 }}>
+              <View style={styles.aiModalContainer}>
+                <View style={styles.aiModalHeader}>
+                  <Text style={styles.aiModalTitle}>{i18n.t('story_ai_insights')}</Text>
+                  <TouchableOpacity onPress={() => setShowAiModal(false)}>
+                    <Ionicons name="close" size={24} color="#fff" />
+                  </TouchableOpacity>
+                </View>
+                <ScrollView style={styles.aiModalContent}>
+                  <Text style={styles.aiSummaryText}>{aiSummary}</Text>
+                </ScrollView>
+              </View>
             </SafeAreaView>
           </NeuralBlur>
         </View>
@@ -414,49 +591,52 @@ const StoryViewerScreen = ({ navigation, route }) => {
           onClose={() => setShowGifting(false)}
         />
       )}
-    </View>
+      </GestureHandlerRootView>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
-  bloomImage: { ...StyleSheet.absoluteFillObject, opacity: 0.8 },
-  monetizationVibeBg: { ...StyleSheet.absoluteFillObject, resizeMode: 'cover' },
-  topControls: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 20, zIndex: 100 },
-  progressContainer: { flexDirection: 'row', height: 3, gap: 4, marginBottom: 20 },
-  progressBarBg: { flex: 1, height: '100%', backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 2, overflow: 'hidden' },
-  progressBarFill: { height: '100%', backgroundColor: '#00CCFF' },
-  headerInfo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  userInfo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatarContainer: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  avatarAura: { ...StyleSheet.absoluteFillObject, borderRadius: 22, opacity: 0.5 },
-  avatar: { width: 38, height: 38, borderRadius: 19, borderWidth: 1.5, borderColor: '#000' },
-  username: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#00FFCC' },
-  timeText: { color: '#00CCFF', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
-  closeBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
-  playerContainer: { flex: 1, marginHorizontal: 10, marginVertical: 120, borderRadius: 30, overflow: 'hidden', backgroundColor: '#111', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  videoPlayer: { flex: 1 },
-  tapZones: { ...StyleSheet.absoluteFillObject, flexDirection: 'row' },
+  topGradient: { position: 'absolute', top: 0, left: 0, right: 0, height: 120, zIndex: 5 },
+  bottomGradient: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 150, zIndex: 5 },
+  topControls: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 10, zIndex: 100 },
+  progressContainer: { flexDirection: 'row', height: 2, gap: 2, marginBottom: 12 },
+  progressBarBg: { flex: 1, height: '100%', backgroundColor: 'rgba(255,255,255,0.3)', borderRadius: 1, overflow: 'hidden' },
+  progressBarFill: { height: '100%', backgroundColor: '#fff' },
+  headerInfo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 4 },
+  userInfo: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  avatarContainer: { width: 36, height: 36, justifyContent: 'center', alignItems: 'center' },
+  avatarAura: { ...StyleSheet.absoluteFillObject, borderRadius: 18, opacity: 0.7 },
+  avatar: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: '#fff' },
+  username: { color: '#fff', fontSize: 14, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 } },
+  timeText: { color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: '600', marginLeft: 6, textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 4 },
+  closeBtn: { width: 36, height: 36, justifyContent: 'center', alignItems: 'center' },
+  playerContainer: { flex: 1, backgroundColor: '#000' },
+  videoPlayer: { ...StyleSheet.absoluteFillObject },
+  tapZones: { ...StyleSheet.absoluteFillObject, flexDirection: 'row', zIndex: 10 },
   tapZone: { flex: 1 },
-  metaOverlay: { position: 'absolute', bottom: 20, left: 20, right: 20, padding: 20, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  captionText: { color: '#fff', fontSize: 15, fontWeight: '600', marginBottom: 8 },
-  resonanceBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  resonanceText: { color: '#00CCFF', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20 },
-  earningsTicker: { alignSelf: 'center', marginBottom: 20, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0, 255, 204, 0.3)' },
-  earningsBlur: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingVertical: 10 },
-  earningsLabel: { color: 'rgba(255,255,255,0.5)', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  earningsValue: { color: '#00FFCC', fontSize: 16, fontWeight: '900', letterSpacing: -0.5 },
-  interactionRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  inputBox: { flex: 1, height: 56, borderRadius: 28, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' },
-  inputInner: { flex: 1, justifyContent: 'center', paddingHorizontal: 25 },
-  inputText: { color: 'rgba(255,255,255,0.4)', fontSize: 15, fontWeight: '600' },
-  actionButtons: { flexDirection: 'row', gap: 12 },
-  actionBtn: { width: 56, height: 56, borderRadius: 28, overflow: 'hidden' },
-  actionInner: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  giftGradient: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  metaOverlay: { position: 'absolute', bottom: 90, left: 16, right: 16, zIndex: 20 },
+  captionText: { color: '#fff', fontSize: 15, fontWeight: '500', marginBottom: 10, lineHeight: 22, textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 8 },
+  aiUnlockBtn: { position: 'absolute', bottom: 130, left: 16, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: '#FF3399', zIndex: 30 },
+  aiUnlockText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+  aiModalContainer: { backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 24, padding: 20, borderWidth: 1, borderColor: '#FF3399', maxHeight: '70%' },
+  aiModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  aiModalTitle: { color: '#FF3399', fontSize: 16, fontWeight: '900', letterSpacing: 1 },
+  aiModalContent: { flexGrow: 0 },
+  aiSummaryText: { color: '#fff', fontSize: 15, lineHeight: 24, fontWeight: '500' },
+  aiRepliesRow: { marginBottom: 12, paddingHorizontal: 4 },
+  aiReplyBadge: { backgroundColor: 'rgba(255, 51, 153, 0.2)', borderWidth: 1, borderColor: '#FF3399', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8, marginRight: 8 },
+  aiReplyText: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  centerHeartContainer: { position: 'absolute', top: '40%', alignSelf: 'center', zIndex: 50, shadowColor: '#FF3399', shadowOffset: { width: 0, height: 20 }, shadowOpacity: 0.8, shadowRadius: 30, elevation: 20, alignItems: 'center', justifyContent: 'center' },
+  heartGradient: { position: 'absolute', width: 140, height: 140, borderRadius: 70, opacity: 0.8, transform: [{ scale: 0.8 }], zIndex: -1 },
+  centerHeartIcon: { textShadowColor: 'rgba(255, 51, 153, 0.8)', textShadowOffset: { width: 0, height: 10 }, textShadowRadius: 20 },
+  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 16, zIndex: 100 },
+  interactionRow: { flexDirection: 'row', alignItems: 'center', gap: 15 },
+  inputBox: { flex: 1, height: 44, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)', justifyContent: 'center', paddingHorizontal: 20 },
+  inputText: { color: '#fff', fontSize: 14, fontWeight: '500' },
+  actionButtons: { flexDirection: 'row', gap: 15, alignItems: 'center' },
+  actionBtn: { width: 34, height: 34, justifyContent: 'center', alignItems: 'center' },
   viewersOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 300 },
   viewersHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 25, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.1)' },
   viewersTitle: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 2 },
@@ -465,16 +645,6 @@ const styles = StyleSheet.create({
   viewerAvatar: { width: 44, height: 44, borderRadius: 15 },
   viewerUsername: { color: '#fff', fontSize: 15, fontWeight: '700' },
   viewerTime: { color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: '800', marginTop: 2 },
-  vibeReactions: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    paddingHorizontal: 12,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
   miniReaction: {
     padding: 4,
   },
@@ -486,7 +656,7 @@ const styles = StyleSheet.create({
   },
   bloomEmoji: {
     fontSize: 80,
-    textShadowColor: 'rgba(0, 204, 255, 0.8)',
+    textShadowColor: 'rgba(0, 0, 0, 0.5)',
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 20,
   },

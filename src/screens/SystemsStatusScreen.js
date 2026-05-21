@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
@@ -103,7 +104,7 @@ const SystemsStatusScreen = ({ navigation }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>SYSTEM CORE</Text>
+          <Text style={styles.headerTitle}>{i18n.t('system_core')}</Text>
           <TouchableOpacity onPress={fetchSystemMetrics}>
             <Ionicons name="refresh" size={24} color="#fff" />
           </TouchableOpacity>
@@ -122,7 +123,7 @@ const SystemsStatusScreen = ({ navigation }) => {
                   <MaterialCommunityIcons name="cpu-64-bit" size={48} color="#fff" />
                 </LinearGradient>
               </Animated.View>
-              <Text style={styles.coreTitle}>MASTER CREATOR CORE</Text>
+              <Text style={styles.coreTitle}>{i18n.t('master_creator_core')}</Text>
               <Text style={styles.coreStatus}>STATUS: {metrics.apiHealth}</Text>
             </View>
 
@@ -163,27 +164,27 @@ const SystemsStatusScreen = ({ navigation }) => {
             </View>
 
             {/* Neural Handshake Log */}
-            <Text style={styles.sectionHeader}>LATEST NEURAL EVENTS</Text>
+            <Text style={styles.sectionHeader}>{i18n.t('latest_neural_events')}</Text>
             <BlurView intensity={10} tint="dark" style={styles.eventLog}>
               <View style={styles.eventItem}>
                 <View style={[styles.eventDot, { backgroundColor: '#00FF99' }]} />
-                <Text style={styles.eventText}>Neural Hub recalibrated successfully</Text>
-                <Text style={styles.eventTime}>2m ago</Text>
+                <Text style={styles.eventText}>{i18n.t('neural_hub_recalibrated_successfully')}</Text>
+                <Text style={styles.eventTime}>{i18n.t('2m_ago')}</Text>
               </View>
               <View style={styles.eventItem}>
                 <View style={[styles.eventDot, { backgroundColor: '#00CCFF' }]} />
-                <Text style={styles.eventText}>Stripe Handshake established for Artist Mode</Text>
-                <Text style={styles.eventTime}>15m ago</Text>
+                <Text style={styles.eventText}>{i18n.t('stripe_handshake_established_for_artist_')}</Text>
+                <Text style={styles.eventTime}>{i18n.t('15m_ago')}</Text>
               </View>
               <View style={styles.eventItem}>
                 <View style={[styles.eventDot, { backgroundColor: '#FF3399' }]} />
-                <Text style={styles.eventText}>Blogger Multiplier applied to 1,240 nodes</Text>
-                <Text style={styles.eventTime}>45m ago</Text>
+                <Text style={styles.eventText}>{i18n.t('blogger_multiplier_applied_to_1_240_node')}</Text>
+                <Text style={styles.eventTime}>{i18n.t('45m_ago')}</Text>
               </View>
               <View style={[styles.eventItem, { borderBottomWidth: 0 }]}>
                 <View style={[styles.eventDot, { backgroundColor: '#7B2FFF' }]} />
-                <Text style={styles.eventText}>Frequency Hub expansion initialized</Text>
-                <Text style={styles.eventTime}>1h ago</Text>
+                <Text style={styles.eventText}>{i18n.t('frequency_hub_expansion_initialized')}</Text>
+                <Text style={styles.eventTime}>{i18n.t('1h_ago')}</Text>
               </View>
             </BlurView>
 
@@ -200,13 +201,11 @@ const SystemsStatusScreen = ({ navigation }) => {
                 style={styles.killSwitchGradient}
               >
                 <MaterialCommunityIcons name="skull-crossbones" size={24} color="#FF3300" />
-                <Text style={styles.killSwitchText}>GLOBAL NEURAL EMERGENCY DISCONNECT</Text>
+                <Text style={styles.killSwitchText}>{i18n.t('global_neural_emergency_disconnect')}</Text>
               </LinearGradient>
             </TouchableOpacity>
 
-            <Text style={styles.footerText}>
-              System Core v2.0.4 • Master Creator Auth Level 10
-            </Text>
+            <Text style={styles.footerText}>{i18n.t('system_core_v2_0_4_master_creator_auth_l')}</Text>
           </Animated.View>
         </ScrollView>
       </SafeAreaView>

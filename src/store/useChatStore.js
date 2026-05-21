@@ -1,3 +1,4 @@
+import { formatSmartTime } from '../utils/timeFormatter';
 import { create } from 'zustand';
 import { supabase } from '../utils/supabase';
 import { twinAIService } from '../services/twinAIService';
@@ -38,7 +39,7 @@ export const useChatStore = create((set, get) => ({
             user: otherUser?.username || 'Twin Node',
             avatar: otherUser?.avatar_url || `https://i.pravatar.cc/150?u=${otherUserId}`,
             lastMessage: msg.is_revoked ? '[Neural Manifestation Revoked]' : msg.content,
-            time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            time: formatSmartTime(msg.created_at),
             unread: !msg.is_read && msg.receiver_id === userId,
             isMedia: !!msg.media_url
           };

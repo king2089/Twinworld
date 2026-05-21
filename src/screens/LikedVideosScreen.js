@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useState, useCallback } from 'react';
 import { 
   View, 
@@ -83,14 +84,14 @@ const LikedVideosScreen = ({ navigation, route }) => {
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>LIKED VIBRATIONS</Text>
+          <Text style={styles.headerTitle}>{i18n.t('liked_vibrations')}</Text>
           <View style={{ width: 40 }} />
         </View>
 
         {loading ? (
           <View style={styles.center}>
             <ActivityIndicator size="large" color={vibe.primary} />
-            <Text style={styles.loadingText}>Syncing with the neural record...</Text>
+            <Text style={styles.loadingText}>{i18n.t('syncing_with_the_neural_record')}</Text>
           </View>
         ) : (
           <FlatList
@@ -104,12 +105,12 @@ const LikedVideosScreen = ({ navigation, route }) => {
             ListEmptyComponent={() => (
               <View style={styles.emptyContainer}>
                 <Ionicons name="heart-dislike-outline" size={60} color="rgba(255,255,255,0.1)" />
-                <Text style={styles.emptyText}>No likes manifested yet.</Text>
+                <Text style={styles.emptyText}>{i18n.t('no_likes_manifested_yet')}</Text>
                 <TouchableOpacity 
                   style={[styles.discoveryButton, { borderColor: vibe.primary }]}
                   onPress={() => navigation.navigate('MainTabs', { screen: 'Discover' })}
                 >
-                  <Text style={[styles.discoveryText, { color: vibe.primary }]}>EXPLORE DIMENSIONS</Text>
+                  <Text style={[styles.discoveryText, { color: vibe.primary }]}>{i18n.t('explore_dimensions')}</Text>
                 </TouchableOpacity>
               </View>
             )}

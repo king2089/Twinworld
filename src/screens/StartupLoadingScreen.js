@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useState, useRef } from 'react';
 import { 
   View, 
@@ -177,7 +178,7 @@ const StartupLoadingScreen = () => {
         
         {/* Futuristic Telemetry HUD */}
         <View style={styles.hudPanel}>
-            <Text style={[styles.engineText, { color: '#00CCFF' }]}>SPECTRAL ENGINE v1.1.1</Text>
+            <Text style={[styles.engineText, { color: '#00CCFF' }]}>{i18n.t('spectral_engine_v1_1_1')}</Text>
             
             <View style={styles.statusRow}>
               <Text style={styles.statusText}>{statusText}</Text>
@@ -197,8 +198,8 @@ const StartupLoadingScreen = () => {
             </View>
 
             <View style={styles.telemetryRow}>
-              <Text style={styles.telemetryLabel}>THREAD_SYNC: ACTIVE</Text>
-              <Text style={styles.telemetryLabel}>GATE: SECURED</Text>
+              <Text style={styles.telemetryLabel}>{i18n.t('thread_sync_active')}</Text>
+              <Text style={styles.telemetryLabel}>{i18n.t('gate_secured')}</Text>
             </View>
         </View>
       </Animated.View>

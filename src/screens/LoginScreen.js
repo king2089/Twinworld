@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   StyleSheet, 
@@ -120,8 +121,8 @@ const LoginScreen = ({ navigation }) => {
                   resizeMode="contain"
                 />
               </View>
-              <Text style={styles.title}>TWIN WORLD</Text>
-              <Text style={styles.subtitle}>AUTHORIZED IDENTITY GATEWAY</Text>
+              <Text style={styles.title}>{i18n.t('twin_world')}</Text>
+              <Text style={styles.subtitle}>{i18n.t('authorized_identity_gateway')}</Text>
             </View>
 
             <Animated.View style={[styles.formPanel, animatedFormStyle]}>
@@ -129,7 +130,7 @@ const LoginScreen = ({ navigation }) => {
                 
                 {/* Email Address Node */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>EMAIL ADDRESS</Text>
+                  <Text style={styles.inputLabel}>{i18n.t('email_address')}</Text>
                   <BlurView intensity={8} tint="light" style={styles.inputBlur}>
                     <Ionicons name="mail-outline" size={20} color="#00CCFF" style={styles.inputIcon} />
                     <TextInput
@@ -146,7 +147,7 @@ const LoginScreen = ({ navigation }) => {
 
                 {/* Password Access Codes */}
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>PASSWORD</Text>
+                  <Text style={styles.inputLabel}>{i18n.t('password')}</Text>
                   <BlurView intensity={8} tint="light" style={styles.inputBlur}>
                     <Ionicons name="key-outline" size={20} color="#FF3399" style={styles.inputIcon} />
                     <TextInput
@@ -182,7 +183,7 @@ const LoginScreen = ({ navigation }) => {
                     navigation.navigate('TwinAI', { initialMessage: "I forgot my password. Can you help me reset it?" });
                   }}
                 >
-                  <Text style={styles.forgotText}>RESTORE ACCESS KEY</Text>
+                  <Text style={styles.forgotText}>{i18n.t('restore_access_key')}</Text>
                 </TouchableOpacity>
 
                 {/* Cybernetic synchronization action button */}
@@ -202,7 +203,7 @@ const LoginScreen = ({ navigation }) => {
                       <ActivityIndicator color="#fff" />
                     ) : (
                       <View style={styles.actionContent}>
-                        <Text style={styles.actionButtonText}>INITIATE SYNC</Text>
+                        <Text style={styles.actionButtonText}>{i18n.t('initiate_sync')}</Text>
                         <Ionicons name="chevron-forward" size={18} color="#fff" />
                       </View>
                     )}
@@ -211,14 +212,14 @@ const LoginScreen = ({ navigation }) => {
 
                 {/* Navigation connection to registration hub */}
                 <View style={styles.footer}>
-                  <Text style={styles.footerLabel}>New identity node? </Text>
+                  <Text style={styles.footerLabel}>{i18n.t('new_identity_node')}</Text>
                   <TouchableOpacity 
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                       navigation.navigate('SignUp');
                     }}
                   >
-                    <Text style={styles.registerLink}>Register Badge</Text>
+                    <Text style={styles.registerLink}>{i18n.t('register_badge')}</Text>
                   </TouchableOpacity>
                 </View>
 

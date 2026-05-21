@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Dimensions, Animated, Image } from 'react-native';
 import { BlurView } from 'expo-blur';
@@ -89,7 +90,7 @@ const GiftSheet = ({ isVisible, onClose, receiverId, receiverName }) => {
               end={{x: 1, y: 1}}
               style={styles.rechargeGradient}
             >
-              <Text style={styles.rechargeText}>Recharge Wallet</Text>
+              <Text style={styles.rechargeText}>{i18n.t('recharge_wallet_1')}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </BlurView>

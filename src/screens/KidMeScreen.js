@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
 import { 
   View, 
@@ -297,21 +298,19 @@ export default function KidMeScreen({ navigation }) {
               <View style={styles.lockMiniDot} />
             </View>
 
-            <Text style={styles.lockTitle}>KIDME AI VIDEO</Text>
-            <Text style={styles.lockSubtitle}>CHRONOLOGICAL SYNTHESIS CORE</Text>
+            <Text style={styles.lockTitle}>{i18n.t('kidme_ai_video')}</Text>
+            <Text style={styles.lockSubtitle}>{i18n.t('chronological_synthesis_core')}</Text>
 
             <BlurView intensity={25} tint="dark" style={styles.statusBox}>
               <View style={styles.statusRow}>
                 <ActivityIndicator size="small" color="#FF9500" style={{ marginRight: 10 }} />
-                <Text style={styles.statusValue}>PIPELINE UNDER CALIBRATION</Text>
+                <Text style={styles.statusValue}>{i18n.t('pipeline_under_calibration')}</Text>
               </View>
-              <Text style={styles.statusDesc}>
-                Our temporal age deviation models are currently undergoing final calibration. This feature is locked to core engineering accounts during active validation.
-              </Text>
+              <Text style={styles.statusDesc}>{i18n.t('our_temporal_age_deviation_models_are_cu')}</Text>
             </BlurView>
 
             <View style={styles.comingSoonTag}>
-              <Text style={styles.comingSoonText}>COMING SOON</Text>
+              <Text style={styles.comingSoonText}>{i18n.t('coming_soon')}</Text>
             </View>
           </View>
         </SafeAreaView>
@@ -344,10 +343,10 @@ export default function KidMeScreen({ navigation }) {
           </TouchableOpacity>
           
           <View style={styles.headerTitleContainer}>
-            <Text style={styles.headerTitle}>KIDME AI VIDEO</Text>
+            <Text style={styles.headerTitle}>{i18n.t('kidme_ai_video')}</Text>
             <View style={styles.statusBadge}>
               <View style={[styles.statusDot, { backgroundColor: '#FF9500' }]} />
-              <Text style={styles.statusText}>TEMPORAL DEVIATION ENGINE</Text>
+              <Text style={styles.statusText}>{i18n.t('temporal_deviation_engine')}</Text>
             </View>
           </View>
 
@@ -401,7 +400,7 @@ export default function KidMeScreen({ navigation }) {
                   <BlurView intensity={80} tint="dark" style={StyleSheet.absoluteFill}>
                     <View style={styles.uploadProgressContainer}>
                       <ActivityIndicator size="small" color="#FF9500" />
-                      <Text style={styles.uploadProgressTitle}>UPLOADING BIOMETRICS</Text>
+                      <Text style={styles.uploadProgressTitle}>{i18n.t('uploading_biometrics')}</Text>
                       <View style={styles.uploadProgressBarBg}>
                         <View style={[styles.uploadProgressBarFill, { width: `${uploadProgress}%` }]} />
                       </View>
@@ -414,12 +413,12 @@ export default function KidMeScreen({ navigation }) {
           </View>
 
           {/* Configuration Controls */}
-          <Text style={styles.sectionTitle}>TEMPORAL CALIBRATION</Text>
+          <Text style={styles.sectionTitle}>{i18n.t('temporal_calibration')}</Text>
           
           <BlurView intensity={20} tint="light" style={styles.controlsCard}>
             <View style={styles.controlRow}>
               <View style={styles.labelRow}>
-                <Text style={styles.controlLabel}>Target Chronological Age</Text>
+                <Text style={styles.controlLabel}>{i18n.t('target_chronological_age')}</Text>
                 <Text style={styles.controlValue}>{age} Years</Text>
               </View>
               <View style={styles.sliderWrapper}>
@@ -446,8 +445,8 @@ export default function KidMeScreen({ navigation }) {
             {/* Vocal Multiplier Telemetry */}
             <View style={styles.telemetryRow}>
               <View>
-                <Text style={styles.telemetryLabel}>Vocal Pitch Offset</Text>
-                <Text style={styles.telemetryDesc}>Calculated vocal cord resonance pitch shift</Text>
+                <Text style={styles.telemetryLabel}>{i18n.t('vocal_pitch_offset')}</Text>
+                <Text style={styles.telemetryDesc}>{i18n.t('calculated_vocal_cord_resonance_pitch_sh')}</Text>
               </View>
               <Text style={styles.telemetryValue}>+{((vocalPitch - 1) * 100).toFixed(0)}% ({vocalPitch}x)</Text>
             </View>
@@ -457,8 +456,8 @@ export default function KidMeScreen({ navigation }) {
             {/* Skull Ratio Telemetry */}
             <View style={styles.telemetryRow}>
               <View>
-                <Text style={styles.telemetryLabel}>Facial Proportion Index</Text>
-                <Text style={styles.telemetryDesc}>Baby fat scaling & orbital ratio multiplier</Text>
+                <Text style={styles.telemetryLabel}>{i18n.t('facial_proportion_index')}</Text>
+                <Text style={styles.telemetryDesc}>{i18n.t('baby_fat_scaling_orbital_ratio_multiplie')}</Text>
               </View>
               <Text style={styles.telemetryValue}>{(1.35 - (age - 3) * 0.02).toFixed(2)}x</Text>
             </View>
@@ -484,7 +483,7 @@ export default function KidMeScreen({ navigation }) {
               ) : (
                 <>
                   <MaterialCommunityIcons name="timeline-clock-outline" size={20} color="#fff" style={{ marginRight: 8 }} />
-                  <Text style={styles.btnText}>CALIBRATE AGE CLONE</Text>
+                  <Text style={styles.btnText}>{i18n.t('calibrate_age_clone')}</Text>
                 </>
               )}
             </LinearGradient>
@@ -493,7 +492,7 @@ export default function KidMeScreen({ navigation }) {
           {/* Export Actions Panel */}
           {generatedVideoUrl && (
             <BlurView intensity={20} tint="light" style={styles.actionButtonsCard}>
-              <Text style={styles.actionCardTitle}>CLONE SYNTHESIZED</Text>
+              <Text style={styles.actionCardTitle}>{i18n.t('clone_synthesized')}</Text>
               <View style={styles.actionButtonsRow}>
                 <TouchableOpacity style={styles.actionBtnHalf} onPress={saveToCameraRoll}>
                   <LinearGradient
@@ -501,7 +500,7 @@ export default function KidMeScreen({ navigation }) {
                     style={styles.actionBtnGradient}
                   >
                     <Ionicons name="download-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
-                    <Text style={styles.actionBtnText}>SAVE TO ROLL</Text>
+                    <Text style={styles.actionBtnText}>{i18n.t('save_to_roll')}</Text>
                   </LinearGradient>
                 </TouchableOpacity>
 
@@ -511,7 +510,7 @@ export default function KidMeScreen({ navigation }) {
                     style={styles.actionBtnGradient}
                   >
                     <Ionicons name="share-social-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
-                    <Text style={styles.actionBtnText}>MANIFEST TO FEED</Text>
+                    <Text style={styles.actionBtnText}>{i18n.t('manifest_to_feed')}</Text>
                   </LinearGradient>
                 </TouchableOpacity>
               </View>

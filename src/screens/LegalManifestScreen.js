@@ -1,3 +1,4 @@
+import i18n from '../i18n';
 import React, { useEffect, useRef } from 'react';
 import { 
   StyleSheet, 
@@ -107,10 +108,10 @@ const LegalManifestScreen = ({ route, navigation }) => {
           </TouchableOpacity>
           
           <View style={styles.titleContainer}>
-             <Text style={styles.navLabel}>DIMENSIONAL COMPLIANCE</Text>
+             <Text style={styles.navLabel}>{i18n.t('dimensional_compliance')}</Text>
              <View style={styles.statusRow}>
                <View style={[styles.statusDot, { backgroundColor: '#00FF99' }]} />
-               <Text style={styles.statusText}>TERMINAL ENCRYPTED</Text>
+               <Text style={styles.statusText}>{i18n.t('terminal_encrypted')}</Text>
              </View>
           </View>
 
@@ -137,7 +138,7 @@ const LegalManifestScreen = ({ route, navigation }) => {
                    <MaterialCommunityIcons name="shield-lock" size={32} color={vibe.primary} />
                    <View style={{ marginLeft: 15 }}>
                       <Text style={styles.manifestTitle}>{title}</Text>
-                      <Text style={styles.manifestSubtitle}>NEURAL COMPLIANCE RECORD v3.0.0</Text>
+                      <Text style={styles.manifestSubtitle}>{i18n.t('neural_compliance_record_v3_0_0')}</Text>
                    </View>
                 </View>
                 
@@ -157,7 +158,7 @@ const LegalManifestScreen = ({ route, navigation }) => {
                   >
                     <NeuralBlur intensity={20} tint="light" style={styles.archiveBlur}>
                       <MaterialCommunityIcons name="database-export" size={20} color={vibe.primary} />
-                      <Text style={[styles.archiveText, { color: vibe.primary }]}>REQUEST NEURAL DATA MANIFEST</Text>
+                      <Text style={[styles.archiveText, { color: vibe.primary }]}>{i18n.t('request_neural_data_manifest')}</Text>
                     </NeuralBlur>
                   </TouchableOpacity>
                 )}
@@ -176,11 +177,11 @@ const LegalManifestScreen = ({ route, navigation }) => {
                        end={{x: 1, y: 0}}
                        style={styles.acceptGradient}
                      >
-                       <Text style={styles.acceptText}>ACKNOWLEDGE FREQUENCY</Text>
+                       <Text style={styles.acceptText}>{i18n.t('acknowledge_frequency')}</Text>
                        <Ionicons name="checkmark-circle" size={18} color="#000" />
                      </LinearGradient>
                    </TouchableOpacity>
-                   <Text style={styles.footerNote}>By acknowledging, you synchronize your identity with these protocols.</Text>
+                   <Text style={styles.footerNote}>{i18n.t('by_acknowledging_you_synchronize_your_id')}</Text>
                 </View>
               </NeuralBlur>
             </View>

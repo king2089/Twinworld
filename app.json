@@ -21,7 +21,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.music.twinwinworld.app",
-      "buildNumber": "11",
+      "buildNumber": "12",
       "appleTeamId": "YX28KZ28AJ",
       "googleServicesFile": "./GoogleService-Info.plist",
       "infoPlist": {
@@ -61,7 +61,7 @@
     "android": {
       "package": "com.music.twinwinworld.app",
       "hardwareAccelerated": true,
-      "versionCode": 13,
+      "versionCode": 16,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/twinworld_logo_new.png",
