@@ -429,6 +429,7 @@ export const useAuthStore = create((set, get) => ({
       'muted_words',
       'vibe_color',
       'secondary_vibe_color',
+      'map_territory_color',
       'aura_particles_enabled',
       'audio_reactive_aura',
       'ghost_mode',

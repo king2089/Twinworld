@@ -229,6 +229,8 @@ const EditProfileScreen = ({ navigation }) => {
   const [isCreator, setIsCreator] = useState(false);
   const [isGamer, setIsGamer] = useState(false);
   const [isBlogger, setIsBlogger] = useState(false);
+  const [modeUpdatedAt, setModeUpdatedAt] = useState(null);
+  const [originalMode, setOriginalMode] = useState('none');
   const [followerCount, setFollowerCount] = useState(0);
   const [pinnedTrackName, setPinnedTrackName] = useState('');
   const [pinnedTrackArtist, setPinnedTrackArtist] = useState('');
@@ -258,6 +260,15 @@ const EditProfileScreen = ({ navigation }) => {
         setIsCreator(data.is_creator || false);
         setIsGamer(data.is_gamer || false);
         setIsBlogger(data.is_blogger || data.blogger_mode_active || false);
+        setModeUpdatedAt(data.mode_updated_at || null);
+        
+        let initialMode = 'none';
+        if (data.is_artist) initialMode = 'artist';
+        else if (data.is_creator) initialMode = 'creator';
+        else if (data.is_gamer) initialMode = 'gamer';
+        else if (data.is_blogger || data.blogger_mode_active) initialMode = 'blogger';
+        setOriginalMode(initialMode);
+        
         setFollowerCount(data.follower_count || 0);
         setPinnedTrackName(data.pinned_track_name || '');
         setPinnedTrackArtist(data.pinned_track_artist || '');
@@ -312,6 +323,14 @@ const EditProfileScreen = ({ navigation }) => {
       }
 
       const isFanVal = !isArtist && !isCreator && !isGamer && !isBlogger;
+      let currentMode = 'none';
+      if (isArtist) currentMode = 'artist';
+      else if (isCreator) currentMode = 'creator';
+      else if (isGamer) currentMode = 'gamer';
+      else if (isBlogger) currentMode = 'blogger';
+
+      const isModeChanged = currentMode !== originalMode && currentMode !== 'none';
+
       const profileData = {
         id: user.id,
         username,
@@ -334,6 +353,10 @@ const EditProfileScreen = ({ navigation }) => {
         pinned_track_artist: pinnedTrackArtist,
         updated_at: new Date(),
       };
+      
+      if (isModeChanged) {
+        profileData.mode_updated_at = new Date().toISOString();
+      }
 
       const { error } = await supabase.from('profiles').upsert(profileData);
       if (error) throw error;
@@ -453,10 +476,19 @@ const EditProfileScreen = ({ navigation }) => {
                 style={[styles.nodePill, node.active && { backgroundColor: node.color + '33', borderColor: node.color }]}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  setIsArtist(node.id === 'artist' ? !isArtist : false);
-                  setIsCreator(node.id === 'creator' ? !isCreator : false);
-                  setIsGamer(node.id === 'gamer' ? !isGamer : false);
-                  setIsBlogger(node.id === 'blogger' ? !isBlogger : false);
+                  
+                  if (modeUpdatedAt) {
+                    const daysSinceUpdate = (Date.now() - new Date(modeUpdatedAt).getTime()) / (1000 * 60 * 60 * 24);
+                    if (daysSinceUpdate < 30 && originalMode !== 'none' && originalMode !== node.id) {
+                      Alert.alert('MODE LOCKED', `You recently changed your mode. You must wait ${Math.ceil(30 - daysSinceUpdate)} more days before changing it again.`);
+                      return;
+                    }
+                  }
+                  
+                  setIsArtist(node.id === 'artist');
+                  setIsCreator(node.id === 'creator');
+                  setIsGamer(node.id === 'gamer');
+                  setIsBlogger(node.id === 'blogger');
                 }}
               >
                 <Ionicons name={node.icon} size={20} color={node.active ? node.color : 'rgba(255,255,255,0.2)'} />

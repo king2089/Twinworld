@@ -15,6 +15,7 @@ import {
   calculateWithdrawTotals,
 } from '../utils/withdrawPayout';
 import { executeCreatorPayout } from '../services/creatorPayoutService';
+import { neuralSecurityService } from '../services/neuralSecurityService';
 
 /** One realtime channel per user — avoids ".on() after subscribe()" when multiple screens mount. */
 let walletSyncChannel = null;
@@ -63,6 +64,8 @@ function ensureWalletSyncChannel(userId) {
 export const useWalletStore = create((set, get) => ({
   coins: 0,
   earnings: 0,
+  artistEarnings: 0,
+  creatorEarnings: 0,
   storyAiEarnings: 0,
   hubEarnings: 0,
   adManifestCount: 0,
@@ -82,10 +85,12 @@ export const useWalletStore = create((set, get) => ({
     if (!userId) return;
     set({ loading: true });
     try {
-      const [profileRes, bloggerRes, gamerRes, cardRes] = await Promise.all([
+      const [profileRes, bloggerRes, gamerRes, artistRes, creatorRes, cardRes] = await Promise.all([
         supabase.from('profiles').select('coins, story_ai_earnings, ad_manifest_count').eq('id', userId).maybeSingle(),
         supabase.from('blogger_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
         supabase.from('gamer_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
+        supabase.from('artist_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
+        supabase.from('creator_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
         supabase.from('twin_cards').select('*').eq('user_id', userId).maybeSingle()
       ]);
 
@@ -96,16 +101,20 @@ export const useWalletStore = create((set, get) => ({
       const storyAiVal = profileData.story_ai_earnings || 0;
       const adCountVal = profileData.ad_manifest_count || 0;
 
-      const bloggerBalance = bloggerRes.data ? parseFloat(bloggerRes.data.current_balance || 0) : 0;
-      const gamerBalance = gamerRes.data ? parseFloat(gamerRes.data.current_balance || 0) : 0;
+      const bloggerBalance = bloggerRes?.data ? parseFloat(bloggerRes.data.current_balance || 0) : 0;
+      const gamerBalance = gamerRes?.data ? parseFloat(gamerRes.data.current_balance || 0) : 0;
+      const artistBalance = artistRes?.data ? parseFloat(artistRes.data.current_balance || 0) : 0;
+      const creatorBalance = creatorRes?.data ? parseFloat(creatorRes.data.current_balance || 0) : 0;
 
       set({ 
         coins: coinsVal, 
         earnings: bloggerBalance,
+        artistEarnings: artistBalance,
+        creatorEarnings: creatorBalance,
         storyAiEarnings: storyAiVal,
         adManifestCount: adCountVal,
         hubEarnings: gamerBalance,
-        twinCard: cardRes.data || null,
+        twinCard: cardRes?.data || null,
         loading: false 
       });
       await get().fetchLedgerFeed(userId);
@@ -172,34 +181,41 @@ export const useWalletStore = create((set, get) => ({
     };
   },
 
-  purchaseCoins: async (userId, coinAmount, price) => {
+  purchaseCoins: async (userId, coinAmount, price, options = {}) => {
     try {
-      // 1. Fraud Sentry v2.0: Dimensional Velocity Manifestation
-      const now = Date.now();
-      const recentTx = get().transactions.filter(t => t.type === 'PURCHASE' && (now - new Date(t.created_at).getTime() < 300000)); // Last 5 mins
-      
-      const totalRecentAmount = recentTx.reduce((sum, t) => sum + (t.amount || 0), 0);
-      const velocityRisk = (totalRecentAmount + coinAmount) / 100000; // Risk threshold $1k in 5 mins
-      
-      if (velocityRisk > 1) {
-        set({ riskLevel: Math.min(10, Math.floor(velocityRisk * 10)) });
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        throw new Error('FRAUD_SENTRY: High-velocity manifestation detected. Authorization suspended for 300s.');
+      if (!options.skipVelocityCheck) {
+        const audit = await neuralSecurityService.auditEconomicVelocity(
+          userId,
+          coinAmount,
+          'COIN_RECHARGE',
+        );
+        if (audit.blocked) {
+          set({ riskLevel: Math.min(10, 8) });
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+          throw new Error('FRAUD_SENTRY: High-velocity manifestation detected. Authorization suspended for 300s.');
+        }
       }
 
-      // 2. Authorize credit manifestation
       const newCoins = get().coins + coinAmount;
       set({ coins: newCoins });
-      
+
       await supabase.from('profiles').update({ coins: newCoins }).eq('id', userId);
       await supabase.from('transactions').insert({
         user_id: userId,
         type: 'PURCHASE',
         amount: coinAmount,
-        description: `Manifested ${coinAmount} Twin Coins`,
-        status: 'COMPLETED'
+        description: `Manifested ${coinAmount} Twin Coins ($${price})`,
+        status: 'COMPLETED',
       });
-      
+
+      await supabase.from('wallet_transactions').insert({
+        user_id: userId,
+        amount: coinAmount,
+        type: 'recharge',
+        status: 'completed',
+        metadata: { price_usd: price, pack: options.packId ?? null },
+      });
+
       get().fetchTransactions(userId);
       return true;
     } catch (error) {
@@ -229,18 +245,37 @@ export const useWalletStore = create((set, get) => ({
 
   sendGift: async (senderId, receiverId, giftValue, giftName = 'Gift') => {
     try {
-      await get().spendCoins(senderId, giftValue, `GIFT_SENT:${giftName}`, receiverId);
+      const audit = await neuralSecurityService.auditEconomicVelocity(
+        senderId,
+        giftValue,
+        'GIFT_MANIFESTATION',
+      );
+      if (audit.blocked) {
+        throw new Error(audit.reason || 'FRAUD_SENTRY: Gift rate limit exceeded.');
+      }
+      await get().spendCoins(senderId, giftValue, `GIFT_SENT:${giftName}`, receiverId, {
+        skipVelocityCheck: true,
+      });
       return true;
     } catch (err) {
       console.error('Gift Transaction Error:', err.message);
-      return false;
+      throw err;
     }
   },
 
-  spendCoins: async (userId, amount, description = 'Neural Exchange', recipientId = null) => {
+  spendCoins: async (userId, amount, description = 'Neural Exchange', recipientId = null, options = {}) => {
     const currentCoins = get().coins;
     if (currentCoins < amount) {
-      throw new Error('Insufficient Twin Coins');
+      const err = new Error('Insufficient Twin Coins');
+      err.code = 'INSUFFICIENT_COINS';
+      throw err;
+    }
+
+    if (!options.skipVelocityCheck) {
+      const audit = await neuralSecurityService.auditEconomicVelocity(userId, amount, 'COIN_SPEND');
+      if (audit.blocked) {
+        throw new Error(audit.reason || 'FRAUD_SENTRY: Spend rate limit exceeded.');
+      }
     }
 
     const newTotal = currentCoins - amount;
@@ -262,9 +297,34 @@ export const useWalletStore = create((set, get) => ({
 
       // 3. If recipient exists, trigger revenue share (80%)
       if (recipientId) {
-        const { data: receiverData } = await supabase.from('profiles').select('earnings').eq('id', recipientId).maybeSingle();
-        const newEarnings = (receiverData?.earnings || 0) + (amount * 0.8);
+        const { data: receiverData } = await supabase
+          .from('profiles')
+          .select('earnings, artist_mode_active, creator_mode_active, gamer_mode_active, blogger_mode_active')
+          .eq('id', recipientId)
+          .maybeSingle();
+
+        const usdReward = (amount * 0.8) * 0.01;
+        const newEarnings = (receiverData?.earnings || 0) + usdReward;
+        
         await supabase.from('profiles').update({ earnings: newEarnings }).eq('id', recipientId);
+
+        if (receiverData?.artist_mode_active) {
+          const { data: stats } = await supabase.from('artist_stats').select('current_balance').eq('user_id', recipientId).maybeSingle();
+          const newBal = (stats?.current_balance || 0) + usdReward;
+          await supabase.from('artist_stats').upsert({ user_id: recipientId, current_balance: newBal }, { onConflict: 'user_id' });
+        } else if (receiverData?.creator_mode_active) {
+          const { data: stats } = await supabase.from('creator_stats').select('current_balance').eq('user_id', recipientId).maybeSingle();
+          const newBal = (stats?.current_balance || 0) + usdReward;
+          await supabase.from('creator_stats').upsert({ user_id: recipientId, current_balance: newBal }, { onConflict: 'user_id' });
+        } else if (receiverData?.gamer_mode_active) {
+          const { data: stats } = await supabase.from('gamer_stats').select('current_balance').eq('user_id', recipientId).maybeSingle();
+          const newBal = (stats?.current_balance || 0) + usdReward;
+          await supabase.from('gamer_stats').upsert({ user_id: recipientId, current_balance: newBal }, { onConflict: 'user_id' });
+        } else {
+          const { data: stats } = await supabase.from('blogger_stats').select('current_balance').eq('user_id', recipientId).maybeSingle();
+          const newBal = (stats?.current_balance || 0) + usdReward;
+          await supabase.from('blogger_stats').upsert({ user_id: recipientId, current_balance: newBal }, { onConflict: 'user_id' });
+        }
         
         await supabase.from('transactions').insert({
           user_id: recipientId,

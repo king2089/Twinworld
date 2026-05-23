@@ -23,6 +23,9 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { useAuthStore } from '../store/useAuthStore';
 import { useWalletStore } from '../store/useWalletStore';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
+import { COIN_PACKS } from '../config/coinPacks';
+import { economicService } from '../services/economicService';
+import { useStripe } from '@stripe/stripe-react-native';
 
 const { width } = Dimensions.get('window');
 const PACK_CARD_WIDTH = width - 48;
@@ -38,13 +41,8 @@ const PALETTE = {
   bg: '#0a0612',
 };
 
-const COIN_PACKS = [
-  { id: 'pack_1', coins: 100, price: '0.99', popular: false, icon: 'molecule', accent: PALETTE.blue },
-  { id: 'pack_2', coins: 500, price: '4.99', popular: true, icon: 'atom', accent: PALETTE.pink },
-  { id: 'pack_3', coins: 1200, price: '9.99', popular: false, icon: 'infinity', accent: PALETTE.yellow },
-  { id: 'pack_4', coins: 3000, price: '24.99', popular: false, icon: 'lightning-bolt', accent: PALETTE.blue },
-  { id: 'pack_5', coins: 10000, price: '79.99', popular: false, icon: 'crown', accent: PALETTE.pink },
-];
+const PACK_ACCENTS = [PALETTE.blue, PALETTE.pink, PALETTE.yellow, PALETTE.blue, PALETTE.pink];
+const COIN_PACKS_UI = COIN_PACKS.map((p, i) => ({ ...p, accent: PACK_ACCENTS[i] ?? PALETTE.blue }));
 
 const isCreatorEconomyProfile = (profile) => !!(
   profile?.is_creator || profile?.creator_mode_active ||
@@ -68,6 +66,7 @@ const CoinsScreen = ({ navigation }) => {
   const fetchWallet = useWalletStore(state => state?.fetchWallet);
   const purchaseCoins = useWalletStore(state => state?.purchaseCoins);
   const swapTwinCredits = useWalletStore(state => state?.swapTwinCredits);
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
   const [loading, setLoading] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
@@ -111,14 +110,19 @@ const CoinsScreen = ({ navigation }) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setLoading(true);
     try {
-      await new Promise((r) => setTimeout(r, 1200));
-      await purchaseCoins(user.id, pack.coins, pack.price);
+      const result = await economicService.recharge({
+        userId: user.id,
+        pack,
+        purchaseCoins,
+        stripe: { initPaymentSheet, presentPaymentSheet },
+      });
+      if (result.canceled) return;
       await fetchWallet(user.id);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Alert.alert(
         'COINS ADDED',
         `${pack.coins.toLocaleString()} coins are now in your balance.`,
-        [{ text: 'OK' }]
+        [{ text: 'OK' }],
       );
     } catch (e) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -273,7 +277,7 @@ const CoinsScreen = ({ navigation }) => {
             snapToInterval={PACK_CARD_WIDTH + 12}
             contentContainerStyle={styles.packRow}
           >
-            {COIN_PACKS.map((pack) => (
+            {COIN_PACKS_UI.map((pack) => (
               <TouchableOpacity
                 key={pack.id}
                 style={[styles.packCard, pack.popular && { borderColor: PALETTE.pink }]}

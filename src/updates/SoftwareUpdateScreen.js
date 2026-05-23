@@ -21,6 +21,7 @@ import Animated, {
   useSharedValue,
   withRepeat,
   withTiming,
+  withSpring,
   useAnimatedStyle,
   Easing,
   interpolate,
@@ -32,7 +33,8 @@ import { useAudioPlayer } from 'expo-audio';
 import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../store/useAuthStore';
 import { usePerformance } from '../hooks/usePerformance';
-import { SOFTWARE_VERSION, getNeuralCapabilities } from '../config/softwareVersion';
+import { SOFTWARE_VERSION } from '../config/softwareVersion';
+import { getNeuralCapabilities } from '../config/neuralConfig';
 import { useQuantumSync } from './useQuantumSync';
 import { useNeuralStore } from '../store/useNeuralStore';
 import { getRuntimeConfig } from '../services/runtimeConfig';
@@ -181,7 +183,7 @@ const FeatureCard = ({ title, subtitle, icon, color, note, onPress }) => (
 const SoftwareUpdateScreen = ({ navigation }) => {
   const { vibe, setVibeColor } = useTheme();
   const { profile, sessionVersion, targetBranch, setTargetBranch, previousSessionVersion, rollbackSession, setSkipUpdate, updateProfile } = useAuthStore();
-  const { config } = useNeuralStore();
+  const { config, toggleFlag } = useNeuralStore();
   const [isVerifying, setIsVerifying] = useState(false);
   const [selectedFeature, setSelectedFeature] = useState(null);
   const [menuVisible, setMenuVisible] = useState(false);
@@ -191,10 +193,168 @@ const SoftwareUpdateScreen = ({ navigation }) => {
   const [sentientLog, setSentientLog] = useState('Initiating neural handshake...');
   const [isManifestOpen, setIsManifestOpen] = useState(false);
 
+  const [showToast, setShowToast] = useState(false);
+  const [manualCheckTriggered, setManualCheckTriggered] = useState(false);
+  const toastY = useSharedValue(-100);
+
+  useEffect(() => {
+    if (showToast) {
+      toastY.value = withSpring(0, { damping: 15 });
+      const timer = setTimeout(() => {
+        toastY.value = withTiming(-100, { duration: 300 });
+        setShowToast(false);
+      }, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [showToast]);
+
+  const toastStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: toastY.value }],
+    opacity: interpolate(toastY.value, [-100, 0], [0, 1]),
+  }));
+
+  useEffect(() => {
+    if (manualCheckTriggered && !isManifestLoading) {
+      setManualCheckTriggered(false);
+      if (!updateAvailable && isComplete && !fetchError) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setShowToast(true);
+      }
+    }
+  }, [isManifestLoading, manualCheckTriggered, updateAvailable, isComplete, fetchError]);
+
   const portalScale = useSharedValue(0);
   const portalOpacity = useSharedValue(0);
   const flashOpacity = useSharedValue(0);
   const liquidFill = useSharedValue(0);
+
+  // Background Ambient Nebula Animations
+  const nebula1X = useSharedValue(0);
+  const nebula1Y = useSharedValue(0);
+  const nebula1Scale = useSharedValue(1);
+
+  const nebula2X = useSharedValue(0);
+  const nebula2Y = useSharedValue(0);
+  const nebula2Scale = useSharedValue(1);
+
+  const nebula3X = useSharedValue(0);
+  const nebula3Y = useSharedValue(0);
+  const nebula3Scale = useSharedValue(1);
+
+  useEffect(() => {
+    // Speed up and scale up nebulas when update check is active
+    const durationMultiplier = isManifestLoading ? 0.35 : 1.0;
+    const rangeMultiplier = isManifestLoading ? 1.6 : 1.0;
+
+    // Nebula 1 (Cyan) - Top Left
+    nebula1X.value = withRepeat(
+      withSequence(
+        withTiming(-35 * rangeMultiplier, { duration: 7000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(35 * rangeMultiplier, { duration: 9000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 6000 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+    nebula1Y.value = withRepeat(
+      withSequence(
+        withTiming(45 * rangeMultiplier, { duration: 8000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(-25 * rangeMultiplier, { duration: 7000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 7000 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+    nebula1Scale.value = withRepeat(
+      withSequence(
+        withTiming(1.2, { duration: 5500 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.85, { duration: 5500 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
+    );
+
+    // Nebula 2 (Magenta) - Bottom Right
+    nebula2X.value = withRepeat(
+      withSequence(
+        withTiming(35 * rangeMultiplier, { duration: 9000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(-35 * rangeMultiplier, { duration: 8000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 7000 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+    nebula2Y.value = withRepeat(
+      withSequence(
+        withTiming(-45 * rangeMultiplier, { duration: 7000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(25 * rangeMultiplier, { duration: 9000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 6000 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+    nebula2Scale.value = withRepeat(
+      withSequence(
+        withTiming(0.85, { duration: 6500 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1.25, { duration: 6500 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
+    );
+
+    // Nebula 3 (Purple) - Center
+    nebula3X.value = withRepeat(
+      withSequence(
+        withTiming(-25 * rangeMultiplier, { duration: 10000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(25 * rangeMultiplier, { duration: 10000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 8000 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+    nebula3Y.value = withRepeat(
+      withSequence(
+        withTiming(-25 * rangeMultiplier, { duration: 9000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(45 * rangeMultiplier, { duration: 8000 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0, { duration: 9000 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      false
+    );
+    nebula3Scale.value = withRepeat(
+      withSequence(
+        withTiming(1.3, { duration: 7500 * durationMultiplier, easing: Easing.inOut(Easing.ease) }),
+        withTiming(0.8, { duration: 7500 * durationMultiplier, easing: Easing.inOut(Easing.ease) })
+      ),
+      -1,
+      true
+    );
+  }, [isManifestLoading]);
+
+  const nebula1Style = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: nebula1X.value },
+      { translateY: nebula1Y.value },
+      { scale: nebula1Scale.value }
+    ]
+  }));
+
+  const nebula2Style = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: nebula2X.value },
+      { translateY: nebula2Y.value },
+      { scale: nebula2Scale.value }
+    ]
+  }));
+
+  const nebula3Style = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: nebula3X.value },
+      { translateY: nebula3Y.value },
+      { scale: nebula3Scale.value }
+    ]
+  }));
+
   const launchingRef = useRef(false);
   const updateCompletedRef = useRef(false);
   const autoAttemptedRef = useRef(false);
@@ -286,8 +446,8 @@ const SoftwareUpdateScreen = ({ navigation }) => {
       // Sentient Narration
       if (progress > 0.1 && progress < 0.2) setSentientLog('Purifying monetization schemas...');
       if (progress > 0.3 && progress < 0.4) setSentientLog('Provisioning creator virtual debit cards...');
-      if (progress > 0.5 && progress < 0.6) setSentientLog('Synchronizing neural cashout calculators...');
-      if (progress > 0.7 && progress < 0.8) setSentientLog('Hardening FaceID biometric security gates...');
+      if (progress > 0.5 && progress < 0.6) setSentientLog('Synchronizing active-mode cashout ledgers...');
+      if (progress > 0.7 && progress < 0.8) setSentientLog('Enforcing 30-day node capability locks...');
       if (progress > 0.9 && progress < 1.0) setSentientLog('Manifesting Earth Zoom cinematic entry...');
     }
   }, [progress, isUpdating]);
@@ -465,15 +625,36 @@ const SoftwareUpdateScreen = ({ navigation }) => {
       withTiming(0, { duration: 200 })
     );
 
-    if (fetchError) { fetchLatestUpdate(); return; }
-    if (isComplete) { if (updateCompletedRef.current) handleLaunch(); else fetchLatestUpdate(); return; }
-    if (updateAvailable) handleUpdate(); else fetchLatestUpdate();
+    if (fetchError) { 
+      setManualCheckTriggered(true);
+      fetchLatestUpdate(); 
+      return; 
+    }
+    if (isComplete) { 
+      if (updateCompletedRef.current) {
+        handleLaunch(); 
+      } else {
+        setManualCheckTriggered(true);
+        fetchLatestUpdate(); 
+      }
+      return; 
+    }
+    if (updateAvailable) {
+      handleUpdate(); 
+    } else {
+      setManualCheckTriggered(true);
+      fetchLatestUpdate();
+    }
   };
 
   const handleBranchSelect = (branch) => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
     setTargetBranch(branch);
     setMenuVisible(false);
+    setTimeout(() => {
+      setManualCheckTriggered(true);
+      fetchLatestUpdate();
+    }, 300);
   };
 
   const handleRollback = () => {
@@ -494,6 +675,24 @@ const SoftwareUpdateScreen = ({ navigation }) => {
 
   return (
     <View style={styles.root}>
+      {showToast && (
+        <Animated.View style={[styles.toastContainer, toastStyle]}>
+          <NeuralBlur intensity={90} tint="dark" style={styles.toastBlur}>
+            <LinearGradient
+              colors={['#00CCFF', '#FF3399']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.toastIconBox}
+            >
+              <MaterialCommunityIcons name="check-decagram" size={18} color="#fff" />
+            </LinearGradient>
+            <View style={styles.toastTextContainer}>
+              <Text style={styles.toastTitle}>DIMENSION PARITY</Text>
+              <Text style={styles.toastMessage}>v{sessionVersion} is fully synchronized</Text>
+            </View>
+          </NeuralBlur>
+        </Animated.View>
+      )}
       <StatusBar barStyle="light-content" />
       {/* Deep Space Base Gradient */}
       <LinearGradient 
@@ -504,9 +703,9 @@ const SoftwareUpdateScreen = ({ navigation }) => {
       />
       
       {/* Floating Prismatic Glowing Nebulas */}
-      <View style={[styles.moodGlow, { backgroundColor: '#00CCFF', top: -height * 0.22, left: -width * 0.3, opacity: 0.24 }]} pointerEvents="none" />
-      <View style={[styles.moodGlow, { backgroundColor: '#FF3399', bottom: -height * 0.22, right: -width * 0.3, top: undefined, opacity: 0.24 }]} pointerEvents="none" />
-      <View style={[styles.moodGlow, { backgroundColor: '#7B2FFF', top: height * 0.3, left: width * 0.1, width: width * 0.8, height: width * 0.8, opacity: 0.1 }]} pointerEvents="none" />
+      <Animated.View style={[styles.moodGlow, { backgroundColor: '#00CCFF', top: -height * 0.22, left: -width * 0.3, opacity: 0.24 }, nebula1Style]} pointerEvents="none" />
+      <Animated.View style={[styles.moodGlow, { backgroundColor: '#FF3399', bottom: -height * 0.22, right: -width * 0.3, top: undefined, opacity: 0.24 }, nebula2Style]} pointerEvents="none" />
+      <Animated.View style={[styles.moodGlow, { backgroundColor: '#7B2FFF', top: height * 0.3, left: width * 0.1, width: width * 0.8, height: width * 0.8, opacity: 0.1 }, nebula3Style]} pointerEvents="none" />
 
       {showEffects && particles.map(p => <Particle key={p.id} config={p} />)}
 
@@ -681,6 +880,18 @@ const SoftwareUpdateScreen = ({ navigation }) => {
                   desc: 'Interactive TC-to-USD conversion presets.',
                   note: 'Integrated real-time valuation inputs with 50% and MAX sliders, matching local currency rates with double-entry ledger audits.',
                   icon: 'calculator'
+                },
+                {
+                  title: 'Dynamic Gifting Sync',
+                  desc: 'Multi-mode community rewards sync and premium overlays.',
+                  note: 'Recipients automatically get gifts credited directly to their active mode balance, paired with a gorgeous glassmorphic sending animation.',
+                  icon: 'gift'
+                },
+                {
+                  title: 'Node Capability Lock',
+                  desc: 'Secure 30-day mode select cooldown gate.',
+                  note: 'Locks node switches for 30 days to avoid manifestation drift and coordinate desync.',
+                  icon: 'lock'
                 }
               ]).map((f, index) => (
                 <FeatureCard
@@ -689,7 +900,7 @@ const SoftwareUpdateScreen = ({ navigation }) => {
                   subtitle={f.desc || 'Synchronizing...'}
                   note={f.note || 'Stability update.'}
                   icon={f.icon}
-                  color={index === 0 ? '#00CCFF' : index === 1 ? '#FF3399' : index === 2 ? '#7B2FFF' : '#00FF99'}
+                  color={index % 4 === 0 ? '#00CCFF' : index % 4 === 1 ? '#FF3399' : index % 4 === 2 ? '#7B2FFF' : '#00FF99'}
                   onPress={setSelectedFeature}
                 />
               ))}
@@ -719,20 +930,58 @@ const SoftwareUpdateScreen = ({ navigation }) => {
               </View>
             </TouchableOpacity>
 
+            <TouchableOpacity style={styles.menuItem} onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              toggleFlag('sentient_UI_beta');
+            }}>
+              <View style={styles.menuItemLeft}>
+                <MaterialCommunityIcons name={config?.EXPERIMENTAL_FLAGS?.sentient_UI_beta ? "flask" : "flask-outline"} size={22} color={config?.EXPERIMENTAL_FLAGS?.sentient_UI_beta ? vibe.primary : "rgba(255,255,255,0.4)"} />
+                <Text style={styles.menuItemText}>BETA TESTING</Text>
+              </View>
+              <View style={[styles.toggleTrack, { backgroundColor: config?.EXPERIMENTAL_FLAGS?.sentient_UI_beta ? vibe.primary + '44' : 'rgba(255,255,255,0.1)' }]}>
+                <View style={[styles.toggleThumb, { marginLeft: config?.EXPERIMENTAL_FLAGS?.sentient_UI_beta ? 20 : 2, backgroundColor: config?.EXPERIMENTAL_FLAGS?.sentient_UI_beta ? vibe.primary : 'rgba(255,255,255,0.4)' }]} />
+              </View>
+            </TouchableOpacity>
+
             <TouchableOpacity style={styles.menuItem} onPress={() => setShowAudit(!showAudit)}>
               <View style={styles.menuItemLeft}><MaterialCommunityIcons name="database-eye-outline" size={22} color="#fff" /><Text style={styles.menuItemText}>MANIFEST AUDIT</Text></View>
               <Ionicons name={showAudit ? "eye-off-outline" : "eye-outline"} size={20} color="rgba(255,255,255,0.4)" />
             </TouchableOpacity>
 
             {showAudit && (
-              <View style={styles.auditLog}>
-                <Text style={styles.auditLogText}>BRANCH: {(targetBranch || '').toUpperCase()}</Text>
-                <Text style={styles.auditLogText}>CLIENT: v{SOFTWARE_VERSION.version}</Text>
-                <Text style={styles.auditLogText}>SESSION: v{sessionVersion}</Text>
-                <Text style={styles.auditLogText}>STATUS: {integrity}% INTEGRITY</Text>
-                <Text style={styles.auditLogText}>NEURAL: v{neuralCapabilities.version} · {neuralCapabilities.graphicsTier?.toUpperCase()}</Text>
-                <Text style={styles.auditLogText}>SPATIAL: {neuralCapabilities.spatialUi ? 'ON' : 'OFF'} · SPECTRAL: {neuralCapabilities.spectralEngine ? 'ON' : 'OFF'}</Text>
-              </View>
+              <>
+                <View style={styles.branchRow}>
+                  {['production', 'staging', 'development'].map((branch) => {
+                    const isActive = targetBranch === branch;
+                    return (
+                      <TouchableOpacity
+                        key={branch}
+                        style={[
+                          styles.branchBtn,
+                          isActive && { borderColor: vibe.primary, backgroundColor: vibe.primary + '15' }
+                        ]}
+                        onPress={() => handleBranchSelect(branch)}
+                      >
+                        <Text style={[
+                          styles.branchBtnText,
+                          isActive && { color: vibe.primary }
+                        ]}>
+                          {branch.toUpperCase()}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.auditLog}>
+                  <Text style={styles.auditLogText}>BRANCH: {(targetBranch || '').toUpperCase()}</Text>
+                  <Text style={styles.auditLogText}>CLIENT: v{SOFTWARE_VERSION.version}</Text>
+                  <Text style={styles.auditLogText}>SESSION: v{sessionVersion}</Text>
+                  <Text style={styles.auditLogText}>STATUS: {integrity}% INTEGRITY</Text>
+                  <Text style={styles.auditLogText}>NEURAL: v{neuralCapabilities.version} · {neuralCapabilities.graphicsTier?.toUpperCase()}</Text>
+                  <Text style={styles.auditLogText}>SPATIAL: {neuralCapabilities.spatialUi ? 'ON' : 'OFF'} · SPECTRAL: {neuralCapabilities.spectralEngine ? 'ON' : 'OFF'}</Text>
+                </View>
+              </>
             )}
 
             {previousSessionVersion && (
@@ -952,6 +1201,49 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 2,
+  },
+  toastContainer: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 60 : 40,
+    left: 20,
+    right: 20,
+    zIndex: 9999,
+  },
+  toastBlur: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+    gap: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  toastIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  toastTextContainer: {
+    flex: 1,
+  },
+  toastTitle: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  toastMessage: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
   },
 });
 

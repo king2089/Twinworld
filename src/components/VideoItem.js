@@ -17,6 +17,7 @@ import EngagementSheet from './EngagementSheet';
 import GiftSheet from './GiftSheet';
 import { notificationService } from '../services/notificationService';
 import { useWalletStore } from '../store/useWalletStore';
+import { economicService } from '../services/economicService';
 import { useTheme } from '../hooks/useTheme';
 import VaultAnimation from './VaultAnimation';
 import QuickGiftStrip from './QuickGiftStrip';
@@ -29,6 +30,8 @@ import LikeParticleBurst from './LikeParticleBurst';
 import { supabase } from '../utils/supabase';
 import { useObserveLiveViewers } from '../hooks/useLivePresence';
 import { canAccessLiveFeatures } from '../utils/liveAccess';
+import { useStripe } from '@stripe/stripe-react-native';
+import { COIN_PACKS } from '../config/coinPacks';
 
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useWindowDimensions } from 'react-native';
@@ -196,6 +199,11 @@ const VideoItem = React.memo(({
     );
   }
 
+  // -------------------------
+  // INITIALIZATION
+  // -------------------------
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
+  const { purchaseCoins } = useWalletStore();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { user, profile } = useAuthStore();
   const isLive = video.is_live;
@@ -748,16 +756,62 @@ const VideoItem = React.memo(({
   };
 
   const handleQuickGift = async (gift) => {
-    if (!user) return;
-    const { sendGift } = useWalletStore.getState();
-    
-    try {
-      const success = await sendGift(user.id, video.user.id, gift.price, gift.name);
-      if (success) {
-        // Broadcast the gift real-time via WebSocket broadcast
+    if (!user || !video?.user?.id) return;
+    const { sendGift, coins } = useWalletStore.getState();
+
+    const attemptRechargeAndSend = async () => {
+      const suggestedPack = COIN_PACKS.find(p => p.coins >= gift.price) || COIN_PACKS[0];
+      try {
+        const rechargeResult = await economicService.recharge({
+          userId: user.id,
+          pack: suggestedPack,
+          purchaseCoins,
+          stripe: { initPaymentSheet, presentPaymentSheet },
+        });
+
+        if (rechargeResult.canceled) return;
+
+        if (rechargeResult.success) {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          // Retry sending the gift now that wallet is funded
+          executeGiftSend(gift, true);
+        }
+      } catch (e) {
+        Alert.alert('Recharge Failed', e.message || 'Could not process payment inline.');
+      }
+    };
+
+    const executeGiftSend = async (giftObj, isRetry = false) => {
+      try {
+        const result = await economicService.sendGift({
+          senderId: user.id,
+          receiverId: video.user.id,
+          coinAmount: giftObj.price,
+          giftName: giftObj.name,
+          sendGiftFn: sendGift,
+          currentCoins: useWalletStore.getState().coins,
+        });
+
+        if (result.needsRecharge) {
+          const suggestedPack = COIN_PACKS.find(p => p.coins >= giftObj.price) || COIN_PACKS[0];
+          Alert.alert(
+            'Neural Balance Low', 
+            `You need Twin Coins to send this vibration. Quick recharge ${suggestedPack.coins} Coins for $${suggestedPack.price}?`, 
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: `Buy for $${suggestedPack.price}`, onPress: attemptRechargeAndSend },
+            ]
+          );
+          return;
+        }
+
+        if (!result.success) {
+          throw new Error(result.error || 'Gift failed');
+        }
+
         try {
           const channelInstance = giftChannelRef.current || supabase.channel(`vibe-gifts:${video.id}`, {
-            config: { broadcast: { self: true, ack: false } }
+            config: { broadcast: { self: true, ack: false } },
           });
           giftChannelRef.current = channelInstance;
 
@@ -765,24 +819,25 @@ const VideoItem = React.memo(({
             type: 'broadcast',
             event: 'gift_sent',
             payload: {
-              name: gift.name,
-              color: gift.color,
-              sender: user.username || 'Twin Node'
-            }
+              name: giftObj.name,
+              color: giftObj.color,
+              sender: user.username || 'Twin Node',
+            },
           });
         } catch (wsErr) {
           console.log('[WebSocket Link] Broadcast skipped:', wsErr.message);
         }
 
-        // Trigger Gift Particle Bloom locally
         const id = Date.now();
-        setGiftBlooms(prev => [...prev, { id, x: windowWidth / 2, y: windowHeight / 2, color: gift.color }]);
+        setGiftBlooms((prev) => [...prev, { id, x: windowWidth / 2, y: windowHeight / 2, color: giftObj.color }]);
         setShowQuickGifts(false);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch (e) {
+        Alert.alert('Neural Balance Low', e.message || 'Manifest more Twin Coins to authorize this gift.');
       }
-    } catch (e) {
-      Alert.alert('Neural Balance Low', 'Manifest more Twin Coins to authorize this gift.');
-    }
+    };
+
+    executeGiftSend(gift);
   };
 
   useEffect(() => {

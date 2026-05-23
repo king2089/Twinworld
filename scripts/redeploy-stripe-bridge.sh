@@ -28,8 +28,11 @@ supabase functions deploy execute-creator-payout
 echo "4/5  Supabase: stripe-onboarding-webhook (payout + account events)"
 supabase functions deploy stripe-onboarding-webhook
 
-echo "5/5  Supabase: stripe-sync-connect-status (optional)"
+echo "5/6  Supabase: stripe-sync-connect-status (optional)"
 supabase functions deploy stripe-sync-connect-status
+
+echo "6/6  Supabase: create-coin-purchase-intent (Twin Coin recharge)"
+supabase functions deploy create-coin-purchase-intent
 echo "    Edge function deploys finished."
 echo ""
 echo "Also run SQL migration 20260521000005_stripe_payout_execution.sql in Supabase SQL Editor."

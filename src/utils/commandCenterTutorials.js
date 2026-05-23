@@ -17,7 +17,7 @@ export const COMMAND_CENTER_TUTORIALS = {
       'Quick Access: long-press pinned tools to reorder; tap to launch portals.',
       'Creators: MANIFEST (photo training), STUDIO (live summon), and AI TOOLS (full cognitive suite).',
       'AI Tools opens Twin AI, Story AI, Game Forge, KidMe, and twin pipeline status chips.',
-      'Twin Map: geo arenas, video submit, and live broadcast tiles when beta access is on.',
+      'Twin Map: geo arenas, territory blocks, and Map Crews (charter, invite code, link blocks).',
       'Follower gate: 1,000 followers unlocks AI Tools (owner bypass). Feature Me and Portal 3 use higher thresholds.',
     ],
   },

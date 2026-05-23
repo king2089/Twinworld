@@ -179,31 +179,63 @@ export const neuralSecurityService = {
    * FraudSentry v1.0 - Economic Velocity Gating
    * Monitors financial manifests for anomalous high-frequency transactions.
    */
+  async _fetchRecentLedgerRows(userId, sinceIso) {
+    const rows = [];
+
+    const { data: walletRows, error: walletError } = await supabase
+      .from('wallet_transactions')
+      .select('created_at, amount')
+      .eq('user_id', userId)
+      .gte('created_at', sinceIso);
+
+    if (walletError) {
+      if (walletError.code !== 'PGRST205') throw walletError;
+      console.warn('[FraudSentry] wallet_transactions unavailable:', walletError.message);
+    } else if (walletRows?.length) {
+      rows.push(...walletRows);
+    }
+
+    const { data: coinRows, error: coinError } = await supabase
+      .from('transactions')
+      .select('created_at, amount')
+      .eq('user_id', userId)
+      .gte('created_at', sinceIso);
+
+    if (coinError) {
+      if (coinError.code !== 'PGRST205') throw coinError;
+      console.warn('[FraudSentry] transactions unavailable:', coinError.message);
+    } else if (coinRows?.length) {
+      rows.push(...coinRows);
+    }
+
+    return rows;
+  },
+
   async auditEconomicVelocity(userId, amount, context = 'TRANSACTION') {
+    if (!userId) {
+      return { status: 'SECURE', blocked: false };
+    }
+
     try {
       const now = new Date();
-      const fiveMinsAgo = new Date(now.getTime() - 5 * 60 * 1000);
-      
-      // Query recent neural exchanges (transactions)
-      const { data: recentExchanges, error } = await supabase
-        .from('neural_exchanges')
-        .select('created_at, amount')
-        .eq('user_id', userId)
-        .gte('created_at', fiveMinsAgo.toISOString());
+      const fiveMinsAgo = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
 
-      if (error) throw error;
+      const recentExchanges = await this._fetchRecentLedgerRows(userId, fiveMinsAgo);
 
-      const transactionCount = recentExchanges?.length || 0;
-      const totalAmount = recentExchanges?.reduce((sum, tx) => sum + tx.amount, 0) || 0;
+      const transactionCount = recentExchanges.length;
+      const totalAmount = recentExchanges.reduce(
+        (sum, tx) => sum + Math.abs(Number(tx.amount) || 0),
+        0,
+      );
 
       // Logic: If more than 10 transactions in 5 minutes, or total > 50,000 coins, flag it
       if (transactionCount > 10 || totalAmount > 50000) {
         console.warn(`[FraudSentry] High Velocity Detected for ${userId}: ${transactionCount} txs`);
         HapticEngine.error();
-        return { 
-          status: 'FLAGGED', 
+        return {
+          status: 'FLAGGED',
           reason: 'Velocity Gating Active: Rate limit exceeded for neural manifestations.',
-          blocked: true 
+          blocked: true,
         };
       }
 
@@ -219,12 +251,12 @@ export const neuralSecurityService = {
             - Recent History: ${JSON.stringify(recentExchanges)}
             
             Evaluate for "Scarcity Exploitation" or money laundering patterns. 
-            Return JSON: { "status": "SECURE" | "SUSPICIOUS", "risk_score": 0-100 }`
-          }
+            Return JSON: { "status": "SECURE" | "SUSPICIOUS", "risk_score": 0-100 }`,
+          },
         ];
         const evaluation = await twinAIService.getChatCompletion(riskPrompt, 'security');
         const result = JSON.parse(evaluation.match(/\{.*\}/s)[0]);
-        
+
         if (result.status === 'SUSPICIOUS') {
           return { status: 'SUSPICIOUS', blocked: true, reason: 'AI Audit flagged anomalous economic frequency.' };
         }
@@ -235,5 +267,5 @@ export const neuralSecurityService = {
       console.error('[FraudSentry] Velocity audit failed:', e);
       return { status: 'SECURE', blocked: false };
     }
-  }
+  },
 };

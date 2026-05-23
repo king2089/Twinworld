@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   Dimensions,
   Modal,
-  Image,
   useWindowDimensions,
   ScrollView,
   FlatList,
@@ -55,6 +54,21 @@ import TutorialSlide from './TutorialSlide';
 import { getTutorialForTab, getOnboardingTutorials } from '../utils/commandCenterTutorials';
 import { canAccessTwinMapBeta } from '../utils/twinMapAccess';
 import { heygenService } from '../services/heygenService';
+import { twinMapService } from '../services/twinMapService';
+import TerritoryColorPicker from './TerritoryColorPicker';
+import { territoryColorForProfile } from '../utils/territoryColor';
+import CommandCenterTabBar from './commandCenter/CommandCenterTabBar';
+import HubTab from './commandCenter/HubTab';
+import {
+  QUALITY_MODES,
+  FOLLOWER_THRESHOLDS,
+  HUB_ITEMS,
+  HUB_ALWAYS_VISIBLE,
+  isCreatorEconomyProfile,
+  getCommandCenterTab,
+  COMMAND_CENTER_VERSION,
+} from './commandCenter/commandCenterConfig';
+import { commandCenterStyles as styles } from './commandCenter/commandCenterStyles';
 
 let WebView = null;
 try {
@@ -62,69 +76,6 @@ try {
 } catch (e) {
   console.log('[CommandCenter] WebView require failed:', e);
 }
-
-const QUALITY_MODES = ['LOW', 'MID', 'HIGH', 'ULTRA 4K'];
-
-/** Creator / artist / blogger economy — hidden for original (fan) accounts. */
-const isCreatorEconomyProfile = (profile) => !!(
-  profile?.is_creator || profile?.creator_mode_active ||
-  profile?.is_artist || profile?.artist_mode_active ||
-  profile?.is_blogger || profile?.blogger_mode_active
-);
-
-const FOLLOWER_THRESHOLDS = {
-  ai_tools: 1000,
-  feature_me: 5000,
-  portal_3: 10000,
-};
-
-const HUB_ITEMS = [
-  { id: 'profile', icon: 'account-circle-outline', label: 'IDENTITY', screen: 'UserProfile', version: '1.0.0', color: '#00CCFF' },
-  { id: 'manifest_twin', icon: 'account-voice', label: 'MANIFEST', screen: 'AISelfCreator', trigger: 'creator_mode_active', version: '1.0.0', color: '#7B2FFF' },
-  { id: 'studio', icon: 'auto-fix', label: 'STUDIO', screen: 'CreatorStudio', trigger: 'creator_mode_active', version: '1.0.0', color: '#FF3399' },
-  { id: 'artist', icon: 'music-clef-treble', label: 'ARTIST', screen: 'ArtistPortal', trigger: 'artist_mode_active', version: '1.0.0', color: '#FF5F1F' },
-  { id: 'twin_ai', icon: 'brain', label: 'TWIN AI', screen: 'TwinAI', version: '1.0.0', color: '#00FFCC' },
-  { id: 'ai_tools', icon: 'robot', label: 'AI TOOLS', screen: 'AITools', version: '1.0.0', color: '#00FFCC' },
-  { id: 'story20', icon: 'camera-timer', label: 'STORY 2.0', screen: 'Camera', params: { initialMode: 'STORY 2.0' }, version: '2.9.5', color: '#FF3399' },
-  { id: 'twin_map', icon: 'map-marker-radius', label: 'TWIN MAP', screen: 'TwinMap', version: '1.1.0', color: '#00FF99' },
-  {
-    id: 'creators_territory',
-    icon: 'grid',
-    label: 'CREATORS',
-    screen: 'TwinMap',
-    params: { initialLayer: 'creators_territory' },
-    trigger: 'creator_mode_active',
-    version: '1.1.0',
-    color: '#FF3399',
-  },
-  {
-    id: 'artists_territory',
-    icon: 'grid-large',
-    label: 'ARTISTS',
-    screen: 'TwinMap',
-    params: { initialLayer: 'artists_territory' },
-    trigger: 'artist_mode_active',
-    version: '1.1.0',
-    color: '#FF5F1F',
-  },
-  {
-    id: 'map_crews',
-    icon: 'account-group-outline',
-    label: 'CREWS',
-    isAction: true,
-    action: 'map_crews_soon',
-    version: '1.0.0',
-    color: '#FFD700',
-  },
-  { id: 'revenue', icon: 'wallet-outline', label: 'WALLET', screen: 'Wallet', version: '1.7.0', color: '#10B981' },
-  { id: 'coins', icon: 'circle-multiple', label: 'COINS', screen: 'Coins', version: '1.0.0', color: '#FF3399' },
-  { id: 'gamer', icon: 'gamepad-variant-outline', label: 'THE HUB', screen: 'GamerDashboard', version: '2.0.9', color: '#FF3399' },
-  { id: 'twin_tv', icon: 'gamepad-variant', label: 'CLOUD GAMING', version: '1.0.0', color: '#00CCFF' },
-  { id: 'staking', icon: 'lock-clock', label: 'STAKING', screen: 'Wallet', version: '3.0.1', color: '#FF3399' },
-  { id: 'blogger', icon: 'notebook-edit-outline', label: 'BLOGGERS', screen: 'BloggerDashboard', version: '1.0.0', color: '#FF9500' },
-  { id: 'owner_matrix', icon: 'shield-crown', label: 'OWNER HUB', isAdmin: true, isAction: true, action: 'owner_matrix', version: '1.0.0', color: '#FFD700' },
-  { id: 'ota_update', icon: 'update', label: 'OTA GATE', isAction: true, action: 'ota_update', version: '1.0.0', color: '#00CCFF' },
-];
 
 const CommandHub = ({ visible, onClose, navigation }) => {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -354,6 +305,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     : activeTab;
   const activeTutorial = getTutorialForTab(tutorialModalTab);
   const infoAccentColor = activeTutorial?.iconColor ?? '#00CCFF';
+  const activeTabMeta = useMemo(() => getCommandCenterTab(activeTab), [activeTab]);
 
   useEffect(() => {
     if (!visible || !showCoinsHub || !user?.id) return;
@@ -856,6 +808,12 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     if (item.id === 'blogger') {
       return !(authProfile?.is_blogger || authProfile?.blogger_mode_active);
     }
+    if (item.id === 'creators_territory') {
+      return !(authProfile?.is_creator || authProfile?.creator_mode_active);
+    }
+    if (item.id === 'artists_territory') {
+      return !(authProfile?.is_artist || authProfile?.artist_mode_active);
+    }
     // Coins shop — creator / artist / blogger (owner bypasses lock)
     if (item.id === 'coins') {
       return !showCoinsHub;
@@ -867,17 +825,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   const MENU_ITEMS = useMemo(() => {
     const userVersion = authProfile?.software_version || SOFTWARE_VERSION.version;
     const customConfig = Array.isArray(authProfile?.custom_menu_config) ? authProfile.custom_menu_config : [];
-    const hubAlwaysVisible = [
-      'ota_update',
-      'twin_tv',
-      'ai_tools',
-      'twin_map',
-      'creators_territory',
-      'artists_territory',
-      'map_crews',
-      'manifest_twin',
-      'studio',
-    ];
+    const hubAlwaysVisible = [...HUB_ALWAYS_VISIBLE];
     if (showCoinsHub) hubAlwaysVisible.push('coins');
 
     return HUB_ITEMS.filter(item => {
@@ -923,7 +871,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
       let roleLabel = 'specialized';
       if (item.id === 'studio') roleLabel = 'CREATOR';
-      if (item.id === 'artist') roleLabel = 'ARTIST';
+      if (item.id === 'artist' || item.id === 'artists_territory') roleLabel = 'ARTIST';
+      if (item.id === 'creators_territory') roleLabel = 'CREATOR';
       if (item.id === 'gamer' || item.id === 'twin_tv') roleLabel = 'GAMER';
       if (item.id === 'blogger') roleLabel = 'BLOGGER';
       if (item.id === 'coins') roleLabel = 'CREATOR, ARTIST, or BLOGGER';
@@ -961,9 +910,10 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       parent.navigate('TwinMap', item.params || undefined);
       return;
     }
-    if (item.action === 'map_crews_soon') {
-      setComingSoonType('map_crews');
-      setIsComingSoonVisible(true);
+    if (item.id === 'map_crews') {
+      onClose();
+      const parent = navigation.getParent() || navigation;
+      parent.navigate('TwinMapCrews');
       return;
     }
     if (item.id === 'artist') {
@@ -1087,75 +1037,34 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 </Animated.View>
               )}
 
-              {/* Hub Tabs */}
-              {/* Hub Tabs: Scrollable Manifest */}
-              <View style={[styles.tabBarContainer, windowWidth > 600 && { paddingTop: 15 }]}>
-                {activeTab !== 'hub' && (
-                  <TouchableOpacity
-                    style={styles.backBtn}
-                    onPress={() => {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      setActiveTab('hub');
-                    }}
-                    hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}
-                  >
-                    <BlurView intensity={20} tint="light" style={styles.closeBlur}>
-                      <Ionicons name="chevron-back" size={24} color="#fff" />
-                    </BlurView>
-                  </TouchableOpacity>
-                )}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={[styles.tabBarScroll, activeTab !== 'hub' && { paddingLeft: 10 }]}
-                >
-                  {['TUTORIAL', 'HUB', 'PERF', 'GFX', 'CUSTOM', 'ARTIST', 'CONFIG'].map(tab => (
-                    <TouchableOpacity
-                      key={tab}
-                      style={[styles.tab, activeTab === tab.toLowerCase() && styles.activeTab]}
-                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                      onPress={() => {
-                        Haptics.selectionAsync();
-                        setActiveTab(tab.toLowerCase());
-                      }}
-                    >
-                      <Text style={[styles.tabText, activeTab === tab.toLowerCase() && { color: vibe.primary }]}>{tab}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  {activeTutorial && (
-                    <TouchableOpacity
-                      style={[styles.closeBtn, styles.infoBtnGlow, { shadowColor: infoAccentColor }]}
-                      onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        setShowTutorialModal(true);
-                      }}
-                      hitSlop={{ top: 20, bottom: 20, left: 10, right: 10 }}
-                    >
-                      <BlurView intensity={20} tint="light" style={styles.closeBlur}>
-                        <Ionicons name="information-circle-outline" size={24} color={infoAccentColor} />
-                      </BlurView>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity style={styles.closeBtn} onPress={onClose} hitSlop={{ top: 20, bottom: 20, left: 10, right: 20 }}>
-                    <BlurView intensity={20} tint="light" style={styles.closeBlur}>
-                      <Ionicons name="close" size={24} color="#fff" />
-                    </BlurView>
-                  </TouchableOpacity>
-                </View>
-              </View>
+              <CommandCenterTabBar
+                activeTab={activeTab}
+                onSelectTab={setActiveTab}
+                onBackToHub={() => setActiveTab('hub')}
+                onClose={onClose}
+                onInfoPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setShowTutorialModal(true);
+                }}
+                showInfo={!!activeTutorial}
+                infoAccentColor={infoAccentColor}
+                isOwner={isOwner}
+                onboarded={!!authProfile?.command_center_onboarded}
+                windowWidth={windowWidth}
+              />
 
-              <View style={styles.sentientBar}>
-                <MaterialCommunityIcons name="pulse" size={14} color={vibe.primary} />
-                <Text style={styles.sentientText}>
-                  {activeTab === 'tutorial' ? 'NEURAL ONBOARDING SEQUENCE' :
-                    activeTab === 'hub' ? 'NEURAL SYSTEMS SYNCHRONIZED' :
-                    activeTab === 'perf' ? 'AUDITING DIMENSIONAL FRAME PACING' :
-                      activeTab === 'gfx' ? 'RENDERING SPATIAL UI NODES' :
-                        activeTab === 'custom' ? 'MANIFESTING PERSONAL AURA' :
-                          activeTab === 'artist' ? 'ACOUSTIC MUSIC DISTRIBUTION FORGE' :
-                            activeTab === 'owner' ? 'MASTER ARCHITECT OVERRIDE' : 'CONFIGURING REGISTRY GATEWAYS'}
+              <View
+                style={[
+                  styles.sentientBar,
+                  {
+                    borderBottomColor: activeTabMeta.color + '33',
+                    backgroundColor: activeTabMeta.color + '08',
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons name="pulse" size={14} color={activeTabMeta.color} />
+                <Text style={[styles.sentientText, { color: activeTabMeta.color + 'CC' }]}>
+                  {activeTabMeta.status}
                 </Text>
               </View>
 
@@ -1260,104 +1169,20 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 )}
 
                 {activeTab === 'hub' && (
-                  <Animated.View entering={FadeIn}>
-                    {/* ─── LIVE DASHBOARD HUD ─── */}
-                    <View style={styles.hudContainer}>
-                      <BlurView intensity={isEcoMode ? 0 : 20} tint="light" style={styles.hudBlur}>
-                        <View style={styles.hudHeaderRow}>
-                          <View style={styles.hudProfileLeft}>
-                            <Image source={{ uri: authProfile?.avatar_url || 'https://via.placeholder.com/150' }} style={styles.hudAvatar} />
-                            <View style={styles.hudProfileText}>
-                              <Text style={styles.hudUsername}>{authProfile?.username?.toUpperCase() || 'NEURAL_NODE'}</Text>
-                              <Text style={styles.hudBio}>{authProfile?.bio || 'MANIFESTING TWIN WORLD...'}</Text>
-                            </View>
-                          </View>
-                          <MaterialCommunityIcons name="shield-check" size={24} color={vibe.primary} />
-                        </View>
-                        
-                        <View style={styles.hudStatsGrid}>
-                          <View style={styles.hudStatBox}>
-                            <Text style={styles.hudStatLabel}>FOLLOWERS</Text>
-                            <Text style={styles.hudStatValue}>{(authProfile?.follower_count || 0).toLocaleString()}</Text>
-                          </View>
-                          {showCoinsHub && (
-                            <View style={[styles.hudStatBox, { borderLeftWidth: 1, borderRightWidth: 1, borderColor: 'rgba(255,255,255,0.05)' }]}>
-                              <Text style={styles.hudStatLabel}>TWIN COINS</Text>
-                              <Text style={[styles.hudStatValue, { color: '#FF3399' }]}>{coins.toLocaleString()}</Text>
-                            </View>
-                          )}
-                          <View style={styles.hudStatBox}>
-                            <Text style={styles.hudStatLabel}>EARNINGS</Text>
-                            <Text style={[styles.hudStatValue, { color: '#10B981' }]}>${earnings.toFixed(2)}</Text>
-                          </View>
-                        </View>
-                      </BlurView>
-                    </View>
-
-                    {/* ─── QUICK ACCESS (PINNED TOOLS) ─── */}
-                    {pinnedTools.length > 0 && (
-                      <View style={styles.pinnedSection}>
-                        <Text style={styles.sectionTitle}>QUICK ACCESS</Text>
-                        <View style={styles.pinnedRow}>
-                          {pinnedTools.map(pinId => {
-                            const item = MENU_ITEMS.find(m => m.id === pinId);
-                            if (!item) return null;
-                            return (
-                              <TouchableOpacity
-                                key={`pin-${item.id}`}
-                                activeOpacity={0.8}
-                                onLongPress={() => handleLongPress(item)}
-                                onPress={() => handleItemPress(item)}
-                                style={styles.pinnedCard}
-                              >
-                                <BlurView intensity={isEcoMode ? 0 : 25} tint="light" style={[styles.pinnedBlur, { borderColor: item.color + '44' }]}>
-                                  <MaterialCommunityIcons name={item.icon} size={28} color={item.color} style={{ marginBottom: 8 }} />
-                                  <Text style={styles.pinnedLabel}>{item.label}</Text>
-                                </BlurView>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    )}
-
-                    {/* ─── MAIN NEURAL GRID ─── */}
-                    <Text style={[styles.sectionTitle, { marginTop: 20 }]}>ALL PROTOCOLS</Text>
-                    <View style={styles.grid}>
-                      {MENU_ITEMS.filter(m => !pinnedTools.includes(m.id)).map(item => {
-                        const columnCount = containerWidth > 800 ? 4 : containerWidth > 500 ? 3 : 2;
-                        const itemWidth = (containerWidth - 70 - (columnCount - 1) * 15) / columnCount;
-                        const isLocked = checkIsItemLocked(item);
-                        const isTwinMapSoon = item.id === 'map_crews';
-                        return (
-                          <TouchableOpacity
-                            key={item.id}
-                            style={[styles.gridItem, { width: itemWidth }]}
-                            onLongPress={() => handleLongPress(item)}
-                            onPress={() => handleItemPress(item)}
-                            activeOpacity={0.7}
-                          >
-                            <BlurView intensity={isEcoMode ? 0 : 15} tint="light" style={[styles.gridBlur, { borderColor: isLocked ? 'rgba(255,255,255,0.05)' : item.color + '33' }]}>
-                              <View style={[styles.iconContainer, { backgroundColor: isLocked ? 'rgba(255,255,255,0.02)' : item.color + '15' }]}>
-                                <MaterialCommunityIcons name={item.icon} size={28} color={isLocked ? 'rgba(255,255,255,0.2)' : item.color} />
-                                {isLocked && (
-                                  <View style={styles.gridLockBadge}>
-                                    <Ionicons name="lock-closed" size={10} color="#fff" />
-                                  </View>
-                                )}
-                                {isTwinMapSoon && (
-                                  <View style={[styles.gridLockBadge, styles.gridSoonBadge]}>
-                                    <Text style={styles.gridSoonText}>SOON</Text>
-                                  </View>
-                                )}
-                              </View>
-                              <Text style={[styles.itemLabel, isLocked && { color: 'rgba(255,255,255,0.2)' }]}>{item.label}</Text>
-                            </BlurView>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </Animated.View>
+                  <HubTab
+                    authProfile={authProfile}
+                    vibe={vibe}
+                    coins={coins}
+                    earnings={earnings}
+                    showCoinsHub={showCoinsHub}
+                    isEcoMode={isEcoMode}
+                    pinnedTools={pinnedTools}
+                    menuItems={MENU_ITEMS}
+                    containerWidth={containerWidth}
+                    onItemPress={handleItemPress}
+                    onLongPress={handleLongPress}
+                    checkIsItemLocked={checkIsItemLocked}
+                  />
                 )}
 
                 {activeTab === 'perf' && (
@@ -1718,6 +1543,25 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           <Text style={[styles.vibeLabel, { color: color.hex }]}>{color.label}</Text>
                         </TouchableOpacity>
                       ))}
+                    </View>
+
+                    <View style={[styles.settingGroup, { marginTop: 18 }]}>
+                      <TerritoryColorPicker
+                        value={territoryColorForProfile(authProfile, user?.id)}
+                        onSelect={async (hex) => {
+                          Haptics.selectionAsync();
+                          try {
+                            const saved = await twinMapService.setTerritoryColor(hex);
+                            await updateProfile({ map_territory_color: saved });
+                          } catch (e) {
+                            Alert.alert('Territory color', e.message);
+                          }
+                        }}
+                        accent="#00FF99"
+                      />
+                      <Text style={[styles.settingLabel, { marginTop: 6, fontSize: 10, color: 'rgba(255,255,255,0.45)' }]}>
+                        Twin Map blocks you claim use this color. Crew leaders set crew color in Map Crews.
+                      </Text>
                     </View>
 
                     <View style={[styles.settingGroup, { marginTop: 30 }]}>
@@ -2379,6 +2223,9 @@ const CommandHub = ({ visible, onClose, navigation }) => {
               </ScrollView>
 
               <View style={styles.manifestFooter}>
+                <View style={[styles.versionBadge, styles.versionBadgeFooter]}>
+                  <Text style={styles.versionBadgeText}>CC {COMMAND_CENTER_VERSION}</Text>
+                </View>
                 <Text style={styles.footerText}>TWIN WORLD DIMENSIONAL MANIFEST v{SOFTWARE_VERSION.version}</Text>
                 <Text style={styles.footerSub}>REGISTRY: {user?.id?.slice(0, 8).toUpperCase()}</Text>
               </View>
@@ -2608,490 +2455,5 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  auraRingPreviewContainer: { alignItems: 'center', marginVertical: 30, height: 120, justifyContent: 'center' },
-  auraRingCore: { width: 100, height: 100, borderRadius: 50, overflow: 'hidden', borderWidth: 2, borderColor: 'rgba(255,255,255,0.4)', shadowColor: '#fff', shadowOpacity: 0.5, shadowRadius: 20 },
-  particlesOverlay: { ...StyleSheet.absoluteFillObject },
-
-  hologramContainer: { alignItems: 'center', marginBottom: 20 },
-  hologramCore: { width: 80, height: 80, borderRadius: 40, justifyContent: 'center', alignItems: 'center', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  overloadContainer: { backgroundColor: 'rgba(0,0,0,0.3)', padding: 15, borderRadius: 16, marginBottom: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  overloadHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  overloadLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  overloadStatus: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  overloadBarBg: { height: 4, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' },
-  overloadBarFill: { height: '100%', borderRadius: 2 },
-  circuitBoard: { backgroundColor: 'rgba(255,255,255,0.02)', padding: 20, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)', marginBottom: 20 },
-  circuitRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  circuitRowCentered: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
-  circuitNode: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.3)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  circuitNodeActive: { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.2)' },
-  circuitText: { fontSize: 9, fontWeight: '800', marginTop: 6, textAlign: 'center' },
-  circuitLine: { width: 30, height: 2, backgroundColor: 'rgba(255,255,255,0.05)' },
-  circuitLineActive: { backgroundColor: '#00CCFF', shadowColor: '#00CCFF', shadowOpacity: 0.8, shadowRadius: 5 },
-  synergyContainer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.03)', paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
-  synergyText: { fontSize: 10, fontWeight: '900', letterSpacing: 1.5 },
-
-  hudContainer: { marginBottom: 25, borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', backgroundColor: 'rgba(255,255,255,0.01)' },
-  hudBlur: { padding: 20 },
-  hudHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  hudProfileLeft: { flexDirection: 'row', alignItems: 'center', gap: 15 },
-  hudAvatar: { width: 50, height: 50, borderRadius: 25, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
-  hudProfileText: { justifyContent: 'center' },
-  hudUsername: { color: '#fff', fontSize: 16, fontWeight: '900', letterSpacing: 1 },
-  hudBio: { color: 'rgba(255,255,255,0.4)', fontSize: 9, fontWeight: '800', marginTop: 2 },
-  hudStatsGrid: { flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 16, paddingVertical: 12 },
-  hudStatBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  hudStatLabel: { color: 'rgba(255,255,255,0.3)', fontSize: 8, fontWeight: '900', letterSpacing: 1.5, marginBottom: 4 },
-  hudStatValue: { color: '#fff', fontSize: 13, fontWeight: '900' },
-  
-  pinnedSection: { marginBottom: 30 },
-  pinnedRow: { flexDirection: 'row', gap: 12 },
-  pinnedCard: { flex: 1, borderRadius: 20, overflow: 'hidden' },
-  pinnedBlur: { padding: 15, alignItems: 'center', borderWidth: 1, backgroundColor: 'rgba(255,255,255,0.01)' },
-  pinnedLabel: { color: '#fff', fontSize: 8, fontWeight: '900', letterSpacing: 1, textAlign: 'center' },
-  gridBlur: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 20, borderRadius: 24, borderWidth: 1 },
-  
-  overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.5)' },
-  comingSoonWrapper: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 999,
-  },
-  comingSoonAura: {
-    position: 'absolute',
-    width: 260,
-    height: 260,
-    borderRadius: 130,
-    backgroundColor: 'rgba(255, 51, 153, 0.12)',
-  },
-  comingSoonCard: {
-    width: '85%',
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: 30,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    padding: 24,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  comingSoonIconBox: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: 'rgba(255, 51, 153, 0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 51, 153, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-    position: 'relative',
-  },
-  comingSoonLock: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#FF3399',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  comingSoonTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '900',
-    letterSpacing: 2,
-    marginBottom: 4,
-  },
-  comingSoonSubtitle: {
-    color: '#00CCFF',
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-    marginBottom: 16,
-  },
-  comingSoonDateCapsule: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(0, 255, 204, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 255, 204, 0.2)',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    marginBottom: 16,
-  },
-  comingSoonDateText: {
-    color: '#00FFCC',
-    fontSize: 9.5,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  comingSoonDescription: {
-    color: 'rgba(255, 255, 255, 0.4)',
-    fontSize: 9.5,
-    lineHeight: 14,
-    textAlign: 'center',
-    paddingHorizontal: 10,
-    marginBottom: 20,
-  },
-  comingSoonProgress: {
-    width: '100%',
-    height: 32,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-    overflow: 'hidden',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-    position: 'relative',
-  },
-  comingSoonProgressFill: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: '87%',
-    backgroundColor: 'rgba(255, 51, 153, 0.15)',
-    borderRightWidth: 1.5,
-    borderRightColor: '#FF3399',
-  },
-  comingSoonProgressText: {
-    color: '#FF3399',
-    fontSize: 8.5,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  comingSoonCloseBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  comingSoonCloseBtnText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 2,
-  },
-  hubContainer: {
-    height: '100%',
-    backgroundColor: 'rgba(5, 5, 15, 0.98)',
-    borderRadius: 0,
-    borderWidth: 0,
-    overflow: 'hidden'
-  },
-  fullScreenAura: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 0,
-    overflow: 'hidden'
-  },
-  innerContent: {
-    flex: 1,
-    backgroundColor: 'rgba(10, 10, 25, 0.95)',
-    borderRadius: 40,
-    overflow: 'hidden'
-  },
-  reflectionOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    width: '200%',
-    height: '200%',
-    left: '-50%',
-    top: '-50%',
-  },
-  tabBarContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.05)',
-    paddingRight: 15,
-    paddingTop: Platform.OS === 'ios' ? 50 : 30
-  },
-  tabBarScroll: { paddingHorizontal: 20, paddingVertical: 15 },
-  tab: { marginRight: 25, paddingVertical: 8 },
-  activeTab: { borderBottomWidth: 2, borderBottomColor: '#00CCFF' },
-  infoBtnGlow: {
-    shadowOpacity: 0.85,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 8,
-  },
-  onboardingContainer: { paddingBottom: 32, paddingTop: 12 },
-  onboardingTitle: { color: '#fff', fontSize: 22, fontWeight: '900', textAlign: 'center', letterSpacing: 2, marginBottom: 4 },
-  onboardingSubtitle: { color: 'rgba(255,255,255,0.5)', fontSize: 12, textAlign: 'center', marginBottom: 8, letterSpacing: 1 },
-  onboardingSwipeHint: { color: 'rgba(255,255,255,0.35)', fontSize: 10, textAlign: 'center', marginBottom: 12, letterSpacing: 0.5 },
-  onboardingSlideCard: {
-    flex: 1,
-    marginHorizontal: 4,
-    borderRadius: 20,
-    borderWidth: 1,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(0,0,0,0.35)',
-  },
-  onboardingDots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 12, marginBottom: 16 },
-  onboardingDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.2)' },
-  onboardingActions: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20 },
-  onboardingSkipBtn: { paddingVertical: 14, paddingHorizontal: 16 },
-  onboardingSkipText: { color: 'rgba(255,255,255,0.45)', fontWeight: '800', fontSize: 12, letterSpacing: 2 },
-  onboardingNextText: { color: '#fff', fontWeight: '900', fontSize: 14, letterSpacing: 2 },
-  tabText: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
-  closeBtn: { marginLeft: 'auto', padding: 10 },
-  closeBlur: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  content: { padding: 25 },
-  identityMatrix: { flexDirection: 'row', alignItems: 'center', gap: 15, marginBottom: 30 },
-  avatar: { width: 60, height: 60, borderRadius: 30, borderWidth: 2, borderColor: '#00CCFF' },
-  username: { color: '#fff', fontSize: 20, fontWeight: '900' },
-  rank: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
-  statsRow: { flexDirection: 'row', gap: 15, marginBottom: 30 },
-  statBox: { flex: 1, backgroundColor: 'rgba(255,255,255,0.03)', padding: 10, borderRadius: 16, alignItems: 'center' },
-  statVal: { color: '#fff', fontSize: 10, fontWeight: '900', textAlign: 'center' },
-  statLabel: { color: 'rgba(255,255,255,0.3)', fontSize: 7, fontWeight: '900', letterSpacing: 1, marginTop: 4 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 15 },
-  gridItem: { alignItems: 'center', gap: 10 },
-  iconContainer: { width: 60, height: 60, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
-  gridLockBadge: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    backgroundColor: '#FF3399',
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#0a0a19'
-  },
-  gridSoonBadge: { backgroundColor: '#00FF99', width: 28, height: 14, borderRadius: 7, top: -4, right: -6 },
-  gridSoonText: { color: '#030508', fontSize: 6, fontWeight: '900', letterSpacing: 0.5 },
-  itemLabel: { color: 'rgba(255,255,255,0.5)', fontSize: 9, fontWeight: '800', textAlign: 'center' },
-  sectionTitle: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 2, marginBottom: 20 },
-  settingGroup: { marginBottom: 30 },
-  settingLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 1, marginBottom: 15 },
-  pillRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  pill: { flex: 1, minWidth: '22%', height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.05)', justifyContent: 'center', alignItems: 'center' },
-  pillText: { color: '#fff', fontSize: 10, fontWeight: '900' },
-  nodesGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  nodeItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
-  },
-  nodeText: { fontSize: 8, fontWeight: '900', letterSpacing: 1 },
-  advancedBtn: { marginTop: 10, borderRadius: 20, overflow: 'hidden' },
-  advancedGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    paddingVertical: 16
-  },
-  advancedBtnText: { color: '#fff', fontSize: 12, fontWeight: '900', letterSpacing: 1 },
-  configItem: { flexDirection: 'row', alignItems: 'center', padding: 15, backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: 20, marginBottom: 10, gap: 15 },
-  configLabel: { flex: 1, fontSize: 12, fontWeight: '800' },
-  toggle: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#222' },
-  powerImpactText: { fontSize: 8, fontWeight: '900', letterSpacing: 1 },
-  efficiencyContainer: { height: 60, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0, 255, 204, 0.2)' },
-  efficiencyBlur: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  efficiencyValue: { color: '#00FFCC', fontSize: 24, fontWeight: '900' },
-  efficiencyLabel: { color: 'rgba(0, 255, 204, 0.4)', fontSize: 7, fontWeight: '900', letterSpacing: 1, marginTop: 2 },
-  vibeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  vibePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 20,
-    borderWidth: 1,
-    minWidth: '47%'
-  },
-  vibeDot: { width: 8, height: 8, borderRadius: 4 },
-  vibeLabel: { fontSize: 8, fontWeight: '900', letterSpacing: 1 },
-  sliderTrack: { height: 6, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 3, overflow: 'visible', marginVertical: 10 },
-  sliderFill: { height: '100%', borderRadius: 3 },
-  sliderThumb: {
-    position: 'absolute',
-    top: -7,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#fff',
-    borderWidth: 3,
-    marginLeft: -10
-  },
-  lockInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: 'rgba(0, 255, 204, 0.05)',
-    padding: 15,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 255, 204, 0.1)'
-  },
-  lockText: { color: '#00FFCC', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  presetPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
-  },
-  presetDot: { width: 12, height: 12, borderRadius: 6 },
-  presetLabel: { color: '#fff', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
-  auditBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingVertical: 18,
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: 24,
-    marginTop: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
-  },
-  auditBtnText: { color: '#fff', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
-  auditPulse: { width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
-  hardwareSummary: { marginTop: 30, padding: 20, backgroundColor: 'rgba(255,255,255,0.02)', borderRadius: 24, borderDashArray: [5, 5], borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
-  hardwareLabel: { color: 'rgba(255,255,255,0.3)', fontSize: 7, fontWeight: '900', letterSpacing: 2, marginBottom: 12 },
-  manifestRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  manifestText: { color: '#fff', fontSize: 7, fontWeight: '800', opacity: 0.6 },
-  sentientBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 25,
-    paddingVertical: 12,
-    backgroundColor: 'rgba(255,255,255,0.02)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.03)'
-  },
-  sentientText: { color: 'rgba(255,255,255,0.3)', fontSize: 7, fontWeight: '900', letterSpacing: 2 },
-  manifestFooter: { padding: 20, alignItems: 'center', borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.03)' },
-  footerText: { color: 'rgba(255,255,255,0.2)', fontSize: 7, fontWeight: '900', letterSpacing: 3 },
-  footerSub: { color: 'rgba(255,255,255,0.1)', fontSize: 6, fontWeight: '800', letterSpacing: 1, marginTop: 4 },
-  profileCard: { flexDirection: 'row', gap: 20, marginBottom: 30, backgroundColor: 'rgba(255,255,255,0.02)', padding: 20, borderRadius: 30 },
-  avatarWrapper: { width: 70, height: 70, position: 'relative' },
-  hubAvatar: { width: 70, height: 70, borderRadius: 35 },
-  statusRing: { ...StyleSheet.absoluteFillObject, borderRadius: 35, borderWidth: 2, margin: -4 },
-  profileInfo: { flex: 1, justifyContent: 'center' },
-  hubUsername: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 2 },
-  hubBio: { color: 'rgba(255,255,255,0.4)', fontSize: 8, fontWeight: '800', marginTop: 4 },
-  resonanceBar: { height: 4, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 2, marginTop: 12, overflow: 'hidden' },
-  resonanceFill: { height: '100%', borderRadius: 2 },
-  resonanceLabel: { color: 'rgba(255,255,255,0.2)', fontSize: 6, fontWeight: '900', letterSpacing: 1, marginTop: 6 },
-  ownerInput: {
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 12,
-    padding: 15,
-    color: '#fff',
-    fontSize: 14,
-    marginBottom: 10,
-    fontWeight: '600'
-  },
-  backBtn: {
-    padding: 10
-  },
-  eclipseContainer: {
-    marginTop: 15,
-    borderRadius: 20,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
-  },
-  eclipseBlur: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 15,
-    gap: 12,
-    backgroundColor: 'rgba(255,255,255,0.01)',
-  },
-  eclipseIcon: {
-    textShadowColor: 'rgba(0, 0, 0, 0.4)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 4,
-  },
-  eclipseTextContainer: {
-    flex: 1,
-  },
-  eclipseStatusText: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 1.5,
-  },
-  eclipseDetailsText: {
-    color: 'rgba(255,255,255,0.5)',
-    fontSize: 8,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  portalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    height: 60,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.08)'
-  },
-  portalHeaderTitle: {
-    color: '#00FFCC',
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 2
-  },
-  portalCloseBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    justifyContent: 'center',
-    alignItems: 'center'
-  },
-  portalWebviewContainer: {
-    flex: 1,
-    margin: 20,
-    borderRadius: 24,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(0, 255, 204, 0.2)',
-    backgroundColor: '#030206'
-  },
-  portalWebview: {
-    flex: 1,
-    backgroundColor: '#030206'
-  }
-});
 
 export default CommandHub;

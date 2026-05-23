@@ -1,9 +1,14 @@
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
 
-/** Internal live beta — owner + HoodTV test account only. */
+/**
+ * Live beta gate — owner, internal accounts, and TestFlight testers with
+ * `sentient_ui_beta` enabled on their profile (set via Supabase / OTA menu).
+ */
 export function canAccessLiveFeatures(user, profile) {
   const userId = user?.id ?? profile?.id;
   if (userId && userId === SYSTEM_SETTINGS.OWNER_ID) return true;
+
+  if (profile?.sentient_ui_beta === true) return true;
 
   const username = (profile?.username || '').toLowerCase();
   if (username === 'kendall' || username === 'hoodtv') return true;

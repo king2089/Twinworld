@@ -33,6 +33,9 @@ yarn-error.*
 # local env files
 .env*.local
 
+# Firebase iOS (use GoogleService-Info.plist.example + EAS file secret)
+GoogleService-Info.plist
+
 # typescript
 *.tsbuildinfo
 

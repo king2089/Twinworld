@@ -54,6 +54,7 @@ import GamerDashboard from '../screens/GamerDashboard';
 import TwinMapScreen from '../screens/TwinMapScreen';
 import TwinMapArenaScreen from '../screens/TwinMapArenaScreen';
 import TwinMapSubmitScreen from '../screens/TwinMapSubmitScreen';
+import TwinMapCrewsScreen from '../screens/TwinMapCrewsScreen';
 import GamerTournamentsScreen from '../screens/GamerTournamentsScreen';
 import OwnerScreen from '../screens/OwnerScreen';
 import SystemsStatusScreen from '../screens/SystemsStatusScreen';
@@ -390,11 +391,13 @@ const dimensionalShiftInterpolator = ({ current, next, layouts }) => {
 };
 
 const MainStack = () => {
-  const { isUpToDate, profile } = useAuthStore();
+  const { isUpToDate, profile, user } = useAuthStore();
   const { isDark } = useThemeStore();
   
   // Existing users skip the cinematic and route straight to MainTabs feed
-  const initialRoute = (profile || compareVersions(SOFTWARE_VERSION.version, "2.7.0") < 0) ? "MainTabs" : "NewExperience";
+  // New users see the cinematic (created within the last hour)
+  const isNewUser = user?.created_at && (Date.now() - new Date(user.created_at).getTime() < 60 * 60 * 1000);
+  const initialRoute = (profile && !isNewUser) || compareVersions(SOFTWARE_VERSION.version, "2.7.0") < 0 ? "MainTabs" : "NewExperience";
 
   return (
     <View style={{ flex: 1, backgroundColor: isDark ? '#000' : '#050816' }}>
@@ -445,6 +448,7 @@ const MainStack = () => {
         <Stack.Screen name="TwinMap" component={TwinMapScreen} options={{ presentation: 'fullScreenModal', animationEnabled: true }} />
         <Stack.Screen name="TwinMapArena" component={TwinMapArenaScreen} options={{ presentation: 'modal', animationEnabled: true }} />
         <Stack.Screen name="TwinMapSubmit" component={TwinMapSubmitScreen} options={{ presentation: 'modal', animationEnabled: true }} />
+        <Stack.Screen name="TwinMapCrews" component={TwinMapCrewsScreen} options={{ presentation: 'modal', animationEnabled: true }} />
         <Stack.Screen name="GamerTournaments" component={GamerTournamentsScreen} />
         <Stack.Screen
           name="AIGameForge"
@@ -489,7 +493,10 @@ const MainStack = () => {
   );
 };
 
+import { useEconomicSetup } from '../hooks/useEconomicSetup';
+
 const AppNavigator = () => {
+  useEconomicSetup();
   const session = useAuthStore(state => state?.session);
   const loading = useAuthStore(state => state?.loading ?? false);
   const isOnboarded = useAuthStore(state => state?.isOnboarded);

@@ -16,7 +16,8 @@ import {
   Modal,
   Alert,
   useWindowDimensions,
-  Share
+  Share,
+  Animated as RNAnimated
 } from 'react-native';
 import Animated, { 
   useSharedValue, 
@@ -34,25 +35,27 @@ import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../store/useAuthStore';
 import { useVideoStore } from '../store/useVideoStore';
+import { useWalletStore } from '../store/useWalletStore';
+import { FEED_GIFTS } from '../config/coinPacks';
+import { economicService } from '../services/economicService';
 import { supabase } from '../utils/supabase';
-import { paymentService } from '../services/paymentService';
+import { useNavigation } from '@react-navigation/native';
+import { COIN_PACKS } from '../config/coinPacks';
 import { useStripe } from '@stripe/stripe-react-native';
-import { notificationService } from '../services/notificationService';
 
-const GIFTS = [
-  { id: 'rose', name: 'Aura Rose', price: 1, icon: 'flower-tulip-outline', color: '#FF3399' },
-  { id: 'heart', name: 'Pulse Heart', price: 5, icon: 'heart-pulse', color: '#FF4444' },
-  { id: 'fire', name: 'Vibe Fire', price: 10, icon: 'fire-circle', color: '#FFCC00' },
-  { id: 'diamond', name: 'Quantum Diamond', price: 50, icon: 'diamond-stone', color: '#00CCFF' },
-  { id: 'rocket', name: 'Neural Rocket', price: 100, icon: 'rocket-launch-outline', color: '#7B2FFF' },
-];
+const GIFTS = FEED_GIFTS;
 
 const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId, onCommentAdded }) => {
   const { width, height } = useWindowDimensions();
+  const navigation = useNavigation();
   const { colors, isDark } = useTheme();
   const { user, profile } = useAuthStore();
-  const { initPaymentSheet, presentPaymentSheet } = useStripe();
+  const coins = useWalletStore((s) => s?.coins ?? 0);
+  const sendGift = useWalletStore((s) => s?.sendGift);
+  const fetchWallet = useWalletStore((s) => s?.fetchWallet);
+  const { purchaseCoins } = useWalletStore();
   const { fetchComments, addComment, deleteComment, updateComment, likeComment, unlikeComment, addReply, deleteVideo } = useVideoStore();
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
   
   const [comments, setComments] = React.useState([]);
   const [loading, setLoading] = React.useState(false);
@@ -62,9 +65,70 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
   const [editText, setEditText] = React.useState('');
   const [replyingTo, setReplyingTo] = React.useState(null);
   const [likedComments, setLikedComments] = React.useState(new Set());
-  const [walletBalance, setWalletBalance] = React.useState(0);
   const [giftingLoading, setGiftingLoading] = React.useState(false);
   const [currentType, setCurrentType] = React.useState(type);
+
+  const [animationGift, setAnimationGift] = React.useState(null);
+  const scaleAnim = React.useRef(new RNAnimated.Value(0.3)).current;
+  const pulseAnim = React.useRef(new RNAnimated.Value(0.8)).current;
+  const fadeAnim = React.useRef(new RNAnimated.Value(1)).current;
+  const floatAnim = React.useRef(new RNAnimated.Value(0)).current;
+  const textFadeAnim = React.useRef(new RNAnimated.Value(0)).current;
+  const textTranslateAnim = React.useRef(new RNAnimated.Value(10)).current;
+
+  const triggerSentAnimation = (gift) => {
+    setAnimationGift(gift);
+    scaleAnim.setValue(0.3);
+    pulseAnim.setValue(0.8);
+    fadeAnim.setValue(1);
+    floatAnim.setValue(0);
+    textFadeAnim.setValue(0);
+    textTranslateAnim.setValue(10);
+
+    RNAnimated.parallel([
+      RNAnimated.spring(scaleAnim, {
+        toValue: 1,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      RNAnimated.timing(pulseAnim, {
+        toValue: 1.6,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+      RNAnimated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+      RNAnimated.timing(floatAnim, {
+        toValue: -50,
+        duration: 1200,
+        useNativeDriver: true,
+      }),
+      RNAnimated.sequence([
+        RNAnimated.delay(300),
+        RNAnimated.parallel([
+          RNAnimated.timing(textFadeAnim, {
+            toValue: 1,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          RNAnimated.timing(textTranslateAnim, {
+            toValue: 0,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+        ])
+      ])
+    ]).start(() => {
+      setTimeout(() => {
+        setAnimationGift(null);
+        onClose();
+      }, 800);
+    });
+  };
 
   useEffect(() => {
     setCurrentType(type);
@@ -112,7 +176,7 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
       );
     } else if (action === 'gift') {
       setCurrentType('gifts');
-      fetchWalletBalance();
+      if (user?.id) fetchWallet?.(user.id);
     }
   };
 
@@ -149,69 +213,106 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
       };
     }
     
-    if (visible && currentType === 'gifts') {
-      fetchWalletBalance();
+    if (visible && currentType === 'gifts' && user?.id) {
+      fetchWallet(user.id);
     }
-  }, [visible, videoId, currentType, type]);
+  }, [visible, videoId, currentType, type, user?.id, fetchWallet]);
 
-  const fetchWalletBalance = async () => {
+  const attemptRecharge = async (pack) => {
     try {
-      // Siphoning real balance from neural wallet manifest
-      setWalletBalance(user?.wallet_balance || 0); 
-    } catch (err) {
-      console.error('Error fetching balance:', err);
+      const rechargeResult = await economicService.recharge({
+        userId: user.id,
+        pack,
+        purchaseCoins,
+        stripe: { initPaymentSheet, presentPaymentSheet },
+      });
+
+      if (rechargeResult.success) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Alert.alert('Recharge Successful', `You manifested ${pack.coins} Twin Coins!`);
+      }
+    } catch (e) {
+      Alert.alert('Recharge Failed', e.message || 'Could not process payment inline.');
     }
   };
 
-  const handleSendGift = async (gift) => {
-    if (!user || !videoOwnerId) return;
+  const attemptRechargeAndSend = async (gift) => {
+    const pack = COIN_PACKS.find(p => p.coins >= gift.price) || COIN_PACKS[0];
+
+    try {
+      const rechargeResult = await economicService.recharge({
+        userId: user.id,
+        pack,
+        purchaseCoins,
+        stripe: { initPaymentSheet, presentPaymentSheet },
+      });
+
+      if (rechargeResult.canceled) return;
+
+      if (rechargeResult.success) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        handleSendGift(gift, true);
+      }
+    } catch (e) {
+      Alert.alert('Recharge Failed', e.message || 'Could not process payment inline.');
+    }
+  };
+
+  const goRecharge = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    Alert.alert(
+      'Quick Recharge',
+      'Select a Twin Coin pack to recharge instantly without leaving the feed.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: `100 TC ($0.99)`, onPress: () => attemptRecharge(COIN_PACKS[0]) },
+        { text: `500 TC ($4.99)`, onPress: () => attemptRecharge(COIN_PACKS[1]) },
+      ]
+    );
+  };
+
+  const handleSendGift = async (gift, isRetry = false) => {
+    if (!user?.id || !videoOwnerId) return;
 
     try {
       setGiftingLoading(true);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      
-      const response = await paymentService.sendGift(videoOwnerId, gift.id, gift.price);
-      
-      if (response.error) throw new Error(response.error);
 
-      if (response.clientSecret) {
-        const { error: initError } = await initPaymentSheet({
-          paymentIntentClientSecret: response.clientSecret,
-          merchantDisplayName: 'Twin World',
-          appearance: {
-            colors: {
-              primary: '#FF3399',
-              background: '#000000',
-              componentBackground: '#111111',
-              componentText: '#ffffff',
-              secondaryText: '#999999',
-              placeholderText: '#444444',
-            }
-          }
-        });
+      const result = await economicService.sendGift({
+        senderId: user.id,
+        receiverId: videoOwnerId,
+        coinAmount: gift.price,
+        giftName: gift.name,
+        sendGiftFn: sendGift,
+        currentCoins: coins,
+      });
 
-        if (initError) throw initError;
-
-        const { error: presentError } = await presentPaymentSheet();
-        if (presentError) {
-          if (presentError.code !== 'Canceled') throw presentError;
-          return;
-        }
+      if (result.needsRecharge) {
+        const suggestedPack = COIN_PACKS.find(p => p.coins >= gift.price) || COIN_PACKS[0];
+        Alert.alert(
+          'Neural Balance Low',
+          `You need Twin Coins to send this vibration. Quick recharge ${suggestedPack.coins} Coins for $${suggestedPack.price}?`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: `Buy for $${suggestedPack.price}`, onPress: () => attemptRechargeAndSend(gift) },
+          ],
+        );
+        return;
       }
 
-      if (!response.clientSecret) {
-        setWalletBalance(prev => prev - gift.price);
+      if (!result.success) {
+        throw new Error(result.error || 'Gift failed');
       }
-      
+
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      
-      // Push notification handled by database trigger: trg_on_gift_notify
-
-      Alert.alert('Gift Transmitted!', `${gift.name} has been synchronized with the creator's frequency.`);
-      onClose();
+      if (!isRetry) {
+        triggerSentAnimation(gift);
+      } else {
+        onClose();
+      }
     } catch (err) {
       console.error('Gifting error:', err);
-      Alert.alert('Neural Failure', err.message || 'Failed to transmit gift. Please try again.');
+      Alert.alert('Neural Failure', err.message || 'Failed to transmit gift.');
     } finally {
       setGiftingLoading(false);
     }
@@ -429,7 +530,7 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
                  <View style={styles.flex}>
                    <View style={styles.giftHeader}>
                      <Text style={[styles.balanceLabel, { color: colors.textMuted }]}>{i18n.t('your_balance')}</Text>
-                     <Text style={[styles.balanceValue, { color: '#00CCFF' }]}>${walletBalance.toFixed(2)}</Text>
+                     <Text style={[styles.balanceValue, { color: '#00CCFF' }]}>{coins.toLocaleString()} TC</Text>
                    </View>
                    <ScrollView contentContainerStyle={styles.giftScroll}>
                      <View style={styles.giftGrid}>
@@ -440,13 +541,13 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
                            </LinearGradient>
                            <Text style={[styles.giftName, { color: '#fff' }]}>{gift.name}</Text>
                            <View style={styles.giftPriceRow}>
-                             <Ionicons name="flash" size={12} color="#FFCC00" /><Text style={styles.giftPrice}>${gift.price}</Text>
+                             <Ionicons name="flash" size={12} color="#FFCC00" /><Text style={styles.giftPrice}>{gift.price} TC</Text>
                            </View>
                          </TouchableOpacity>
                        ))}
                      </View>
                    </ScrollView>
-                   <TouchableOpacity style={styles.rechargeBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onClose(); }}>
+                   <TouchableOpacity style={styles.rechargeBtn} onPress={goRecharge}>
                      <Text style={styles.rechargeBtnText}>{i18n.t('recharge_wallet')}</Text>
                    </TouchableOpacity>
                  </View>
@@ -521,6 +622,28 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
           </BlurView>
         </Animated.View>
       </View>
+      {animationGift && (
+        <View style={styles.animationOverlay}>
+          <BlurView intensity={90} tint="dark" style={styles.animationBlur}>
+            <View style={styles.animationContent}>
+              <RNAnimated.View style={[styles.glowRing, { transform: [{ scale: pulseAnim }], opacity: fadeAnim }]} />
+              
+              <RNAnimated.View style={[styles.animatedIconBox, { transform: [{ translateY: floatAnim }, { scale: scaleAnim }] }]}>
+                <LinearGradient colors={[animationGift.color + '55', animationGift.color + '22']} style={styles.animatedIconGradient}>
+                  <MaterialCommunityIcons name={animationGift.icon} size={64} color={animationGift.color} />
+                </LinearGradient>
+              </RNAnimated.View>
+
+              <RNAnimated.View style={{ opacity: textFadeAnim, transform: [{ translateY: textTranslateAnim }] }}>
+                <Text style={styles.successTitle}>TRANSMITTED!</Text>
+                <Text style={styles.successSubtitle}>
+                  {animationGift.name} ({animationGift.price} TC)
+                </Text>
+              </RNAnimated.View>
+            </View>
+          </BlurView>
+        </View>
+      )}
     </Modal>
   );
 };
@@ -572,7 +695,71 @@ const styles = StyleSheet.create({
   menuIconContainer: { width: 48, height: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center', marginRight: 16 },
   menuOptionText: { flex: 1 },
   menuOptionLabel: { fontSize: 15, fontWeight: '900', letterSpacing: 0.5, marginBottom: 4 },
-  menuOptionDesc: { fontSize: 12, opacity: 0.8 }
+  menuOptionDesc: { fontSize: 12, opacity: 0.8 },
+  animationOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 9999,
+  },
+  animationBlur: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  animationContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+  },
+  glowRing: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  animatedIconBox: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+    shadowColor: '#fff',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 15,
+    elevation: 8,
+  },
+  animatedIconGradient: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.25)',
+  },
+  successTitle: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: 3,
+    textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
+  },
+  successSubtitle: {
+    color: 'rgba(255, 255, 255, 0.7)',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 8,
+  },
 });
 
 export default EngagementSheet;

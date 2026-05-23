@@ -41,7 +41,7 @@ export const TWIN_MAP_FEATURE_PROGRESS = {
   artistBroadcast: 10,
   creatorsTerritory: 15,
   artistsTerritory: 10,
-  crewsSoon: 5,
+  crews: 12,
   monetization: 10,
   admin: 5,
   notifications: 5,

@@ -30,6 +30,7 @@ import * as Haptics from 'expo-haptics';
 import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../store/useAuthStore';
 import { twinMapService } from '../services/twinMapService';
+import { mapCrewService } from '../services/mapCrewService';
 import TwinMapTerritorySheet, { withAlpha } from '../components/TwinMapTerritorySheet';
 import {
   TWIN_MAP_DEFAULT_REGION,
@@ -44,6 +45,7 @@ import {
   canParticipateCreatorMap,
 } from '../utils/twinMapAccess';
 import { isExpoLocationAvailable, resolveMapCenterRegion } from '../utils/safeLocation';
+import { territoryColorForProfile } from '../utils/territoryColor';
 
 const LAYER_OPTIONS = [
   { id: TWIN_MAP_LAYERS.ALL, label: 'ALL' },
@@ -91,6 +93,7 @@ const TwinMapScreen = ({ navigation, route }) => {
   const { vibe } = useTheme();
   const user = useAuthStore((s) => s?.user);
   const profile = useAuthStore((s) => s?.profile);
+  const setProfilePatch = useAuthStore((s) => s?.updateProfile);
   const hasAccess = useMemo(() => canAccessTwinMapBeta(user, profile), [user, profile]);
   const isAdmin = useMemo(() => canAdminTwinMap(user, profile), [user, profile]);
   const canClaimCreator = useMemo(() => canParticipateCreatorMap(profile), [profile]);
@@ -106,6 +109,10 @@ const TwinMapScreen = ({ navigation, route }) => {
   const [selectedArenaId, setSelectedArenaId] = useState(null);
   const [selectedBlock, setSelectedBlock] = useState(null);
   const [claimingBlock, setClaimingBlock] = useState(false);
+  const [linkingCrew, setLinkingCrew] = useState(false);
+  const [savingColor, setSavingColor] = useState(false);
+  const [claimColor, setClaimColor] = useState(null);
+  const [myCrewModes, setMyCrewModes] = useState({ creator: false, artist: false });
   const [mapRegion, setMapRegion] = useState(TWIN_MAP_DEFAULT_REGION);
   const [locationGranted, setLocationGranted] = useState(false);
   const hasDeviceLocation = isExpoLocationAvailable();
@@ -135,12 +142,56 @@ const TwinMapScreen = ({ navigation, route }) => {
     }
   }, []);
 
+  const loadMyCrews = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const rows = await mapCrewService.fetchMyMemberships(user.id);
+      const active = rows.filter((r) => r.crew?.is_active);
+      setMyCrewModes({
+        creator: active.some((r) => r.crew?.territory_mode === TWIN_MAP_TERRITORY_MODES.CREATOR),
+        artist: active.some((r) => r.crew?.territory_mode === TWIN_MAP_TERRITORY_MODES.ARTIST),
+      });
+    } catch (_) {
+      setMyCrewModes({ creator: false, artist: false });
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    setClaimColor(territoryColorForProfile(profile, user?.id));
+  }, [profile?.map_territory_color, profile?.id, user?.id]);
+
+  const handleSelectClaimColor = useCallback(async (hex) => {
+    setClaimColor(hex);
+    setSavingColor(true);
+    Haptics.selectionAsync();
+    try {
+      const saved = await twinMapService.setTerritoryColor(hex);
+      setClaimColor(saved);
+      await setProfilePatch?.({ map_territory_color: saved });
+      const blocks = await twinMapService.fetchTerritoryBlocks();
+      setTerritories(blocks);
+      if (selectedBlock?.claimed_by === user?.id) {
+        const updated = blocks.find((t) => t.id === selectedBlock.id);
+        if (updated) setSelectedBlock(updated);
+      }
+    } catch (e) {
+      Alert.alert('Color sync failed', e.message);
+      setClaimColor(territoryColorForProfile(profile, user?.id));
+    } finally {
+      setSavingColor(false);
+    }
+  }, [profile, user?.id, selectedBlock, setProfilePatch]);
+
   useEffect(() => {
     if (!hasAccess) return;
     loadMap();
-    const unsub = twinMapService.subscribeMapUpdates(() => loadMap());
+    loadMyCrews();
+    const unsub = twinMapService.subscribeMapUpdates(() => {
+      loadMap();
+      loadMyCrews();
+    });
     return unsub;
-  }, [hasAccess, loadMap]);
+  }, [hasAccess, loadMap, loadMyCrews]);
 
   useEffect(() => {
     if (!hasAccess) return;
@@ -247,7 +298,7 @@ const TwinMapScreen = ({ navigation, route }) => {
       setSelectedBlock(null);
       Alert.alert(
         'Territory claimed',
-        `Your block is live in ${block.territory_mode === 'creator' ? 'Creators' : 'Artists'} Territory — color ${previewColor}. Crew wars unlock next.`,
+        `Your block is live in ${block.territory_mode === 'creator' ? 'Creators' : 'Artists'} Territory — color ${previewColor}. Link it to your crew from the block sheet.`,
       );
     } catch (e) {
       Alert.alert('Claim failed', e.message);
@@ -298,6 +349,30 @@ const TwinMapScreen = ({ navigation, route }) => {
 
   const canClaimSelected =
     selectedBlock?.territory_mode === TWIN_MAP_TERRITORY_MODES.CREATOR ? canClaimCreator : canClaimArtist;
+
+  const hasCrewForSelected = selectedBlock
+    ? selectedBlock.territory_mode === TWIN_MAP_TERRITORY_MODES.CREATOR
+      ? myCrewModes.creator
+      : myCrewModes.artist
+    : false;
+
+  const handleLinkBlockToCrew = async (block) => {
+    setLinkingCrew(true);
+    try {
+      await twinMapService.assignBlockToCrew(block.id);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const blocks = await twinMapService.fetchTerritoryBlocks();
+      setTerritories(blocks);
+      const updated = blocks.find((t) => t.id === block.id);
+      if (updated) setSelectedBlock(updated);
+      loadMyCrews();
+      Alert.alert('Crew linked', 'This block now counts toward your crew heat score.');
+    } catch (e) {
+      Alert.alert('Link failed', e.message);
+    } finally {
+      setLinkingCrew(false);
+    }
+  };
 
   if (!hasAccess) {
     return (
@@ -355,9 +430,9 @@ const TwinMapScreen = ({ navigation, route }) => {
               <Polygon
                 key={`poly-${block.id}`}
                 coordinates={territoryPolygonCoords(block)}
-                fillColor={withAlpha(block.claim_color, 0.38)}
-                strokeColor={block.claim_color}
-                strokeWidth={2}
+                fillColor={withAlpha(block.crew?.crew_color || block.claim_color, 0.38)}
+                strokeColor={block.crew?.crew_color || block.claim_color}
+                strokeWidth={block.crew_id ? 3 : 2}
                 tappable
                 onPress={() => focusBlock(block)}
               />
@@ -464,16 +539,14 @@ const TwinMapScreen = ({ navigation, route }) => {
           <TouchableOpacity
             style={styles.crewsBanner}
             activeOpacity={0.85}
-            onPress={() =>
-              Alert.alert(
-                'Map Crews — Coming Soon',
-                'Form crews to control multiple blocks, split territory revenue, and wage crew wars on the map. The foundation is live — crews drop in the next Twin Map update.',
-              )
-            }
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              navigation.navigate('TwinMapCrews');
+            }}
           >
             <BlurView intensity={35} tint="dark" style={styles.crewsBlur}>
               <MaterialCommunityIcons name="account-group" size={18} color="#FFD700" />
-              <Text style={styles.crewsText}>MAP CREWS — COMING SOON · TEAM TERRITORY REVENUE</Text>
+              <Text style={styles.crewsText}>MAP CREWS · CHARTER · JOIN · LINK BLOCKS</Text>
               <Ionicons name="chevron-forward" size={14} color="#FFD700" />
             </BlurView>
           </TouchableOpacity>
@@ -607,8 +680,15 @@ const TwinMapScreen = ({ navigation, route }) => {
         userId={user?.id}
         canClaim={canClaimSelected}
         claiming={claimingBlock}
+        linkingCrew={linkingCrew}
+        savingColor={savingColor}
+        hasCrewForMode={hasCrewForSelected}
+        claimColor={claimColor}
+        onSelectClaimColor={handleSelectClaimColor}
         onClose={() => setSelectedBlock(null)}
         onClaim={handleClaimBlock}
+        onLinkCrew={handleLinkBlockToCrew}
+        onOpenCrews={() => navigation.navigate('TwinMapCrews')}
         onViewProfile={() => {
           if (selectedBlock?.owner?.id) {
             navigation.navigate('UserProfile', { userId: selectedBlock.owner.id });

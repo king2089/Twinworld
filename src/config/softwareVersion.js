@@ -7,16 +7,18 @@ export const SOFTWARE_VERSION = {
   version: "2.9.8",
   codename: "GAME_HUB_2_0_9",
   min_supported_version: "2.9.0",
-  release_date: "2026-05-22",
+  release_date: "2026-05-23",
   manifest: {
     branch: "production",
-    hash: "game_hub_v209_app_v298",
+    hash: "game_hub_v209_app_v298_sync",
     features: [
       "Game Hub v2.0.9 — tournaments, forge, gifting deck",
       "AI Game Forge full-screen chat + GPT-5.5 compile",
       "Command Center AI twin pipeline & Tools hub wiring",
       "Unified Monetization Hub & Ledger Grid",
-      "Virtual Creator Debit Cards & Applications"
+      "Virtual Creator Debit Cards & Applications",
+      "Dynamic Gifting Sync & Premium Animations",
+      "Node Capability 30-Day Lock Gate"
     ]
   }
 };
@@ -70,8 +72,8 @@ export const CODENAME_MAP = {
 export const RECENT_UPDATES = [
   {
     version: "2.9.8",
-    title: "Game Hub v2.0.9",
-    desc: "THE HUB upgraded to v2.0.9 with full-screen AI Game Forge chat, GPT-5.5 dimension compile, and Command Center AI Tools wiring.",
+    title: "Game Hub & Gifting Sync",
+    desc: "THE HUB upgraded to v2.0.9 with AI Game Forge chat. Features multi-mode community gifting synchronization, premium checkout overlays, and enforced 30-day node capability locks.",
     color: "#FF3399",
     icon: "gamepad-variant",
     release_notes: {
@@ -79,7 +81,9 @@ export const RECENT_UPDATES = [
         { title: "Game Hub v2.0.9", desc: "Gamer dashboard, tournaments, gifting, and forge entry unified under THE HUB.", icon: "gamepad-variant" },
         { title: "AI Game Forge Chat", desc: "Full-screen conversational forge with + menu for photo & FBX uploads.", icon: "robot" },
         { title: "GPT-5.5 Compile", desc: "Server-side OpenAI Responses with high reasoning; local keyword fallback.", icon: "brain" },
-        { title: "Command Center AI", desc: "Manifest Twin, Studio, AI Tools, and HeyGen summon pipeline in hub & config.", icon: "view-dashboard" }
+        { title: "Command Center AI", desc: "Manifest Twin, Studio, AI Tools, and HeyGen summon pipeline in hub & config.", icon: "view-dashboard" },
+        { title: "Dynamic Gifting Sync", desc: "Community/fan rewards dynamically synced to active mode stats balance (Blogger, Artist, Creator, Gamer) with custom premium animations.", icon: "gift" },
+        { title: "Node Capability Lock", desc: "30-day cooldown lock on active mode deselect and selection.", icon: "lock" }
       ]
     }
   },
@@ -266,4 +270,4 @@ export const getVersionCodename = (version) => {
   return CODENAME_MAP[version] || 'UNKNOWN_DIMENSION';
 };
 
-export { getNeuralCapabilities, getNeuralStatus } from './neuralConfig';
+// Exports removed to break require cycle. Import directly from neuralConfig.js instead.

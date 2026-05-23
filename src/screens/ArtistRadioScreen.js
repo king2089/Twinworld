@@ -9,7 +9,8 @@ import {
   Image, 
   Animated,
   StatusBar,
-  FlatList
+  FlatList,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,6 +22,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
 import { useRadioStore } from '../store/useRadioStore';
 import { useWalletStore } from '../store/useWalletStore';
+import { economicService } from '../services/economicService';
 import GiftParticleBloom from '../components/GiftParticleBloom';
 import QuickGiftStrip from '../components/QuickGiftStrip';
 import * as ExpoAudio from 'expo-audio';
@@ -277,34 +279,49 @@ const ArtistRadioMainScreen = ({ navigation }) => {
   // Handle sending a gift from the tray
   const handleSendGift = async (gift) => {
     if (!user) return;
-    const { sendGift } = useWalletStore.getState();
-    try {
-      const creatorId = activeTrack?.artist_id || null;
-      const success = await sendGift(user.id, creatorId, gift.price, gift.name || gift.id);
-      if (success) {
-        // Broadcast gift over WS to all radio listeners
-        try {
-          await supabase.channel('twin-radio-global').send({
-            type: 'broadcast',
-            event: 'vibe_gift',
-            payload: {
-              name: gift.id,
-              color: gift.color,
-              sender: user.id,
-            }
-          });
-        } catch (wsErr) {
-          console.log('[Twin Radio] Gift broadcast skipped:', wsErr.message);
-        }
+    const creatorId = activeTrack?.artist_id;
+    if (!creatorId) return;
 
-        // Local bloom immediately
-        spawnBloom(gift.color);
-        flashGiftNotif(gift.id, gift.color);
-        setShowGiftTray(false);
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const { sendGift, coins } = useWalletStore.getState();
+    try {
+      const result = await economicService.sendGift({
+        senderId: user.id,
+        receiverId: creatorId,
+        coinAmount: gift.price,
+        giftName: gift.name || gift.id,
+        sendGiftFn: sendGift,
+        currentCoins: coins,
+      });
+
+      if (result.needsRecharge) {
+        Alert.alert('Insufficient Twin Coins', 'Recharge to tip this artist.', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Recharge', onPress: () => navigation?.navigate?.('CoinStore') },
+        ]);
+        return;
       }
+
+      if (!result.success) {
+        throw new Error(result.error || 'Gift failed');
+      }
+
+      try {
+        await supabase.channel('twin-radio-global').send({
+          type: 'broadcast',
+          event: 'vibe_gift',
+          payload: { name: gift.id, color: gift.color, sender: user.id },
+        });
+      } catch (wsErr) {
+        console.log('[Twin Radio] Gift broadcast skipped:', wsErr.message);
+      }
+
+      spawnBloom(gift.color);
+      flashGiftNotif(gift.id, gift.color);
+      setShowGiftTray(false);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
       console.log('[Twin Radio] Gift send error:', e.message);
+      Alert.alert('Gift failed', e.message);
     }
   };
 

@@ -27,11 +27,18 @@ export default function NewScreen() {
   const navigation = useNavigation();
   const { newUIEnabled } = useQuantumSync(profile);
 
-  // Instantly skip entering domain if returning/existing profile is detected
+  // Instantly skip entering domain if returning/existing profile is detected, unless they are a brand new user
   useEffect(() => {
+    const isNewUser = profile?.onboarded_at ? (Date.now() - new Date(profile.onboarded_at).getTime() < 60 * 60 * 1000) : false;
+    // Fallback: check profile.updated_at if onboarded_at doesn't exist, though it's less accurate over time.
+    // Actually, we can use useAuthStore(state => state.user) to check user created_at, but we only have profile here. Let's pull user.
     if (profile) {
-      console.log('[NewScreen] Existing profile detected. Bypassing cinematic domain entry, routing directly to feed.');
-      navigation.replace('MainTabs');
+      const user = useAuthStore.getState().user;
+      const userIsNew = user?.created_at && (Date.now() - new Date(user.created_at).getTime() < 60 * 60 * 1000);
+      if (!userIsNew) {
+        console.log('[NewScreen] Existing profile detected. Bypassing cinematic domain entry, routing directly to feed.');
+        navigation.replace('MainTabs');
+      }
     }
   }, [profile]);
 

@@ -4,6 +4,8 @@ import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { TWIN_MAP_TERRITORY_MODES } from '../config/twinMapConfig';
+import CrewLogo from './CrewLogo';
+import TerritoryColorPicker from './TerritoryColorPicker';
 import { territoryColorForProfile, withAlpha } from '../utils/territoryColor';
 
 const TwinMapTerritorySheet = ({
@@ -12,9 +14,16 @@ const TwinMapTerritorySheet = ({
   userId,
   canClaim,
   claiming,
+  linkingCrew,
+  savingColor,
+  hasCrewForMode,
+  claimColor,
+  onSelectClaimColor,
   onClose,
   onClaim,
+  onLinkCrew,
   onViewProfile,
+  onOpenCrews,
 }) => {
   if (!block) return null;
 
@@ -23,7 +32,8 @@ const TwinMapTerritorySheet = ({
   const territoryLabel = isCreator ? 'CREATORS TERRITORY' : 'ARTISTS TERRITORY';
   const isMine = block.claimed_by === userId;
   const isOpen = !block.claimed_by;
-  const previewColor = territoryColorForProfile(profile, userId);
+  const previewColor = claimColor || territoryColorForProfile(profile, userId);
+  const showColorPicker = (isOpen && canClaim) || isMine;
 
   return (
     <View style={styles.wrap}>
@@ -49,15 +59,54 @@ const TwinMapTerritorySheet = ({
         ) : (
           <View style={styles.openBox}>
             <MaterialCommunityIcons name="grid" size={28} color={accent} />
-            <Text style={styles.openText}>Open block — claim it with your unique color.</Text>
+            <Text style={styles.openText}>Open block — claim it with your color.</Text>
             <View style={[styles.previewSwatch, { backgroundColor: previewColor }]} />
             <Text style={styles.previewHint}>Your color: {previewColor}</Text>
           </View>
         )}
 
+        {showColorPicker && onSelectClaimColor && (
+          <TerritoryColorPicker
+            value={previewColor}
+            onSelect={onSelectClaimColor}
+            accent={accent}
+            compact
+          />
+        )}
+        {savingColor && (
+          <Text style={styles.savingColorHint}>Syncing color across your blocks…</Text>
+        )}
+
+        {block.crew ? (
+          <View style={styles.crewRow}>
+            <CrewLogo
+              logoUrl={block.crew.logo_url}
+              fallbackColor={block.crew.crew_color || accent}
+              size={32}
+            />
+            <Text style={styles.crewLabel}>
+              CREW · {block.crew.name}{block.crew.tag ? ` #${block.crew.tag}` : ''}
+            </Text>
+          </View>
+        ) : null}
+
         <Text style={styles.monetize}>
-          Territory blocks unlock new monetization: crew revenue splits, sponsored tiles, and arena multipliers (rolling out).
+          Territory blocks unlock crew revenue splits, sponsored tiles, and arena multipliers.
         </Text>
+
+        {isMine && hasCrewForMode && !block.crew_id && onLinkCrew && (
+          <TouchableOpacity style={styles.crewLinkBtn} disabled={linkingCrew} onPress={() => onLinkCrew(block)}>
+            <Text style={styles.crewLinkText}>
+              {linkingCrew ? 'LINKING…' : 'LINK BLOCK TO YOUR CREW'}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {isMine && !hasCrewForMode && onOpenCrews && (
+          <TouchableOpacity style={styles.crewJoinBtn} onPress={onOpenCrews}>
+            <Text style={styles.crewJoinText}>CHARTER OR JOIN A MAP CREW</Text>
+          </TouchableOpacity>
+        )}
 
         {isOpen && canClaim && (
           <TouchableOpacity style={styles.claimBtn} disabled={claiming} onPress={() => onClaim(block, previewColor)}>
@@ -130,6 +179,7 @@ const styles = StyleSheet.create({
   openText: { color: 'rgba(255,255,255,0.7)', fontSize: 13, textAlign: 'center', lineHeight: 18 },
   previewSwatch: { width: 48, height: 48, borderRadius: 10, marginTop: 6, borderWidth: 2, borderColor: '#fff' },
   previewHint: { color: 'rgba(255,255,255,0.45)', fontSize: 11, fontWeight: '700' },
+  savingColorHint: { color: 'rgba(255,255,255,0.45)', fontSize: 10, textAlign: 'center', marginBottom: 8 },
   monetize: {
     color: 'rgba(0,255,153,0.85)',
     fontSize: 11,
@@ -137,6 +187,30 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     textAlign: 'center',
   },
+  crewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,215,0,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,215,0,0.2)',
+  },
+  crewLabel: { color: '#FFD700', fontSize: 12, fontWeight: '800', flex: 1 },
+  crewLinkBtn: {
+    marginBottom: 12,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,215,0,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,215,0,0.35)',
+    alignItems: 'center',
+  },
+  crewLinkText: { color: '#FFD700', fontSize: 11, fontWeight: '900', letterSpacing: 1 },
+  crewJoinBtn: { marginBottom: 12, alignItems: 'center' },
+  crewJoinText: { color: 'rgba(255,215,0,0.85)', fontSize: 11, fontWeight: '800' },
   claimBtn: { borderRadius: 14, overflow: 'hidden', marginBottom: 10 },
   claimGradient: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 14 },
   claimText: { color: '#fff', fontWeight: '900', fontSize: 12, letterSpacing: 1.5 },

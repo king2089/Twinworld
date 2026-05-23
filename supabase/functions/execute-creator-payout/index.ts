@@ -51,7 +51,7 @@ serve(async (req) => {
 
     const { data: profile, error: profileError } = await supabaseUser
       .from('profiles')
-      .select('stripe_connect_id, payouts_enabled, stripe_details_submitted')
+      .select('stripe_connect_id, payouts_enabled, stripe_details_submitted, artist_mode_active, creator_mode_active, gamer_mode_active, blogger_mode_active')
       .eq('id', user.id)
       .single()
 
@@ -74,8 +74,14 @@ serve(async (req) => {
     }
 
     const totalDebit = amount + Math.max(0, fee)
+    
+    let activeTable = 'blogger_stats'
+    if (profile.artist_mode_active) activeTable = 'artist_stats'
+    else if (profile.creator_mode_active) activeTable = 'creator_stats'
+    else if (profile.gamer_mode_active) activeTable = 'gamer_stats'
+
     const { data: stats } = await supabaseAdmin
-      .from('blogger_stats')
+      .from(activeTable)
       .select('current_balance')
       .eq('user_id', user.id)
       .maybeSingle()
@@ -143,7 +149,7 @@ serve(async (req) => {
     }
 
     const { data: ledgerSuccess, error: rpcError } = await supabaseAdmin.rpc(
-      'withdraw_blogger_earnings',
+      'withdraw_active_mode_earnings',
       {
         p_user_id: user.id,
         p_amount: amount,

@@ -30,6 +30,8 @@ function ensureMapChannel() {
       { event: '*', schema: 'public', table: 'map_territory_blocks' },
       broadcastMapChange,
     )
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'map_crews' }, broadcastMapChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'map_crew_members' }, broadcastMapChange)
     .subscribe();
 }
 
@@ -110,7 +112,8 @@ export const twinMapService = {
         center_lat, center_lng, half_lat, half_lng,
         claimed_by, claim_color, crew_id, heat_score, claimed_at,
         region:map_regions(id, slug, name, accent_color),
-        owner:profiles!claimed_by(id, username, avatar_url)
+        owner:profiles!claimed_by(id, username, avatar_url),
+        crew:map_crews(id, name, tag, crew_color, logo_url, territory_mode)
       `)
       .order('region_id')
       .order('grid_y')
@@ -129,6 +132,27 @@ export const twinMapService = {
     const { data, error } = await supabase.rpc('claim_map_territory_block', {
       p_block_id: blockId,
       p_claim_color: claimColor,
+    });
+    if (error) throw error;
+    return data;
+  },
+
+  async setTerritoryColor(hexColor) {
+    const invoke = () =>
+      supabase.rpc('set_map_territory_color', { p_color: hexColor });
+
+    let { data, error } = await invoke();
+    if (error && /schema cache|find the function/i.test(error.message || '')) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      ({ data, error } = await invoke());
+    }
+    if (error) throw error;
+    return data;
+  },
+
+  async assignBlockToCrew(blockId) {
+    const { data, error } = await supabase.rpc('assign_territory_block_to_crew', {
+      p_block_id: blockId,
     });
     if (error) throw error;
     return data;

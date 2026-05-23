@@ -14,7 +14,7 @@ export const paymentService = {
   createPaymentIntent: async (amount, currency = 'usd') => {
     try {
       const { data, error } = await supabase.functions.invoke('create-payment-intent', {
-        body: { amount, currency }
+        body: { amount, currency },
       });
 
       if (error) {
@@ -29,11 +29,29 @@ export const paymentService = {
     }
   },
 
+  /** Platform coin purchase — does not require Stripe Connect on the buyer. */
+  createCoinPurchaseIntent: async (amountCents, metadata = {}) => {
+    try {
+      const { data, error } = await supabase.functions.invoke('create-coin-purchase-intent', {
+        body: { amount: amountCents, currency: 'usd', ...metadata },
+      });
+
+      if (error) {
+        return { error: error.message };
+      }
+      if (data?.error) {
+        return { error: data.error };
+      }
+      return { clientSecret: data?.clientSecret };
+    } catch (err) {
+      console.warn('[Payment] create-coin-purchase-intent:', err?.message);
+      return { error: err?.message || 'Failed to initialize coin purchase.' };
+    }
+  },
+
   /**
-   * Send a Virtual Gift
-   * @param {string} receiverId - User ID of the recipient
-   * @param {string} giftType - Type of gift (e.g., 'rose', 'fire', 'diamond')
-   * @param {number} value - Dollar value of the gift
+   * Send a Virtual Gift (Twin Coins via wallet store — use economicService.sendGift in UI).
+   * @deprecated Prefer economicService + useWalletStore.sendGift
    */
   sendGift: async (receiverId, giftType, value) => {
     try {

@@ -96,6 +96,8 @@ const WalletScreen = ({ navigation }) => {
   const coins = useWalletStore(state => state?.coins ?? 0);
   const earnings = useWalletStore(state => state?.earnings ?? 0);
   const hubEarnings = useWalletStore(state => state?.hubEarnings ?? 0);
+  const artistEarnings = useWalletStore(state => state?.artistEarnings ?? 0);
+  const creatorEarnings = useWalletStore(state => state?.creatorEarnings ?? 0);
   const fetchWallet = useWalletStore(state => state?.fetchWallet);
   const refreshWallet = useWalletStore(state => state?.refreshWallet);
   const subscribeToWalletSync = useWalletStore(state => state?.subscribeToWalletSync);
@@ -717,7 +719,7 @@ const WalletScreen = ({ navigation }) => {
                  <MaterialCommunityIcons name="shield-check" size={16} color="#A855F7" />
                </View>
                <View style={styles.heroBalanceRow}>
-                 <Text style={styles.heroValue}>${(earnings + (coins * 0.01)).toFixed(2)}</Text>
+                 <Text style={styles.heroValue}>${(earnings + hubEarnings + artistEarnings + creatorEarnings + (coins * 0.01)).toFixed(2)}</Text>
                  <Text style={styles.heroCurrency}>USD</Text>
                </View>
 
@@ -725,8 +727,20 @@ const WalletScreen = ({ navigation }) => {
 
                <View style={styles.subBalances}>
                   <View style={styles.subBalanceItem}>
-                     <Text style={styles.subBalanceLabel}>Settled Cash</Text>
+                     <Text style={styles.subBalanceLabel}>Blogger Earnings</Text>
                      <Text style={styles.subBalanceValue}>${earnings.toFixed(2)}</Text>
+                  </View>
+                  <View style={styles.subBalanceItem}>
+                     <Text style={styles.subBalanceLabel}>Gamer Earnings</Text>
+                     <Text style={styles.subBalanceValue}>${hubEarnings.toFixed(2)}</Text>
+                  </View>
+                  <View style={styles.subBalanceItem}>
+                     <Text style={styles.subBalanceLabel}>Artist Earnings</Text>
+                     <Text style={styles.subBalanceValue}>${artistEarnings.toFixed(2)}</Text>
+                  </View>
+                  <View style={styles.subBalanceItem}>
+                     <Text style={styles.subBalanceLabel}>Creator Earnings</Text>
+                     <Text style={styles.subBalanceValue}>${creatorEarnings.toFixed(2)}</Text>
                   </View>
                   <View style={styles.subBalanceItem}>
                      <Text style={styles.subBalanceLabel}>TwinCredits</Text>

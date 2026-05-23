@@ -6,7 +6,8 @@ import {
   Text, 
   TouchableOpacity, 
   ActivityIndicator,
-  useWindowDimensions
+  useWindowDimensions,
+  Animated
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -29,6 +30,69 @@ const GiftingSheet = ({ targetUserId, targetUsername, onGiftSent, onClose }) => 
   const [loading, setLoading] = useState(false);
   const [selectedGift, setSelectedGift] = useState(null);
   const [userBalance, setUserBalance] = useState(0);
+
+  const [animationGift, setAnimationGift] = useState(null);
+  const scaleAnim = React.useRef(new Animated.Value(0.3)).current;
+  const pulseAnim = React.useRef(new Animated.Value(0.8)).current;
+  const fadeAnim = React.useRef(new Animated.Value(1)).current;
+  const floatAnim = React.useRef(new Animated.Value(0)).current;
+  const textFadeAnim = React.useRef(new Animated.Value(0)).current;
+  const textTranslateAnim = React.useRef(new Animated.Value(10)).current;
+
+  const triggerSentAnimation = (gift) => {
+    setAnimationGift(gift);
+    scaleAnim.setValue(0.3);
+    pulseAnim.setValue(0.8);
+    fadeAnim.setValue(1);
+    floatAnim.setValue(0);
+    textFadeAnim.setValue(0);
+    textTranslateAnim.setValue(10);
+
+    Animated.parallel([
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        tension: 50,
+        friction: 7,
+        useNativeDriver: true,
+      }),
+      Animated.timing(pulseAnim, {
+        toValue: 1.6,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 1000,
+        useNativeDriver: true,
+      }),
+      Animated.timing(floatAnim, {
+        toValue: -50,
+        duration: 1200,
+        useNativeDriver: true,
+      }),
+      Animated.sequence([
+        Animated.delay(300),
+        Animated.parallel([
+          Animated.timing(textFadeAnim, {
+            toValue: 1,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+          Animated.timing(textTranslateAnim, {
+            toValue: 0,
+            duration: 400,
+            useNativeDriver: true,
+          }),
+        ])
+      ])
+    ]).start(() => {
+      setTimeout(() => {
+        setAnimationGift(null);
+        onGiftSent(gift);
+        onClose();
+      }, 800);
+    });
+  };
 
   React.useEffect(() => {
     fetchBalance();
@@ -69,8 +133,7 @@ const GiftingSheet = ({ targetUserId, targetUsername, onGiftSent, onClose }) => 
       // Refresh local balance before closing/callback
       await fetchBalance();
       
-      onGiftSent(selectedGift);
-      onClose();
+      triggerSentAnimation(selectedGift);
     } catch (error) {
       console.error('Error sending gift:', error);
       alert('Dimensional sync failed: ' + error.message);
@@ -151,6 +214,29 @@ const GiftingSheet = ({ targetUserId, targetUsername, onGiftSent, onClose }) => 
           <Text style={styles.footerText}>{i18n.t('secure_dimensional_transaction_via_twin_')}</Text>
         </View>
       </BlurView>
+
+      {animationGift && (
+        <View style={styles.animationOverlay}>
+          <BlurView intensity={90} tint="dark" style={styles.animationBlur}>
+            <View style={styles.animationContent}>
+              <Animated.View style={[styles.glowRing, { transform: [{ scale: pulseAnim }], opacity: fadeAnim }]} />
+              
+              <Animated.View style={[styles.animatedIconBox, { transform: [{ translateY: floatAnim }, { scale: scaleAnim }] }]}>
+                <LinearGradient colors={[animationGift.color + '55', animationGift.color + '22']} style={styles.animatedIconGradient}>
+                  <MaterialCommunityIcons name={animationGift.icon} size={64} color={animationGift.color} />
+                </LinearGradient>
+              </Animated.View>
+
+              <Animated.View style={{ opacity: textFadeAnim, transform: [{ translateY: textTranslateAnim }] }}>
+                <Text style={styles.successTitle}>TRANSMITTED!</Text>
+                <Text style={styles.successSubtitle}>
+                  {animationGift.name} (${animationGift.amount})
+                </Text>
+              </Animated.View>
+            </View>
+          </BlurView>
+        </View>
+      )}
     </View>
   );
 };
@@ -286,7 +372,71 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 9,
     fontWeight: '600',
-  }
+  },
+  animationOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 9999,
+  },
+  animationBlur: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  animationContent: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+  },
+  glowRing: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  animatedIconBox: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+    shadowColor: '#fff',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 15,
+    elevation: 8,
+  },
+  animatedIconGradient: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 60,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.25)',
+  },
+  successTitle: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: '900',
+    letterSpacing: 3,
+    textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
+  },
+  successSubtitle: {
+    color: 'rgba(255, 255, 255, 0.7)',
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 8,
+  },
 });
 
 export default GiftingSheet;
