@@ -1,6 +1,6 @@
 import i18n from '../i18n';
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, Image } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated, Image, ActivityIndicator } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,16 +9,11 @@ import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
 import { useChatStore } from '../store/useChatStore';
 import * as Haptics from 'expo-haptics';
-
-export const SOFTWARE_VERSION = {
-  version: '2.9.5',
-  build: '2026.05.16',
-  codename: 'SPECTRAL_EDITION',
-  menu_version: 2.85, 
-  haptic_version: "1.2.0",
-};
+import { GAME_HUB_VERSION, SOFTWARE_VERSION } from '../config/softwareVersion';
+import { useMainTabBarInset } from '../hooks/useMainTabBarInset';
 
 const GamerDashboard = ({ navigation }) => {
+  const tabBarPad = useMainTabBarInset();
   const { vibe, isDark } = useTheme();
   const { profile } = useAuthStore();
   const { subscribeToPresence, presence } = useChatStore();
@@ -195,14 +190,16 @@ const GamerDashboard = ({ navigation }) => {
     <View style={styles.container}>
       <LinearGradient colors={['#050510', '#100c25', '#020208']} style={StyleSheet.absoluteFillObject} />
       
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, { paddingBottom: tabBarPad }]}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
           <View>
             <Text style={styles.headerTitle}>{i18n.t('the_hub')}</Text>
-            <Text style={styles.headerSubtitle}>v{SOFTWARE_VERSION.version} • CYBERLINK ACTIVE</Text>
+            <Text style={styles.headerSubtitle}>
+              GAME HUB v{GAME_HUB_VERSION.version} • APP v{SOFTWARE_VERSION.version} • CYBERLINK ACTIVE
+            </Text>
           </View>
           <TouchableOpacity style={styles.profileBtn}>
              <Image source={{ uri: profile?.avatar_url || 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/twin_placeholder.png' }} style={styles.avatar} />
@@ -344,7 +341,9 @@ const GamerDashboard = ({ navigation }) => {
             <MaterialCommunityIcons name="robot-industrial" size={40} color="#fff" />
             <View style={styles.forgeTextContainer}>
               <Text style={styles.forgeTitle}>{i18n.t('ai_game_forge')}</Text>
-              <Text style={styles.forgeSubtitle}>{i18n.t('synthesize_your_own_world_in_10s')}</Text>
+              <Text style={styles.forgeSubtitle}>
+                {i18n.t('synthesize_your_own_world_in_10s')} · HUB v{GAME_HUB_VERSION.version}
+              </Text>
             </View>
             <Ionicons name="arrow-forward-circle" size={32} color="#fff" />
           </LinearGradient>
@@ -354,7 +353,7 @@ const GamerDashboard = ({ navigation }) => {
 
       {/* Instant settled cashout confirmation overlay */}
       {showWithdrawModal && (
-        <View style={styles.modalOverlay} zIndex={2000}>
+        <View style={styles.modalOverlay}>
           <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFillObject} onPress={() => setShowWithdrawModal(false)} />
           <BlurView intensity={45} tint="dark" style={styles.modalCard}>
             <LinearGradient
@@ -467,6 +466,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 30,
+    zIndex: 2000,
   },
   modalCard: {
     width: '100%',

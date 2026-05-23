@@ -1,48 +1,39 @@
 /**
  * HeyGen Live Avatar WebRTC Service
- * Integrates the high-fidelity interactive live streaming avatar into Twin World.
+ * API keys stay on the server — tokens are minted via Supabase Edge Functions.
  */
 
-const HEYGEN_API_KEY = '695d3f01-5341-11f1-8d28-066a7fa2e369';
+import { supabase } from '../utils/supabase';
 
-// Map legacy avatar names or IDs to valid public LiveAvatar UUIDs
+const FALLBACK_AVATAR_ID = '7b888024-f8c9-4205-95e1-78ce01497bda';
+
 const mapAvatarIdToUuid = (id) => {
   const mapping = {
-    'Benjamin_Setting_Sitting_Front': '7b888024-f8c9-4205-95e1-78ce01497bda', // Shawn Therapist
+    Benjamin_Setting_Sitting_Front: '7b888024-f8c9-4205-95e1-78ce01497bda',
     '7b888024-f8c9-4205-95e1-78ce01497bda': '7b888024-f8c9-4205-95e1-78ce01497bda',
   };
-  return mapping[id] || id || '7b888024-f8c9-4205-95e1-78ce01497bda';
+  return mapping[id] || id || FALLBACK_AVATAR_ID;
 };
 
 export const heygenService = {
   /**
-   * Securely requests an access token for Live Avatar Streaming
+   * Requests a Live Avatar session token from the heygen-liveavatar-token edge function.
    */
-  fetchAccessToken: async (avatarId = '7b888024-f8c9-4205-95e1-78ce01497bda') => {
+  fetchAccessToken: async (avatarId = FALLBACK_AVATAR_ID, { selfId } = {}) => {
     try {
       const resolvedAvatarId = mapAvatarIdToUuid(avatarId);
-      console.log('[HeyGen Service] Requesting live streaming session token from api.liveavatar.com for:', resolvedAvatarId);
-      
-      const response = await fetch('https://api.liveavatar.com/v1/sessions/token', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Api-Key': HEYGEN_API_KEY,
-        },
-        body: JSON.stringify({
-          mode: 'LITE',
-          avatar_id: resolvedAvatarId
-        })
+      const { data, error } = await supabase.functions.invoke('heygen-liveavatar-token', {
+        body: { avatarId: resolvedAvatarId, selfId },
       });
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`LiveAvatar API returned ${response.status}: ${errorText}`);
+      if (error) {
+        throw new Error(error.message || 'LiveAvatar token request failed');
+      }
+      if (data?.error) {
+        throw new Error(data.error);
       }
 
-      const result = await response.json();
-      console.log('[HeyGen Service] Token successfully manifested:', result.data?.session_token ? 'ACTIVE' : 'FAILED');
-      return result.data?.session_token || null;
+      return data?.session_token || null;
     } catch (e) {
       console.error('[HeyGen Service] Failed to fetch access token:', e.message);
       return null;
@@ -180,7 +171,6 @@ export const heygenService = {
             text-align: center;
           }
         </style>
-        <!-- Polyfill Node events module for LiveAvatar Web SDK UMD build -->
         <script>
           class EventEmitter {
             constructor() {
@@ -229,7 +219,6 @@ export const heygenService = {
           }
           window.events$1 = { EventEmitter };
         </script>
-        <!-- Load the official UMD build of the LiveAvatar Web SDK -->
         <script src="https://cdn.jsdelivr.net/npm/@heygen/liveavatar-web-sdk@0.0.18/dist/index.umd.js"></script>
       </head>
       <body>
@@ -268,14 +257,12 @@ export const heygenService = {
               
               const sessionToken = '${accessToken}';
               const userConfig = {
-                voiceChat: true, // Enables hands-free microphone listening
+                voiceChat: true,
               };
 
-              // Initialize session using the loaded LiveAvatarSDK UMD bundle
               const { LiveAvatarSession } = window.LiveAvatarSDK;
               session = new LiveAvatarSession(sessionToken, userConfig);
 
-              // Setup event listeners
               session.on('session.state_changed', (state) => {
                 console.log('[LiveAvatar SDK] State changed:', state);
               });
@@ -285,7 +272,6 @@ export const heygenService = {
                 const videoElement = document.getElementById('avatar-video');
                 session.attach(videoElement);
                 
-                // Play unmuted now that gesture has unlocked audio context
                 videoElement.play().catch(e => {
                   console.error('[LiveAvatar SDK] Play blocked:', e);
                 });
@@ -309,7 +295,6 @@ export const heygenService = {
 
               document.getElementById('status').innerText = 'ESTABLISHING WEBRTC...';
               
-              // Start the session
               await session.start();
 
             } catch (err) {
@@ -323,8 +308,6 @@ export const heygenService = {
             if (!session) return;
             try {
               document.getElementById('status').innerText = 'TWIN SPEAKING...';
-              
-              // Direct client-side speech repetition from Web SDK
               session.repeat('Manifestation complete! Speak to me through your microphone or ask me anything!');
               
               setTimeout(() => {
@@ -340,7 +323,6 @@ export const heygenService = {
           window.terminatePortal = async () => {
             if (session) {
               try {
-                // Terminate session cleanly using SDK method
                 await session.stop();
               } catch (e) {
                 console.warn('[LiveAvatar SDK] Stop error:', e);
@@ -352,6 +334,5 @@ export const heygenService = {
       </body>
       </html>
     `;
-  }
+  },
 };
-

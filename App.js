@@ -3,7 +3,8 @@ import { View, StyleSheet, StatusBar, Platform } from 'react-native';
 import { Directory, File } from 'expo-file-system';
 import { cacheDirectory } from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
-import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
+import { NavigationContainer } from '@react-navigation/native';
+import { navigationRef } from './src/navigation/rootNavigation';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Linking from 'expo-linking';
 import { useFonts, Inter_400Regular, Inter_700Bold } from '@expo-google-fonts/inter';
@@ -17,6 +18,10 @@ import NotchUploadPill from './src/components/NotchUploadPill';
 import { supabase } from './src/utils/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import { getRuntimeConfig } from './src/services/runtimeConfig';
+import {
+  isStripeConnectCallbackUrl,
+  handleStripeConnectReturn,
+} from './src/services/stripeConnectService';
 import { appleMusicService } from './src/services/appleMusicService';
 import { useNeuralStore } from './src/store/useNeuralStore';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -41,11 +46,10 @@ const LINKING_CONFIG = {
       FrequencyPulse: 'pulse',
       VideoDetail: 'video/:videoId',
       Wallet: 'wallet',
+      ConnectBank: 'connect-bank',
     },
   },
 };
-
-const navigationRef = createNavigationContainerRef();
 
 export default function App() {
   const { initializeTheme, setVibeColor } = useThemeStore();
@@ -67,15 +71,32 @@ export default function App() {
   const url = Linking.useURL();
 
   useEffect(() => {
-    if (url) {
-      const { hostname, path, queryParams } = Linking.parse(url);
-      console.log('[Neural Link] Intercepted Frequency:', { hostname, path, queryParams });
-      
-      if (queryParams?.ref) {
-        resolveReferrer(queryParams.ref);
-      }
+    if (!url) return;
+    const { path, queryParams } = Linking.parse(url);
+
+    if (isStripeConnectCallbackUrl(url)) {
+      handleStripeConnectReturn(null, {
+        isReauth: String(path || url).toLowerCase().includes('reauth'),
+        source: 'initial_url',
+      });
+      return;
+    }
+
+    if (queryParams?.ref) {
+      resolveReferrer(queryParams.ref);
     }
   }, [url]);
+
+  useEffect(() => {
+    const subscription = Linking.addEventListener('url', ({ url: incoming }) => {
+      if (!incoming || !isStripeConnectCallbackUrl(incoming)) return;
+      handleStripeConnectReturn(null, {
+        isReauth: incoming.toLowerCase().includes('reauth'),
+        source: 'link_event',
+      });
+    });
+    return () => subscription.remove();
+  }, []);
 
   const resolveReferrer = async (userId) => {
     try {
@@ -194,7 +215,8 @@ export default function App() {
           navigationRef.navigate('VideoCall', {
             otherUser: metadata.caller,
             channelName: metadata.channelName,
-            mode: metadata.mode || 'video'
+            mode: metadata.callType || metadata.mode || 'video',
+            signalingComplete: true,
           });
         }
       }

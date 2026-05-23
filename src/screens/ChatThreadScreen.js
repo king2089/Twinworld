@@ -27,6 +27,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useAudioPlayer } from 'expo-audio';
 import { useChatStore } from '../store/useChatStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useCallStore } from '../store/useCallStore';
+import { buildPeerCallChannelName } from '../utils/callChannel';
 import { useTheme } from '../hooks/useTheme';
 import { twinAIService } from '../services/twinAIService';
 import * as ImagePicker from 'expo-image-picker';
@@ -37,20 +39,22 @@ const ChatThreadScreen = ({ route, navigation }) => {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const { otherUser } = route.params;
-  const { user } = useAuthStore();
+  const { user, profile } = useAuthStore();
+  const { initiateCall } = useCallStore();
   const { 
     messages, 
     fetchMessages, 
     sendMessage, 
     subscribeToMessages, 
-    setTypingState, 
-    subscribeToTyping,
+    setTypingState,
+    typingStates,
+    clearActiveThread,
     addReaction,
     deleteMessage
   } = useChatStore();
   
   const [inputText, setInputText] = useState('');
-  const [isOtherUserTyping, setIsOtherUserTyping] = useState(false);
+  const isOtherUserTyping = !!typingStates[otherUser?.id];
   const [showMediaPortal, setShowMediaPortal] = useState(false);
   const [suggestions, setSuggestions] = useState(['Syncing...', 'Establishing link...', '🧬']);
   const [activeReactionId, setActiveReactionId] = useState(null);
@@ -75,13 +79,10 @@ const ChatThreadScreen = ({ route, navigation }) => {
       }
     });
 
-    const typingSub = subscribeToTyping(user.id, (senderId, isTyping) => {
-      if (senderId === otherUser.id) setIsOtherUserTyping(isTyping);
-    });
-
     return () => {
-      msgSub?.unsubscribe();
-      typingSub?.unsubscribe();
+      msgSub?.unsubscribe?.();
+      clearActiveThread();
+      setTypingState(user.id, otherUser.id, false);
       unloadSounds();
     };
   }, [otherUser?.id, user?.id]);
@@ -298,7 +299,9 @@ const ChatThreadScreen = ({ route, navigation }) => {
                 <Text style={styles.headerName}>{otherUser?.username || otherUser?.user || 'Twin Node'}</Text>
                 <View style={styles.statusDot} />
               </View>
-              <Text style={styles.headerStatus}>{i18n.t('neural_link_active')}</Text>
+              <Text style={styles.headerStatus}>
+                {isOtherUserTyping ? 'Typing...' : i18n.t('neural_link_active')}
+              </Text>
             </View>
           </View>
 
@@ -309,9 +312,19 @@ const ChatThreadScreen = ({ route, navigation }) => {
             
             <TouchableOpacity 
               style={styles.callBtnSmall}
-              onPress={() => {
+              onPress={async () => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                navigation.navigate('VideoCall', { otherUser, mode: 'audio' });
+                const channelName = await initiateCall(
+                  { id: user.id, username: profile?.username, avatar_url: profile?.avatar_url },
+                  otherUser.id,
+                  'audio'
+                );
+                navigation.navigate('VideoCall', {
+                  otherUser,
+                  mode: 'audio',
+                  channelName: channelName || buildPeerCallChannelName(user.id, otherUser.id),
+                  signalingComplete: true,
+                });
               }}
             >
               <Ionicons name="call" size={18} color="rgba(255,255,255,0.6)" />
@@ -319,9 +332,19 @@ const ChatThreadScreen = ({ route, navigation }) => {
 
             <TouchableOpacity 
               style={styles.callBtn}
-              onPress={() => {
+              onPress={async () => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                navigation.navigate('VideoCall', { otherUser });
+                const channelName = await initiateCall(
+                  { id: user.id, username: profile?.username, avatar_url: profile?.avatar_url },
+                  otherUser.id,
+                  'video'
+                );
+                navigation.navigate('VideoCall', {
+                  otherUser,
+                  mode: 'video',
+                  channelName: channelName || buildPeerCallChannelName(user.id, otherUser.id),
+                  signalingComplete: true,
+                });
               }}
             >
               <LinearGradient colors={['#00CCFF', '#FF3399']} style={styles.callBtnGradient}>

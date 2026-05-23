@@ -1,28 +1,36 @@
 /**
- * Twin World Smart Registry: v2.9.7 (UNIFIED_FINANCIALS)
+ * Twin World Smart Registry: v2.9.8 (GAME_HUB_2_0_9)
  * This manifest controls the mandatory version gating and feature logs.
  */
 
 export const SOFTWARE_VERSION = {
-  version: "2.9.7",
-  codename: "UNIFIED_FINANCIALS",
+  version: "2.9.8",
+  codename: "GAME_HUB_2_0_9",
   min_supported_version: "2.9.0",
-  release_date: "2026-05-20",
+  release_date: "2026-05-22",
   manifest: {
     branch: "production",
-    hash: "unified_financials_v297",
+    hash: "game_hub_v209_app_v298",
     features: [
+      "Game Hub v2.0.9 — tournaments, forge, gifting deck",
+      "AI Game Forge full-screen chat + GPT-5.5 compile",
+      "Command Center AI twin pipeline & Tools hub wiring",
       "Unified Monetization Hub & Ledger Grid",
-      "Virtual Creator Debit Cards & Applications",
-      "Biometric Security Gates & Apple Wallet Sync",
-      "Sentient Earth Zoom Boot Cinematic",
-      "Custom USD & TC Valuation calculators"
+      "Virtual Creator Debit Cards & Applications"
     ]
   }
 };
 
+/** Gamer / THE HUB module version (independent of app semver). */
+export const GAME_HUB_VERSION = {
+  version: "2.0.9",
+  codename: "SPECTRAL_FORGE",
+  build: "2026.05.22",
+};
+
 // Neural Codename Map: Dimensional labels for version segments
 export const CODENAME_MAP = {
+  '2.9.8': 'GAME_HUB_2_0_9',
   '2.9.7': 'UNIFIED_FINANCIALS',
   '2.9.6': 'SPECTRAL_HARDENING',
   '2.9.5': 'CAM_HUB_2_0',
@@ -60,6 +68,21 @@ export const CODENAME_MAP = {
  * These records manifest if the database connection drifts during synchronization.
  */
 export const RECENT_UPDATES = [
+  {
+    version: "2.9.8",
+    title: "Game Hub v2.0.9",
+    desc: "THE HUB upgraded to v2.0.9 with full-screen AI Game Forge chat, GPT-5.5 dimension compile, and Command Center AI Tools wiring.",
+    color: "#FF3399",
+    icon: "gamepad-variant",
+    release_notes: {
+      features: [
+        { title: "Game Hub v2.0.9", desc: "Gamer dashboard, tournaments, gifting, and forge entry unified under THE HUB.", icon: "gamepad-variant" },
+        { title: "AI Game Forge Chat", desc: "Full-screen conversational forge with + menu for photo & FBX uploads.", icon: "robot" },
+        { title: "GPT-5.5 Compile", desc: "Server-side OpenAI Responses with high reasoning; local keyword fallback.", icon: "brain" },
+        { title: "Command Center AI", desc: "Manifest Twin, Studio, AI Tools, and HeyGen summon pipeline in hub & config.", icon: "view-dashboard" }
+      ]
+    }
+  },
   {
     version: "2.9.7",
     title: "Cinematic Entry & Unified Ledger",
@@ -242,3 +265,5 @@ export const ARCHIVED_VERSIONS = [
 export const getVersionCodename = (version) => {
   return CODENAME_MAP[version] || 'UNKNOWN_DIMENSION';
 };
+
+export { getNeuralCapabilities, getNeuralStatus } from './neuralConfig';

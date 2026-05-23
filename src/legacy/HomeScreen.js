@@ -13,6 +13,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import CommandCenter from '../components/CommandCenter';
 import NeuralMenuIcon from '../components/NeuralMenuIcon';
 import { useQuantumSync } from '../updates/useQuantumSync';
+import { canAccessLiveFeatures } from '../utils/liveAccess';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 
@@ -91,8 +92,8 @@ const HomeScreen = ({ navigation }) => {
   const [menuVisible, setMenuVisible] = useState(false);
   const insets = useSafeAreaInsets();
   const { profile } = useAuthStore();
-  const isAuthorized = profile?.username?.toLowerCase() === 'kendall' || profile?.username?.toLowerCase() === 'hoodtv' || user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
-  const homeTabs = isAuthorized ? ['live', 'following', 'foryou'] : ['following', 'foryou'];
+  const canAccessLive = canAccessLiveFeatures(user, profile);
+  const homeTabs = canAccessLive ? ['live', 'following', 'foryou'] : ['following', 'foryou'];
   const { updateAvailable, latestUpdate } = useQuantumSync(profile);
 
   // Kinetic Audio Management: Kill audio when navigating away
@@ -107,10 +108,14 @@ const HomeScreen = ({ navigation }) => {
     }, [setGlobalPause])
   );
 
-  const tabIndicatorAnim = useRef(new Animated.Value(2)).current;
+  const tabIndicatorAnim = useRef(new Animated.Value(canAccessLive ? 2 : 1)).current;
   const feedScale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
+    if (!canAccessLive && feedType === 'live') {
+      setFeedType('foryou');
+      return;
+    }
     if (feedType === 'discovery') {
       fetchDiscoverVideos();
     } else if (feedType === 'live') {
@@ -118,7 +123,7 @@ const HomeScreen = ({ navigation }) => {
     } else {
       fetchVideos(feedType, user?.id);
     }
-  }, [feedType]);
+  }, [feedType, canAccessLive, user?.id]);
 
   const handleFeedTypeChange = (type) => {
     if (type === feedType) return;
@@ -140,8 +145,8 @@ const HomeScreen = ({ navigation }) => {
   };
 
   const indicatorTranslateX = tabIndicatorAnim.interpolate({
-    inputRange: isAuthorized ? [0, 1, 2] : [1, 2],
-    outputRange: isAuthorized ? [-75, 0, 75] : [-45, 45],
+    inputRange: canAccessLive ? [0, 1, 2] : [1, 2],
+    outputRange: canAccessLive ? [-75, 0, 75] : [-45, 45],
   });
 
   return (
@@ -221,8 +226,8 @@ const HomeScreen = ({ navigation }) => {
           activeTab={feedType}
           navigation={navigation}
           source={feedType === 'live' ? 'feed_live' : feedType === 'foryou' ? 'feed_for_you' : feedType === 'following' ? 'feed_following' : 'feed_discovery'}
-          emptyTitle={feedType === 'live' ? "Dimensional Silence" : "Feed is empty"}
-          emptySubtitle={feedType === 'live' ? "No active signals detected in this frequency. Be the first to manifest." : "Be the first to post a vibe! 🍀"}
+          emptyTitle={feedType === 'live' ? "No Live Streams Right Now" : "Feed is empty"}
+          emptySubtitle={feedType === 'live' ? "Check back later to watch creators live!" : "Be the first to post a vibe! 🍀"}
           onRefresh={() => {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             if (feedType === 'discovery') {

@@ -118,11 +118,13 @@ export function useLivePresence(streamId, userId) {
 export function useObserveLiveViewers(streamId) {
   const [viewerCount, setViewerCount] = useState(0);
   const [connected, setConnected] = useState(false);
+  const [hostOnline, setHostOnline] = useState(true); // Default true to prevent flicker on load
 
   useEffect(() => {
     if (!streamId) {
       setViewerCount(0);
       setConnected(false);
+      setHostOnline(false);
       return;
     }
 
@@ -136,8 +138,22 @@ export function useObserveLiveViewers(streamId) {
     const channel = supabase.channel(`live:${streamId}`);
 
     const recalc = () => {
+      if (!active) return;
       const state = channel.presenceState();
-      if (active) setViewerCount(Object.keys(state).length);
+      
+      let vCount = 0;
+      let hOnline = false;
+      
+      for (const key in state) {
+        const presences = state[key];
+        for (const p of presences) {
+          if (p.isHost) hOnline = true;
+          else vCount++;
+        }
+      }
+      
+      setViewerCount(vCount);
+      setHostOnline(hOnline);
     };
 
     channel
@@ -167,8 +183,9 @@ export function useObserveLiveViewers(streamId) {
       supabase.removeChannel(channel);
       setConnected(false);
       setViewerCount(0);
+      setHostOnline(false);
     };
   }, [streamId]);
 
-  return { viewerCount, connected };
+  return { viewerCount, connected, hostOnline };
 }

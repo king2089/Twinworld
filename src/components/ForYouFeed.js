@@ -7,7 +7,10 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { FlashList } from '@shopify/flash-list';
+import { useTabBarStore } from '../store/useTabBarStore';
 import VideoItem from './VideoItem';
+import { useAuthStore } from '../store/useAuthStore';
+import { canAccessLiveFeatures } from '../utils/liveAccess';
 
 export default function ForYouFeed({ 
   videos: videosProp,
@@ -21,6 +24,9 @@ export default function ForYouFeed({
   loading: loadingProp
 }) {
   const { height: windowHeight } = useWindowDimensions();
+  const user = useAuthStore(state => state?.user);
+  const profile = useAuthStore(state => state?.profile);
+  const canAccessLive = canAccessLiveFeatures(user, profile);
   const storeVideos = useVideoStore(state => state?.videos ?? []);
   const storeLoading = useVideoStore(state => state?.loading ?? false);
   const fetchVideos = useVideoStore(state => state?.fetchVideos);
@@ -106,17 +112,17 @@ export default function ForYouFeed({
 
   const ListEmpty = useCallback(() => {
     if (loading) return null;
-    const isLive = activeTab === 'live';
-    
+    const isLiveTab = activeTab === 'live' && canAccessLive;
+
     return (
       <View style={[styles.emptyContainer, { height: containerHeight - 100 }]}>
         <LinearGradient
-          colors={isLive ? ['rgba(255, 51, 153, 0.12)', 'transparent', 'rgba(0, 180, 255, 0.12)'] : ['rgba(255, 51, 153, 0.05)', 'rgba(0, 204, 255, 0.05)']}
+          colors={isLiveTab ? ['rgba(255, 51, 153, 0.12)', 'transparent', 'rgba(0, 180, 255, 0.12)'] : ['rgba(255, 51, 153, 0.05)', 'rgba(0, 204, 255, 0.05)']}
           style={StyleSheet.absoluteFill}
         />
         
         <BlurView intensity={Platform.OS === 'ios' ? 40 : 20} tint="dark" style={styles.emptyGlassCard}>
-          {isLive ? (
+          {isLiveTab ? (
             // ─── LIVE EMPTY STATE (TikTok-style) ───
             <>
               {/* Pulsing broadcast icon */}
@@ -139,7 +145,7 @@ export default function ForYouFeed({
 
               {/* Go Live CTA */}
               <TouchableOpacity 
-                onPress={() => navigation.navigate('Camera')}
+                onPress={() => navigation.navigate('Camera', { initialMode: 'LIVE' })}
                 style={styles.emptyActionBtn}
                 activeOpacity={0.85}
               >
@@ -199,8 +205,14 @@ export default function ForYouFeed({
         onEndReached={onEndReached}
         onEndReachedThreshold={2}
         drawDistance={windowHeight} // Reduced drawDistance to 1 screen height to minimize background buffering
-        onScrollBeginDrag={() => setIsScrolling(true)}
-        onMomentumScrollEnd={() => setIsScrolling(false)}
+        onScrollBeginDrag={() => {
+          setIsScrolling(true);
+          useTabBarStore.getState().setHiddenByScroll(true);
+        }}
+        onMomentumScrollEnd={() => {
+          setIsScrolling(false);
+          useTabBarStore.getState().setHiddenByScroll(false);
+        }}
         ListEmptyComponent={ListEmpty}
       />
     </View>

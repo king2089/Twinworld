@@ -21,12 +21,14 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useTheme } from '../hooks/useTheme';
+import { validateApplicantLegalName, isPlausibleLegalName } from '../utils/cardApplication';
 
 const { width } = Dimensions.get('window');
 
 const VirtualDebitCard = ({ 
   balance = '0.00', 
   cardHolder = 'NEURAL CITIZEN',
+  verifiedLegalName = '',
   twinCard = null,
   onFreezeToggle,
   onApply
@@ -41,9 +43,10 @@ const VirtualDebitCard = ({
 
   // Application Modal States
   const [appModalVisible, setAppModalVisible] = useState(false);
-  const [applicantName, setApplicantName] = useState(cardHolder);
+  const [applicantName, setApplicantName] = useState(verifiedLegalName || cardHolder);
+  const nameLocked = Boolean(verifiedLegalName);
   const [requestedLimit, setRequestedLimit] = useState('$5,000');
-  const [incomeRange, setIncomeRange] = useState('$50,000 - $100,000');
+  const [incomeRange, setIncomeRange] = useState('$50k-$100k');
   const [agreementChecked, setAgreementChecked] = useState(false);
   
   // Audit Simulation States
@@ -160,43 +163,60 @@ const VirtualDebitCard = ({
     startSimulationFlow();
   };
 
+  useEffect(() => {
+    if (verifiedLegalName) {
+      setApplicantName(verifiedLegalName);
+    }
+  }, [verifiedLegalName]);
+
+  const openApplicationModal = () => {
+    setApplicantName(verifiedLegalName || '');
+    setAgreementChecked(false);
+    setAppModalVisible(true);
+  };
+
   const handleCreditApplication = async () => {
     if (!agreementChecked) {
-      Alert.alert("Agreement Required", "Please review and agree to the Neural Credit Terms before applying.");
+      Alert.alert('Agreement Required', 'Please review and agree to the Neural Credit Terms before applying.');
+      return;
+    }
+
+    const nameCheck = validateApplicantLegalName(applicantName, verifiedLegalName);
+    if (!nameCheck.ok) {
+      Alert.alert('Legal Name Required', nameCheck.message);
       return;
     }
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setIsAuditing(true);
     setAuditStep(0);
-    setAuditLogs([]);
-
-    const audits = [
-      { text: "⚡ Establishing quantum link to Sentinel Registry...", delay: 800 },
-      { text: "⚡ Extracting profile aura frequency...", delay: 1000 },
-      { text: "✓ Social credit score validated: 785 (Excellent)", delay: 800 },
-      { text: "⚡ Auditing velocity risk and ledger history...", delay: 1200 },
-      { text: "✓ Risk analysis clean. Manifesting credit limit...", delay: 900 },
-      { text: "✓ Approval sequence complete. Issuing Twinworld Credit Card...", delay: 700 }
-    ];
-
-    for (let i = 0; i < audits.length; i++) {
-      setAuditLogs(prev => [...prev, audits[i].text]);
-      setAuditStep(i + 1);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      await new Promise(resolve => setTimeout(resolve, audits[i].delay));
-    }
+    setAuditLogs(['⚡ Establishing quantum link to Sentinel Registry...']);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
     try {
       if (onApply) {
-        await onApply(applicantName, requestedLimit);
+        await onApply({
+          legalName: applicantName.trim(),
+          requestedLimit,
+          incomeRange,
+          verifiedLegalName,
+          onAuditLog: (line) => {
+            setAuditLogs((prev) => (prev.includes(line) ? prev : [...prev, line]));
+            setAuditStep((s) => s + 1);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          },
+        });
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setIsAuditing(false);
       setAppModalVisible(false);
+      Alert.alert(
+        'Application Approved',
+        'Twin AI Sentinel approved your application. Your Twinworld Credit Card is now active in your wallet.'
+      );
     } catch (err) {
       setIsAuditing(false);
-      Alert.alert("Application Error", err.message || "Failed to provision card.");
+      Alert.alert('Application Error', err.message || 'Failed to provision card.');
     }
   };
 
@@ -233,9 +253,14 @@ const VirtualDebitCard = ({
                  />
                  <MaterialCommunityIcons name="contactless-payment" size={24} color={isFrozen ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.4)"} />
               </View>
-              <Text style={[styles.cardType, isFrozen && { color: 'rgba(0,204,255,0.3)' }, twinCard.card_type === 'TWINWORLD CREDIT' && { color: '#FF3399' }]}>
-                {twinCard.card_type}
-              </Text>
+              <View style={styles.cardTypeRow}>
+                <Text style={[styles.cardType, isFrozen && { color: 'rgba(0,204,255,0.3)' }, twinCard.card_type === 'TWINWORLD CREDIT' && { color: '#FF3399' }]}>
+                  {twinCard.card_type}
+                </Text>
+                <View style={styles.demoBadge}>
+                  <Text style={styles.demoBadgeText}>DEMO</Text>
+                </View>
+              </View>
             </View>
 
             <View style={styles.balanceSection}>
@@ -297,7 +322,7 @@ const VirtualDebitCard = ({
         </TouchableOpacity>
       ) : (
         // RENDER CARD APPLICATION PROMO
-        <TouchableOpacity activeOpacity={0.8} onPress={() => setAppModalVisible(true)}>
+        <TouchableOpacity activeOpacity={0.8} onPress={openApplicationModal}>
           <BlurView intensity={Platform.OS === 'ios' ? 80 : 40} tint="dark" style={[styles.card, styles.promoCard]}>
             <LinearGradient
               colors={['rgba(255, 51, 153, 0.15)', 'rgba(139, 92, 246, 0.05)', 'rgba(0, 229, 255, 0.15)']}
@@ -391,14 +416,25 @@ const VirtualDebitCard = ({
                   <Text style={styles.appSubtitle}>{i18n.t('apply_for_a_twinworld_credit_line_auditi')}</Text>
                 </View>
 
-                <Text style={styles.fieldLabel}>{i18n.t('applicant_name')}</Text>
+                <Text style={styles.fieldLabel}>{i18n.t('legal_name_on_card')}</Text>
+                <Text style={styles.legalNameHint}>
+                  {nameLocked
+                    ? i18n.t('legal_name_locked_hint')
+                    : i18n.t('legal_name_register_hint')}
+                </Text>
                 <TextInput
-                  style={styles.appInput}
+                  style={[styles.appInput, nameLocked && styles.appInputLocked]}
                   value={applicantName}
-                  onChangeText={setApplicantName}
-                  placeholder="Enter Full Name"
+                  onChangeText={nameLocked ? undefined : setApplicantName}
+                  editable={!nameLocked}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  placeholder={i18n.t('legal_name_placeholder')}
                   placeholderTextColor="rgba(255,255,255,0.3)"
                 />
+                {!nameLocked && !isPlausibleLegalName(applicantName) && applicantName.length > 0 ? (
+                  <Text style={styles.nameErrorText}>{i18n.t('legal_name_format_error')}</Text>
+                ) : null}
 
                 <Text style={styles.fieldLabel}>{i18n.t('requested_credit_limit')}</Text>
                 <View style={styles.presetLimitRow}>
@@ -636,11 +672,29 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 6,
   },
+  cardTypeRow: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
   cardType: {
     color: 'rgba(255,255,255,0.4)',
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 2,
+  },
+  demoBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,204,0,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,204,0,0.35)',
+  },
+  demoBadgeText: {
+    color: '#FFCC00',
+    fontSize: 7,
+    fontWeight: '900',
+    letterSpacing: 1.5,
   },
   balanceSection: {
     marginTop: 10,
@@ -820,6 +874,24 @@ const styles = StyleSheet.create({
     letterSpacing: 1.5,
     marginTop: 16,
     marginBottom: 6
+  },
+  legalNameHint: {
+    color: 'rgba(255,255,255,0.45)',
+    fontSize: 10,
+    fontWeight: '600',
+    marginBottom: 8,
+    lineHeight: 14,
+  },
+  nameErrorText: {
+    color: '#FF6B8A',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  appInputLocked: {
+    opacity: 0.85,
+    borderColor: 'rgba(0, 229, 255, 0.35)',
   },
   appInput: {
     width: '100%',

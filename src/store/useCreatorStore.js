@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { supabase } from '../utils/supabase';
 import { useAuthStore } from './useAuthStore';
+import { fetchStripeOnboardingUrl } from '../services/stripeConnectApi';
 
 export const useCreatorStore = create((set, get) => ({
   eligibility: null,
@@ -469,43 +470,11 @@ export const useCreatorStore = create((set, get) => ({
     }
   },
 
-  getStripeOnboardingUrl: async () => {
+  getStripeOnboardingUrl: async (urls = {}) => {
     set({ loading: true });
-    try {
-      const user = useAuthStore.getState().user;
-      if (!user) throw new Error('No authenticated user found');
-
-      const { data, error } = await supabase.functions.invoke('stripe-get-connect-link', {
-        method: 'POST',
-        body: {
-          refresh_url: 'https://twinmobile.tech/stripe/reauth',
-          return_url: 'https://twinmobile.tech/stripe/return'
-        }
-      });
-
-      if (error) {
-        console.error('❌ Edge Function Error Details:', error);
-        throw error;
-      }
-      set({ loading: false });
-      return { success: true, url: data.url };
-    } catch (error) {
-      console.error('Error fetching Stripe onboarding URL:', error);
-      if (error && error.context) {
-        try {
-          const text = await error.context.text();
-          console.error('❌ Edge Function Response Body:', text);
-        } catch (e) {
-          console.error('Failed to parse error context text:', e);
-        }
-      }
-      set({ loading: false });
-      return { 
-        success: false, 
-        error: error.message || 'Unknown Handshake Error',
-        details: error
-      };
-    }
+    const result = await fetchStripeOnboardingUrl(urls);
+    set({ loading: false });
+    return result;
   },
 
   // Academy & Achievements

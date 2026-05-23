@@ -1,5 +1,5 @@
 import i18n from '../i18n';
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -10,6 +10,7 @@ import {
   Image,
   useWindowDimensions,
   ScrollView,
+  FlatList,
   Platform,
   InteractionManager,
   TextInput,
@@ -25,6 +26,8 @@ import Animated, {
   Easing as ReEasing,
   Extrapolate,
   withRepeat,
+  withSequence,
+  cancelAnimation,
   FadeIn,
   FadeOut,
   runOnJS
@@ -44,7 +47,13 @@ import { SYSTEM_SETTINGS } from '../config/systemSettings';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import { useQuantumSync } from '../updates/useQuantumSync';
 import { renderingService } from '../services/renderingService';
+import { useNeuralStore } from '../store/useNeuralStore';
+import { parallaxStrengthToMultiplier } from '../config/neuralConfig';
 import NeuralRenderingHub from './NeuralRenderingHub';
+import TutorialModal from './TutorialModal';
+import TutorialSlide from './TutorialSlide';
+import { getTutorialForTab, getOnboardingTutorials } from '../utils/commandCenterTutorials';
+import { canAccessTwinMapBeta } from '../utils/twinMapAccess';
 import { heygenService } from '../services/heygenService';
 
 let WebView = null;
@@ -56,17 +65,60 @@ try {
 
 const QUALITY_MODES = ['LOW', 'MID', 'HIGH', 'ULTRA 4K'];
 
+/** Creator / artist / blogger economy — hidden for original (fan) accounts. */
+const isCreatorEconomyProfile = (profile) => !!(
+  profile?.is_creator || profile?.creator_mode_active ||
+  profile?.is_artist || profile?.artist_mode_active ||
+  profile?.is_blogger || profile?.blogger_mode_active
+);
+
+const FOLLOWER_THRESHOLDS = {
+  ai_tools: 1000,
+  feature_me: 5000,
+  portal_3: 10000,
+};
+
 const HUB_ITEMS = [
   { id: 'profile', icon: 'account-circle-outline', label: 'IDENTITY', screen: 'UserProfile', version: '1.0.0', color: '#00CCFF' },
+  { id: 'manifest_twin', icon: 'account-voice', label: 'MANIFEST', screen: 'AISelfCreator', trigger: 'creator_mode_active', version: '1.0.0', color: '#7B2FFF' },
   { id: 'studio', icon: 'auto-fix', label: 'STUDIO', screen: 'CreatorStudio', trigger: 'creator_mode_active', version: '1.0.0', color: '#FF3399' },
   { id: 'artist', icon: 'music-clef-treble', label: 'ARTIST', screen: 'ArtistPortal', trigger: 'artist_mode_active', version: '1.0.0', color: '#FF5F1F' },
   { id: 'twin_ai', icon: 'brain', label: 'TWIN AI', screen: 'TwinAI', version: '1.0.0', color: '#00FFCC' },
   { id: 'ai_tools', icon: 'robot', label: 'AI TOOLS', screen: 'AITools', version: '1.0.0', color: '#00FFCC' },
   { id: 'story20', icon: 'camera-timer', label: 'STORY 2.0', screen: 'Camera', params: { initialMode: 'STORY 2.0' }, version: '2.9.5', color: '#FF3399' },
-  { id: 'mytwinai', icon: 'account-supervisor-circle', label: 'MYTWINAI', screen: 'AISelfCreator', version: '2.9.5', color: '#7B2FFF' },
+  { id: 'twin_map', icon: 'map-marker-radius', label: 'TWIN MAP', screen: 'TwinMap', version: '1.1.0', color: '#00FF99' },
+  {
+    id: 'creators_territory',
+    icon: 'grid',
+    label: 'CREATORS',
+    screen: 'TwinMap',
+    params: { initialLayer: 'creators_territory' },
+    trigger: 'creator_mode_active',
+    version: '1.1.0',
+    color: '#FF3399',
+  },
+  {
+    id: 'artists_territory',
+    icon: 'grid-large',
+    label: 'ARTISTS',
+    screen: 'TwinMap',
+    params: { initialLayer: 'artists_territory' },
+    trigger: 'artist_mode_active',
+    version: '1.1.0',
+    color: '#FF5F1F',
+  },
+  {
+    id: 'map_crews',
+    icon: 'account-group-outline',
+    label: 'CREWS',
+    isAction: true,
+    action: 'map_crews_soon',
+    version: '1.0.0',
+    color: '#FFD700',
+  },
   { id: 'revenue', icon: 'wallet-outline', label: 'WALLET', screen: 'Wallet', version: '1.7.0', color: '#10B981' },
-  { id: 'twin_credit', icon: 'currency-usd', label: 'TWIN CREDIT', screen: 'TwinCredit', version: '2.9.5', color: '#00FFCC' },
-  { id: 'gamer', icon: 'gamepad-variant-outline', label: 'THE HUB', screen: 'GamerDashboard', version: '2.9.5', color: '#FF3399' },
+  { id: 'coins', icon: 'circle-multiple', label: 'COINS', screen: 'Coins', version: '1.0.0', color: '#FF3399' },
+  { id: 'gamer', icon: 'gamepad-variant-outline', label: 'THE HUB', screen: 'GamerDashboard', version: '2.0.9', color: '#FF3399' },
   { id: 'twin_tv', icon: 'gamepad-variant', label: 'CLOUD GAMING', version: '1.0.0', color: '#00CCFF' },
   { id: 'staking', icon: 'lock-clock', label: 'STAKING', screen: 'Wallet', version: '3.0.1', color: '#FF3399' },
   { id: 'blogger', icon: 'notebook-edit-outline', label: 'BLOGGERS', screen: 'BloggerDashboard', version: '1.0.0', color: '#FF9500' },
@@ -75,10 +127,16 @@ const HUB_ITEMS = [
 ];
 
 const CommandHub = ({ visible, onClose, navigation }) => {
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const containerWidth = Math.min(600, windowWidth);
+  const containerHeight = windowWidth > 600 ? Math.min(850, windowHeight * 0.9) : '100%';
   const { vibe } = useTheme();
   const authProfile = useAuthStore(state => state?.profile);
   const user = useAuthStore(state => state?.user);
+  const coins = useWalletStore(state => state?.coins ?? 0);
+  const earnings = useWalletStore(state => state?.earnings ?? 0);
+  const fetchWallet = useWalletStore(state => state?.fetchWallet);
+  const isCreatorEconomy = useMemo(() => isCreatorEconomyProfile(authProfile), [authProfile]);
   const rawUpdateProfile = useAuthStore(state => state?.updateProfile);
   const targetBranch = useAuthStore(state => state?.targetBranch ?? 'production');
 
@@ -95,6 +153,10 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       console.error('[CommandCenter] Update Error:', e.message);
     }
   }, [user?.id, authProfile, rawUpdateProfile]);
+
+  const parallaxStrength = useNeuralStore((state) => state.config.THREE_D_UI?.parallax_strength ?? 0.5);
+  const neuralParallaxMultiplier = parallaxStrengthToMultiplier(parallaxStrength);
+  const setNeuralParallaxMultiplier = useNeuralStore((state) => state.setParallaxMultiplier);
 
   const theme = useThemeStore(state => state.theme);
   const isDark = useThemeStore(state => state.isDark);
@@ -147,12 +209,37 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     return () => clearInterval(interval);
   }, [visible, hapticPattern, authProfile?.pulse_speed_val]);
 
-  const [activeTab, setActiveTab] = useState('hub'); // 'hub', 'perf', 'gfx', 'custom', 'config'
+  const [activeTab, setActiveTab] = useState('hub'); // 'hub', 'tutorial', 'perf', 'gfx', 'custom', 'config'
+  const [showTutorialModal, setShowTutorialModal] = useState(false);
+  const [onboardingPageIndex, setOnboardingPageIndex] = useState(0);
+  const onboardingListRef = useRef(null);
+
+  useEffect(() => {
+    if (visible && authProfile && !authProfile.command_center_onboarded) {
+      setActiveTab('tutorial');
+    }
+  }, [visible, authProfile?.command_center_onboarded]);
+
+  const handleAcknowledgeTutorial = async () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    await updateProfile({ command_center_onboarded: true });
+    setActiveTab('hub');
+  };
+  const defaultPinnedTools = useMemo(
+    () => (isCreatorEconomy ? ['manifest_twin', 'studio', 'ai_tools'] : ['twin_ai', 'story20', 'revenue']),
+    [isCreatorEconomy],
+  );
+  const [pinnedTools, setPinnedTools] = useState(defaultPinnedTools);
+  const [activeAiSelf, setActiveAiSelf] = useState(null);
   const [profileStats, setProfileStats] = useState({ followers: 0, views: 0 });
   const [latency, setLatency] = useState(Math.floor(Math.random() * 20) + 12);
   const [showAdvancedGfx, setShowAdvancedGfx] = useState(false);
   const [isComingSoonVisible, setIsComingSoonVisible] = useState(false);
-  const [comingSoonType, setComingSoonType] = useState('gamer'); // 'gamer' or 'twin_tv'
+  const [comingSoonType, setComingSoonType] = useState('gamer');
+  const canOpenTwinMap = useMemo(
+    () => canAccessTwinMapBeta(user, authProfile),
+    [user, authProfile]
+  );
   const { updateAvailable } = useQuantumSync(authProfile);
   const [hardwareManifest, setHardwareManifest] = useState({ ram: '...', model: '...', os: '...' });
 
@@ -168,7 +255,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   const [vipTargetId, setVipTargetId] = useState('');
   const [globalVibeOverride, setGlobalVibeOverride] = useState('');
   const [pulseSpeedSetting, setPulseSpeedSetting] = useState(5000);
-  const [mytwinProgress, setMytwinProgress] = useState(65);
+  const [mytwinProgress, setMytwinProgress] = useState(null);
+  const [twinMapProgress, setTwinMapProgress] = useState(58);
   const [pendingTracks, setPendingTracks] = useState([]);
 
   // HeyGen Active Portal States
@@ -176,32 +264,50 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   const [heygenHTML, setHeygenHTML] = useState('');
   const [summonLoading, setSummonLoading] = useState(false);
 
+  const fetchActiveAiSelf = useCallback(async () => {
+    if (!user?.id) {
+      setActiveAiSelf(null);
+      return null;
+    }
+    try {
+      const { data } = await supabase
+        .from('ai_selves')
+        .select('id, name, status, config, training_progress, training_error, logs')
+        .eq('user_id', user.id)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      setActiveAiSelf(data || null);
+      return data || null;
+    } catch (e) {
+      console.warn('[CommandCenter] ai_selves fetch failed:', e?.message);
+      setActiveAiSelf(null);
+      return null;
+    }
+  }, [user?.id]);
+
   const handleSummonTwin = useCallback(async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setSummonLoading(true);
     try {
-      // Fetch user's custom AI self configuration to get their customized avatar ID
-      let customAvatarId = 'Benjamin_Setting_Sitting_Front';
-      try {
-        const { data: selves } = await supabase
-          .from('ai_selves')
-          .select('config')
-          .eq('user_id', user?.id)
-          .eq('status', 'ready')
-          .limit(1);
-          
-        if (selves && selves.length > 0 && selves[0].config?.avatar_id) {
-          customAvatarId = selves[0].config.avatar_id;
-        }
-      } catch (dbErr) {
-        console.warn('[CommandCenter] Failed to query user avatar configuration:', dbErr);
+      const self = activeAiSelf || (await fetchActiveAiSelf());
+      if (!self || self.status !== 'ready') {
+        Alert.alert(
+          'Twin Not Ready',
+          'Manifest a twin with photos in MANIFEST, then open Creator Studio when training completes.',
+        );
+        return;
       }
 
-      const token = await heygenService.fetchAccessToken(customAvatarId);
+      const cfg = self.config || {};
+      const customAvatarId =
+        cfg.heygen_look_id || cfg.avatar_id || self.model_id || '7b888024-f8c9-4205-95e1-78ce01497bda';
+
+      const token = await heygenService.fetchAccessToken(customAvatarId, { selfId: self.id });
       if (!token) {
-        throw new Error('Could not manifest HeyGen connection token. Please check API Key authority.');
+        throw new Error('Could not manifest HeyGen connection token. Check HEYGEN_API_KEY on Supabase.');
       }
-      
+
       const html = heygenService.generateStreamingHTML(token, customAvatarId);
       setHeygenHTML(html);
       setShowSummonModal(true);
@@ -210,7 +316,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     } finally {
       setSummonLoading(false);
     }
-  }, [user?.id]);
+  }, [user?.id, activeAiSelf, fetchActiveAiSelf]);
 
   const handleWebViewMessage = useCallback((event) => {
     try {
@@ -235,6 +341,24 @@ const CommandHub = ({ visible, onClose, navigation }) => {
            authProfile?.username?.toLowerCase() === 'hoodtv' ||
            user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
   }, [isOwner, authProfile?.username, user?.id]);
+
+  const showCoinsHub = isCreatorEconomy || isOwner;
+
+  const onboardingSlides = useMemo(
+    () => getOnboardingTutorials({ includeOwner: isOwner }),
+    [isOwner]
+  );
+  const onboardingSlideWidth = Math.max(280, containerWidth - 50);
+  const tutorialModalTab = activeTab === 'tutorial'
+    ? onboardingSlides[onboardingPageIndex]?.tabId
+    : activeTab;
+  const activeTutorial = getTutorialForTab(tutorialModalTab);
+  const infoAccentColor = activeTutorial?.iconColor ?? '#00CCFF';
+
+  useEffect(() => {
+    if (!visible || !showCoinsHub || !user?.id) return;
+    fetchWallet?.(user.id);
+  }, [visible, showCoinsHub, user?.id, fetchWallet]);
 
   const fetchPendingTracks = useCallback(async () => {
     if (!isOwner) return;
@@ -384,6 +508,9 @@ const CommandHub = ({ visible, onClose, navigation }) => {
         if (data.mytwin_progress !== undefined && data.mytwin_progress !== null) {
           setMytwinProgress(data.mytwin_progress);
         }
+        if (data.twin_map_progress !== undefined && data.twin_map_progress !== null) {
+          setTwinMapProgress(data.twin_map_progress);
+        }
       }
     } catch (e) {
       console.log('[System Config Fetch Error]:', e);
@@ -472,8 +599,13 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   const sliderPos = useSharedValue(authProfile?.aura_intensity_val || 0.5);
   const speedSliderPos = useSharedValue(authProfile?.pulse_speed_val || 1000);
   const pulseValue = useSharedValue(1);
-  const parallaxMultiplier = useSharedValue(1.5);
-  const [localParallax, setLocalParallax] = useState(1.5);
+  const parallaxMultiplier = useSharedValue(neuralParallaxMultiplier);
+  const [localParallax, setLocalParallax] = useState(neuralParallaxMultiplier);
+
+  useEffect(() => {
+    parallaxMultiplier.value = neuralParallaxMultiplier;
+    setLocalParallax(neuralParallaxMultiplier);
+  }, [neuralParallaxMultiplier, parallaxMultiplier]);
 
   useEffect(() => {
     if (visible) {
@@ -502,6 +634,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       hubOpacity.value = withTiming(0, { duration: 250 });
       hubScale.value = withTiming(0.9, { duration: 250 });
       // Optimized: Explicitly cancel expensive animations to save battery
+      cancelAnimation(auraRotation);
+      cancelAnimation(pulseValue);
       auraRotation.value = 0;
       pulseValue.value = 1;
     }
@@ -518,6 +652,18 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     }
   }, [visible, activeTab, fetchTelemetry, fetchPendingTracks, fetchArtistData]);
 
+  const creatorEconomyPinnedRef = useRef(isCreatorEconomy);
+  useEffect(() => {
+    if (creatorEconomyPinnedRef.current === isCreatorEconomy) return;
+    creatorEconomyPinnedRef.current = isCreatorEconomy;
+    setPinnedTools(defaultPinnedTools);
+  }, [isCreatorEconomy, defaultPinnedTools]);
+
+  useEffect(() => {
+    if (!visible) return;
+    fetchActiveAiSelf();
+  }, [visible, fetchActiveAiSelf]);
+
   useEffect(() => {
     if (!visible) return;
 
@@ -532,6 +678,9 @@ const CommandHub = ({ visible, onClose, navigation }) => {
           if (payload.new.autonomous_pulse_speed !== undefined) setPulseSpeedSetting(payload.new.autonomous_pulse_speed);
           if (payload.new.mytwin_progress !== undefined && payload.new.mytwin_progress !== null) {
             setMytwinProgress(payload.new.mytwin_progress);
+          }
+          if (payload.new.twin_map_progress !== undefined && payload.new.twin_map_progress !== null) {
+            setTwinMapProgress(payload.new.twin_map_progress);
           }
         }
       })
@@ -550,19 +699,19 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       const spatialMultiplier = authProfile?.spatial_ui_enabled ? 1.5 : 1.0;
 
       // Optimization: Clamp max tilt to a safe, premium 8 degrees to prevent frustum cutting
-      tiltY.value = interpolate(event.translationX, [-windowWidth / 2, windowWidth / 2], [8 * spatialMultiplier, -8 * spatialMultiplier], Extrapolate.CLAMP);
-      tiltX.value = interpolate(event.translationY, [-windowWidth / 2, windowWidth / 2], [-8 * spatialMultiplier, 8 * spatialMultiplier], Extrapolate.CLAMP);
+      tiltY.value = interpolate(event.translationX, [-containerWidth / 2, containerWidth / 2], [8 * spatialMultiplier, -8 * spatialMultiplier], Extrapolate.CLAMP);
+      tiltX.value = interpolate(event.translationY, [-containerWidth / 2, containerWidth / 2], [-8 * spatialMultiplier, 8 * spatialMultiplier], Extrapolate.CLAMP);
 
       // Quadratic scaling for smoother depth feel
       const distSq = (event.translationX ** 2 + event.translationY ** 2);
-      const maxDistSq = (windowWidth / 2) ** 2;
+      const maxDistSq = (containerWidth / 2) ** 2;
       hubScale.value = interpolate(distSq, [0, maxDistSq], [1, 0.96], Extrapolate.CLAMP);
     })
     .onEnd(() => {
       tiltX.value = withSpring(0, { damping: 20, stiffness: 120 });
       tiltY.value = withSpring(0, { damping: 20, stiffness: 120 });
       hubScale.value = withSpring(1, { damping: 15, stiffness: 100 });
-    }), [authProfile?.spatial_ui_enabled, windowWidth, tiltX, tiltY, hubScale]);
+    }), [authProfile?.spatial_ui_enabled, containerWidth, tiltX, tiltY, hubScale]);
 
   const animatedHubStyle = useAnimatedStyle(() => {
     const isSpatial = authProfile?.spatial_ui_enabled !== false;
@@ -594,6 +743,15 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       opacity: authProfile?.light_up_moments ? intensity * hubOpacity.value : 0
     };
   });
+
+  const audioReactiveAura = !!authProfile?.audio_reactive_aura;
+  const auraRingPreviewStyle = useAnimatedStyle(() => ({
+    transform: [
+      { scale: audioReactiveAura ? 1.2 : pulseValue.value },
+      { rotate: `${auraRotation.value}deg` },
+    ],
+    opacity: authProfile?.aura_intensity_val ?? 0.8,
+  }));
 
   const reflectionStyle = useAnimatedStyle(() => {
     if (!authProfile?.dynamic_body_reflections) {
@@ -642,37 +800,48 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   const glowGesture = useMemo(() => Gesture.Pan()
     .onUpdate((e) => {
       'worklet';
-      sliderPos.value = Math.max(0, Math.min(1, e.x / (windowWidth - 90)));
+      sliderPos.value = Math.max(0, Math.min(1, e.x / (containerWidth - 90)));
     })
     .onEnd(() => {
       'worklet';
       runOnJS(updateProfile)({ aura_intensity_val: sliderPos.value });
-    }), [updateProfile, windowWidth, sliderPos]);
+    }), [updateProfile, containerWidth, sliderPos]);
+
+  const persistParallax = useCallback((strength) => {
+    setNeuralParallaxMultiplier(strength);
+  }, [setNeuralParallaxMultiplier]);
 
   const parallaxGesture = useMemo(() => Gesture.Pan()
     .onUpdate((e) => {
       'worklet';
-      const strength = Math.max(0.1, Math.min(3.0, (e.x / (windowWidth - 90)) * 2.9 + 0.1));
+      const strength = Math.max(0.1, Math.min(3.0, (e.x / (containerWidth - 90)) * 2.9 + 0.1));
       parallaxMultiplier.value = strength;
       runOnJS(setLocalParallax)(strength);
-    }), [parallaxMultiplier, windowWidth]);
+    })
+    .onEnd(() => {
+      'worklet';
+      runOnJS(persistParallax)(parallaxMultiplier.value);
+    }), [parallaxMultiplier, containerWidth, persistParallax]);
 
   const speedGesture = useMemo(() => Gesture.Pan()
     .onUpdate((e) => {
       'worklet';
-      speedSliderPos.value = Math.max(500, Math.min(5000, (e.x / (windowWidth - 90)) * 4500 + 500));
+      speedSliderPos.value = Math.max(500, Math.min(5000, (e.x / (containerWidth - 90)) * 4500 + 500));
     })
     .onEnd(() => {
       'worklet';
       runOnJS(updateProfile)({ pulse_speed_val: speedSliderPos.value });
-    }), [updateProfile, windowWidth, speedSliderPos]);
+    }), [updateProfile, containerWidth, speedSliderPos]);
 
   const checkIsItemLocked = useCallback((item) => {
     // Owner bypasses all locks
     if (isOwner) return false;
 
+    // Follower-based locks
+    if (item.id === 'ai_tools' && (authProfile?.follower_count || 0) < FOLLOWER_THRESHOLDS.ai_tools) return true;
+
     // Creator items
-    if (item.id === 'studio' || item.id === 'mytwinai') {
+    if (item.id === 'studio' || item.id === 'manifest_twin') {
       return !(authProfile?.is_creator || authProfile?.creator_mode_active);
     }
     // Artist items
@@ -687,45 +856,77 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     if (item.id === 'blogger') {
       return !(authProfile?.is_blogger || authProfile?.blogger_mode_active);
     }
+    // Coins shop — creator / artist / blogger (owner bypasses lock)
+    if (item.id === 'coins') {
+      return !showCoinsHub;
+    }
 
     return false;
-  }, [authProfile, isOwner]);
+  }, [authProfile, isOwner, showCoinsHub]);
 
   const MENU_ITEMS = useMemo(() => {
     const userVersion = authProfile?.software_version || SOFTWARE_VERSION.version;
     const customConfig = Array.isArray(authProfile?.custom_menu_config) ? authProfile.custom_menu_config : [];
+    const hubAlwaysVisible = [
+      'ota_update',
+      'twin_tv',
+      'ai_tools',
+      'twin_map',
+      'creators_territory',
+      'artists_territory',
+      'map_crews',
+      'manifest_twin',
+      'studio',
+    ];
+    if (showCoinsHub) hubAlwaysVisible.push('coins');
 
     return HUB_ITEMS.filter(item => {
       if (item.isAdmin && !isOwner) return false;
+      if (item.id === 'coins' && !showCoinsHub) return false;
       if (compareVersions(item.version, userVersion) > 0) return false;
-      if (customConfig.length > 0 && !customConfig.includes(item.id) && item.id !== 'ota_update' && item.id !== 'twin_tv' && item.id !== 'ai_tools') return false;
+      const inCustomMenu = customConfig.includes(item.id)
+        || (item.id === 'coins' && customConfig.includes('twin_credit'));
+      if (customConfig.length > 0 && !inCustomMenu && !hubAlwaysVisible.includes(item.id)) return false;
       return true;
     });
-  }, [authProfile?.software_version, isOwner, authProfile?.custom_menu_config]);
+  }, [authProfile?.software_version, isOwner, authProfile?.custom_menu_config, showCoinsHub]);
+
+  const handleLongPress = useCallback((item) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    if (pinnedTools.includes(item.id)) {
+      setPinnedTools(prev => prev.filter(id => id !== item.id));
+      Alert.alert('Unpinned', `${item.label} removed from Quick Access.`);
+    } else {
+      if (pinnedTools.length >= 3) {
+        Alert.alert('Pin Limit Reached', 'You can only pin up to 3 tools. Unpin one to add another.');
+        return;
+      }
+      setPinnedTools(prev => [...prev, item.id]);
+      Alert.alert('Pinned', `${item.label} added to Quick Access.`);
+    }
+  }, [pinnedTools]);
 
   const handleItemPress = useCallback((item) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-    if (item.id === 'ai_tools') {
-      if (isOwnerOrDev) {
-        onClose();
-        const parent = navigation.getParent() || navigation;
-        parent.navigate('AITools');
-      } else {
-        setComingSoonType('ai_tools');
-        setIsComingSoonVisible(true);
-      }
-      return;
-    }
-
     // Enforce capability core locks dynamically
     if (checkIsItemLocked(item)) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+
+      if (['ai_tools'].includes(item.id)) {
+        let required = FOLLOWER_THRESHOLDS[item.id] || 0;
+        if ((authProfile?.follower_count || 0) < required) {
+           Alert.alert('Follower Threshold Locked', `Access to ${item.label} requires ${required.toLocaleString()} followers. You currently have ${(authProfile?.follower_count || 0).toLocaleString()}.`);
+           return;
+        }
+      }
+
       let roleLabel = 'specialized';
-      if (item.id === 'studio' || item.id === 'mytwinai') roleLabel = 'CREATOR';
+      if (item.id === 'studio') roleLabel = 'CREATOR';
       if (item.id === 'artist') roleLabel = 'ARTIST';
       if (item.id === 'gamer' || item.id === 'twin_tv') roleLabel = 'GAMER';
       if (item.id === 'blogger') roleLabel = 'BLOGGER';
+      if (item.id === 'coins') roleLabel = 'CREATOR, ARTIST, or BLOGGER';
 
       Alert.alert(
         'Node Capability Locked',
@@ -734,10 +935,35 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       return;
     }
 
+    if (item.id === 'manifest_twin') {
+      onClose();
+      const parent = navigation.getParent() || navigation;
+      parent.navigate('AISelfCreator');
+      return;
+    }
+
+    if (item.id === 'ai_tools') {
+      onClose();
+      const parent = navigation.getParent() || navigation;
+      parent.navigate('AITools');
+      return;
+    }
+
     if (item.id === 'twin_tv') {
       onClose();
       const parent = navigation.getParent() || navigation;
       parent.navigate('CloudGaming');
+      return;
+    }
+    if (item.id === 'twin_map' || item.id === 'creators_territory' || item.id === 'artists_territory') {
+      onClose();
+      const parent = navigation.getParent() || navigation;
+      parent.navigate('TwinMap', item.params || undefined);
+      return;
+    }
+    if (item.action === 'map_crews_soon') {
+      setComingSoonType('map_crews');
+      setIsComingSoonVisible(true);
       return;
     }
     if (item.id === 'artist') {
@@ -753,33 +979,10 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       setActiveTab('owner');
       return;
     }
-    if (item.id === 'mytwinai') {
-      Alert.alert(
-        'MY TWIN INTERFACE',
-        'Synthesize voice coordinates or summon live WebRTC streaming calibrator.',
-        [
-          {
-            text: 'SUMMON LIVE TWIN (HEYGEN)',
-            onPress: () => handleSummonTwin()
-          },
-          {
-            text: 'TASK MATRIX (TODO LIST)',
-            onPress: () => {
-              onClose();
-              const parent = navigation.getParent() || navigation;
-              parent.navigate('AISelfCreator');
-            }
-          },
-          { text: 'CANCEL', style: 'cancel' }
-        ],
-        { cancelable: true }
-      );
-      return;
-    }
     onClose();
     const parent = navigation.getParent() || navigation;
     parent.navigate(item.screen, item.params);
-  }, [checkIsItemLocked, navigation, onClose, isOwnerOrDev, handleSummonTwin]);
+  }, [checkIsItemLocked, navigation, onClose, isOwnerOrDev, handleSummonTwin, canOpenTwinMap]);
 
   const setQuality = useCallback((mode) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
@@ -806,13 +1009,47 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     updateProfile(updates).catch(e => console.error('[CommandCenter] Sync failed:', e));
   }, [updateProfile]);
 
+  const getActiveNodesCount = () => {
+    let count = 0;
+    if (authProfile?.light_up_moments) count++;
+    if (authProfile?.ray_tracing_enabled) count++;
+    if (authProfile?.ui_depth_enabled) count++;
+    if (authProfile?.spatial_ui_enabled) count++;
+    if (authProfile?.dynamic_body_reflections) count++;
+    return count;
+  };
+
+  const getSynergyStatus = () => {
+    const active = getActiveNodesCount();
+    if (active === 5) return { label: 'DIMENSIONAL ARCHITECT', color: '#FF3399' };
+    if (authProfile?.spatial_ui_enabled && authProfile?.ui_depth_enabled) return { label: 'SPATIAL MASTER', color: '#00CCFF' };
+    if (authProfile?.ray_tracing_enabled && authProfile?.dynamic_body_reflections) return { label: 'LIGHT BENDER', color: '#FFD700' };
+    return null;
+  };
+
+  const activeNodesCount = getActiveNodesCount();
+  const synergyStatus = getSynergyStatus();
+
+  // Eco Mode reduces heavy BlurView computations to save battery
+  const isEcoMode = authProfile?.fidelity_mode === 'performance' || authProfile?.rendering_quality === 'low';
+
+
   return (
     <Modal visible={visible} transparent animationType="none" statusBarTranslucent>
-      <View style={styles.overlay}>
-        <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill} />
+      <View style={[styles.overlay, isEcoMode && { backgroundColor: 'rgba(0,0,0,0.85)' }]}>
+        {!isEcoMode && <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill} />}
 
         <GestureDetector gesture={gesture}>
-          <Animated.View style={[styles.hubContainer, { width: windowWidth }, animatedHubStyle]}>
+          <Animated.View style={[
+            styles.hubContainer,
+            { width: containerWidth, height: containerHeight },
+            windowWidth > 600 && {
+              borderRadius: 24,
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.08)',
+            },
+            animatedHubStyle
+          ]}>
             {authProfile?.light_up_moments && (
               <Animated.View style={[styles.fullScreenAura, auraStyle]}>
                 <LinearGradient
@@ -824,7 +1061,13 @@ const CommandHub = ({ visible, onClose, navigation }) => {
               </Animated.View>
             )}
 
-            <View style={[styles.innerContent, { margin: authProfile?.light_up_moments ? 2 : 0, borderRadius: 0 }]}>
+            <View style={[
+              styles.innerContent,
+              {
+                margin: authProfile?.light_up_moments ? 2 : 0,
+                borderRadius: windowWidth > 600 ? (authProfile?.light_up_moments ? 22 : 24) : 0
+              }
+            ]}>
               <LinearGradient
                 colors={['rgba(255,255,255,0.1)', 'rgba(255,255,255,0)']}
                 style={StyleSheet.absoluteFill}
@@ -846,7 +1089,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
               {/* Hub Tabs */}
               {/* Hub Tabs: Scrollable Manifest */}
-              <View style={styles.tabBarContainer}>
+              <View style={[styles.tabBarContainer, windowWidth > 600 && { paddingTop: 15 }]}>
                 {activeTab !== 'hub' && (
                   <TouchableOpacity
                     style={styles.backBtn}
@@ -866,7 +1109,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={[styles.tabBarScroll, activeTab !== 'hub' && { paddingLeft: 10 }]}
                 >
-                  {['HUB', 'PERF', 'GFX', 'CUSTOM', 'ARTIST', 'CONFIG'].map(tab => (
+                  {['TUTORIAL', 'HUB', 'PERF', 'GFX', 'CUSTOM', 'ARTIST', 'CONFIG'].map(tab => (
                     <TouchableOpacity
                       key={tab}
                       style={[styles.tab, activeTab === tab.toLowerCase() && styles.activeTab]}
@@ -880,17 +1123,34 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     </TouchableOpacity>
                   ))}
                 </ScrollView>
-                <TouchableOpacity style={styles.closeBtn} onPress={onClose} hitSlop={{ top: 20, bottom: 20, left: 20, right: 20 }}>
-                  <BlurView intensity={20} tint="light" style={styles.closeBlur}>
-                    <Ionicons name="close" size={24} color="#fff" />
-                  </BlurView>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  {activeTutorial && (
+                    <TouchableOpacity
+                      style={[styles.closeBtn, styles.infoBtnGlow, { shadowColor: infoAccentColor }]}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        setShowTutorialModal(true);
+                      }}
+                      hitSlop={{ top: 20, bottom: 20, left: 10, right: 10 }}
+                    >
+                      <BlurView intensity={20} tint="light" style={styles.closeBlur}>
+                        <Ionicons name="information-circle-outline" size={24} color={infoAccentColor} />
+                      </BlurView>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity style={styles.closeBtn} onPress={onClose} hitSlop={{ top: 20, bottom: 20, left: 10, right: 20 }}>
+                    <BlurView intensity={20} tint="light" style={styles.closeBlur}>
+                      <Ionicons name="close" size={24} color="#fff" />
+                    </BlurView>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               <View style={styles.sentientBar}>
                 <MaterialCommunityIcons name="pulse" size={14} color={vibe.primary} />
                 <Text style={styles.sentientText}>
-                  {activeTab === 'hub' ? 'NEURAL SYSTEMS SYNCHRONIZED' :
+                  {activeTab === 'tutorial' ? 'NEURAL ONBOARDING SEQUENCE' :
+                    activeTab === 'hub' ? 'NEURAL SYSTEMS SYNCHRONIZED' :
                     activeTab === 'perf' ? 'AUDITING DIMENSIONAL FRAME PACING' :
                       activeTab === 'gfx' ? 'RENDERING SPATIAL UI NODES' :
                         activeTab === 'custom' ? 'MANIFESTING PERSONAL AURA' :
@@ -904,57 +1164,195 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 contentContainerStyle={styles.content}
                 overScrollMode="never"
               >
-                {activeTab === 'hub' && (
-                  <Animated.View entering={FadeIn}>
-                    <View style={styles.profileCard}>
-                      <View style={styles.avatarWrapper}>
-                        <Image source={{ uri: authProfile?.avatar_url || 'https://via.placeholder.com/150' }} style={styles.hubAvatar} />
-                        <View style={[styles.statusRing, { borderColor: vibe.primary }]} />
-                      </View>
-                      <View style={styles.profileInfo}>
-                        <Text style={styles.hubUsername}>{authProfile?.username?.toUpperCase() || 'NEURAL_NODE'}</Text>
-                        <Text style={styles.hubBio}>{authProfile?.bio || 'MANIFESTING TWIN WORLD...'}</Text>
-                        <View style={styles.resonanceBar}>
-                          <View style={[styles.resonanceFill, { width: '75%', backgroundColor: vibe.primary }]} />
-                        </View>
-                        <Text style={styles.resonanceLabel}>{i18n.t('resonance_level_elite')}</Text>
-                      </View>
-                    </View>
+                {activeTab === 'tutorial' && (
+                  <View style={styles.onboardingContainer}>
+                    <Text style={styles.onboardingTitle}>COMMAND CORE</Text>
+                    <Text style={styles.onboardingSubtitle}>NEURAL ONBOARDING SEQUENCE</Text>
+                    <Text style={styles.onboardingSwipeHint}>Swipe to explore each command tab</Text>
 
-                    <View style={[styles.statsRow, { flexWrap: windowWidth < 500 ? 'wrap' : 'nowrap' }]}>
-                      {[
-                        { label: 'RESONANCE', value: profileStats.followers, color: '#fff' },
-                        { label: 'TWIN CREDIT', value: authProfile?.twin_credits || 0, color: '#00FFCC' },
-                        { label: 'FPS', value: `${authProfile?.fps_limit === 120 ? '120' : '60'} ${authProfile?.fps_limit === 120 ? 'ULTRA' : ''}`, color: authProfile?.fps_limit === 120 ? '#FF3399' : '#00CCFF' },
-                        { label: 'FRAME LOCK', value: renderingService.getFrameLockRange(parseFloat(hardwareManifest.ram)).status, color: '#00CCFF' }
-                      ].map((stat, i) => (
-                        <View key={i} style={[styles.statBox, { minWidth: windowWidth < 500 ? '45%' : 0, flex: windowWidth < 500 ? 0 : 1 }]}>
-                          <Text style={[styles.statVal, { color: stat.color }]}>{stat.value}</Text>
-                          <Text style={styles.statLabel}>{stat.label}</Text>
+                    <FlatList
+                      ref={onboardingListRef}
+                      data={onboardingSlides}
+                      horizontal
+                      nestedScrollEnabled
+                      showsHorizontalScrollIndicator={false}
+                      keyExtractor={(item) => item.tabId}
+                      style={{ flexGrow: 0, height: 420 }}
+                      snapToInterval={onboardingSlideWidth}
+                      decelerationRate="fast"
+                      getItemLayout={(_, index) => ({
+                        length: onboardingSlideWidth,
+                        offset: onboardingSlideWidth * index,
+                        index,
+                      })}
+                      onMomentumScrollEnd={(e) => {
+                        const idx = Math.round(e.nativeEvent.contentOffset.x / onboardingSlideWidth);
+                        setOnboardingPageIndex(Math.min(idx, onboardingSlides.length - 1));
+                      }}
+                      onScrollToIndexFailed={() => {}}
+                      renderItem={({ item }) => (
+                        <View style={{ width: onboardingSlideWidth, height: 400 }}>
+                          <LinearGradient
+                            colors={item.colors}
+                            style={[styles.onboardingSlideCard, { borderColor: item.borderColor }]}
+                          >
+                            <TutorialSlide tutorial={item} compact />
+                          </LinearGradient>
                         </View>
+                      )}
+                    />
+
+                    <View style={styles.onboardingDots}>
+                      {onboardingSlides.map((slide, i) => (
+                        <View
+                          key={slide.tabId}
+                          style={[
+                            styles.onboardingDot,
+                            i === onboardingPageIndex && {
+                              backgroundColor: slide.iconColor,
+                              width: 18,
+                            },
+                          ]}
+                        />
                       ))}
                     </View>
 
+                    <View style={styles.onboardingActions}>
+                      {onboardingPageIndex < onboardingSlides.length - 1 ? (
+                        <>
+                          <TouchableOpacity
+                            onPress={handleAcknowledgeTutorial}
+                            style={styles.onboardingSkipBtn}
+                          >
+                            <Text style={styles.onboardingSkipText}>SKIP</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            onPress={() => {
+                              Haptics.selectionAsync();
+                              const next = Math.min(onboardingPageIndex + 1, onboardingSlides.length - 1);
+                              setOnboardingPageIndex(next);
+                              onboardingListRef.current?.scrollToIndex({ index: next, animated: true });
+                            }}
+                            style={{ flex: 1, borderRadius: 25, overflow: 'hidden' }}
+                          >
+                            <LinearGradient
+                              colors={[
+                                onboardingSlides[onboardingPageIndex]?.iconColor ?? '#00CCFF',
+                                onboardingSlides[onboardingPageIndex + 1]?.iconColor ?? '#7B2FFF',
+                              ]}
+                              start={{ x: 0, y: 0 }}
+                              end={{ x: 1, y: 0 }}
+                              style={{ paddingVertical: 16, alignItems: 'center' }}
+                            >
+                              <Text style={styles.onboardingNextText}>NEXT</Text>
+                            </LinearGradient>
+                          </TouchableOpacity>
+                        </>
+                      ) : (
+                        <TouchableOpacity onPress={handleAcknowledgeTutorial} style={{ flex: 1, borderRadius: 25, overflow: 'hidden' }}>
+                          <LinearGradient colors={['#00CCFF', '#7B2FFF', '#FF3399']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ paddingVertical: 18, alignItems: 'center' }}>
+                            <Text style={{ color: '#fff', fontWeight: '900', fontSize: 16, letterSpacing: 2 }}>INITIALIZE CORE</Text>
+                          </LinearGradient>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                )}
+
+                {activeTab === 'hub' && (
+                  <Animated.View entering={FadeIn}>
+                    {/* ─── LIVE DASHBOARD HUD ─── */}
+                    <View style={styles.hudContainer}>
+                      <BlurView intensity={isEcoMode ? 0 : 20} tint="light" style={styles.hudBlur}>
+                        <View style={styles.hudHeaderRow}>
+                          <View style={styles.hudProfileLeft}>
+                            <Image source={{ uri: authProfile?.avatar_url || 'https://via.placeholder.com/150' }} style={styles.hudAvatar} />
+                            <View style={styles.hudProfileText}>
+                              <Text style={styles.hudUsername}>{authProfile?.username?.toUpperCase() || 'NEURAL_NODE'}</Text>
+                              <Text style={styles.hudBio}>{authProfile?.bio || 'MANIFESTING TWIN WORLD...'}</Text>
+                            </View>
+                          </View>
+                          <MaterialCommunityIcons name="shield-check" size={24} color={vibe.primary} />
+                        </View>
+                        
+                        <View style={styles.hudStatsGrid}>
+                          <View style={styles.hudStatBox}>
+                            <Text style={styles.hudStatLabel}>FOLLOWERS</Text>
+                            <Text style={styles.hudStatValue}>{(authProfile?.follower_count || 0).toLocaleString()}</Text>
+                          </View>
+                          {showCoinsHub && (
+                            <View style={[styles.hudStatBox, { borderLeftWidth: 1, borderRightWidth: 1, borderColor: 'rgba(255,255,255,0.05)' }]}>
+                              <Text style={styles.hudStatLabel}>TWIN COINS</Text>
+                              <Text style={[styles.hudStatValue, { color: '#FF3399' }]}>{coins.toLocaleString()}</Text>
+                            </View>
+                          )}
+                          <View style={styles.hudStatBox}>
+                            <Text style={styles.hudStatLabel}>EARNINGS</Text>
+                            <Text style={[styles.hudStatValue, { color: '#10B981' }]}>${earnings.toFixed(2)}</Text>
+                          </View>
+                        </View>
+                      </BlurView>
+                    </View>
+
+                    {/* ─── QUICK ACCESS (PINNED TOOLS) ─── */}
+                    {pinnedTools.length > 0 && (
+                      <View style={styles.pinnedSection}>
+                        <Text style={styles.sectionTitle}>QUICK ACCESS</Text>
+                        <View style={styles.pinnedRow}>
+                          {pinnedTools.map(pinId => {
+                            const item = MENU_ITEMS.find(m => m.id === pinId);
+                            if (!item) return null;
+                            return (
+                              <TouchableOpacity
+                                key={`pin-${item.id}`}
+                                activeOpacity={0.8}
+                                onLongPress={() => handleLongPress(item)}
+                                onPress={() => handleItemPress(item)}
+                                style={styles.pinnedCard}
+                              >
+                                <BlurView intensity={isEcoMode ? 0 : 25} tint="light" style={[styles.pinnedBlur, { borderColor: item.color + '44' }]}>
+                                  <MaterialCommunityIcons name={item.icon} size={28} color={item.color} style={{ marginBottom: 8 }} />
+                                  <Text style={styles.pinnedLabel}>{item.label}</Text>
+                                </BlurView>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    )}
+
+                    {/* ─── MAIN NEURAL GRID ─── */}
+                    <Text style={[styles.sectionTitle, { marginTop: 20 }]}>ALL PROTOCOLS</Text>
                     <View style={styles.grid}>
-                      {MENU_ITEMS.map(item => {
-                        const columnCount = windowWidth > 800 ? 4 : windowWidth > 500 ? 3 : 2;
-                        const itemWidth = (windowWidth - 70 - (columnCount - 1) * 15) / columnCount;
+                      {MENU_ITEMS.filter(m => !pinnedTools.includes(m.id)).map(item => {
+                        const columnCount = containerWidth > 800 ? 4 : containerWidth > 500 ? 3 : 2;
+                        const itemWidth = (containerWidth - 70 - (columnCount - 1) * 15) / columnCount;
                         const isLocked = checkIsItemLocked(item);
+                        const isTwinMapSoon = item.id === 'map_crews';
                         return (
                           <TouchableOpacity
                             key={item.id}
                             style={[styles.gridItem, { width: itemWidth }]}
+                            onLongPress={() => handleLongPress(item)}
                             onPress={() => handleItemPress(item)}
+                            activeOpacity={0.7}
                           >
-                            <View style={[styles.iconContainer, { backgroundColor: item.color + '22' }]}>
-                              <MaterialCommunityIcons name={item.icon} size={28} color={item.color} />
-                              {isLocked && (
-                                <View style={styles.gridLockBadge}>
-                                  <Ionicons name="lock-closed" size={10} color="#fff" />
-                                </View>
-                              )}
-                            </View>
-                            <Text style={styles.itemLabel}>{item.label}</Text>
+                            <BlurView intensity={isEcoMode ? 0 : 15} tint="light" style={[styles.gridBlur, { borderColor: isLocked ? 'rgba(255,255,255,0.05)' : item.color + '33' }]}>
+                              <View style={[styles.iconContainer, { backgroundColor: isLocked ? 'rgba(255,255,255,0.02)' : item.color + '15' }]}>
+                                <MaterialCommunityIcons name={item.icon} size={28} color={isLocked ? 'rgba(255,255,255,0.2)' : item.color} />
+                                {isLocked && (
+                                  <View style={styles.gridLockBadge}>
+                                    <Ionicons name="lock-closed" size={10} color="#fff" />
+                                  </View>
+                                )}
+                                {isTwinMapSoon && (
+                                  <View style={[styles.gridLockBadge, styles.gridSoonBadge]}>
+                                    <Text style={styles.gridSoonText}>SOON</Text>
+                                  </View>
+                                )}
+                              </View>
+                              <Text style={[styles.itemLabel, isLocked && { color: 'rgba(255,255,255,0.2)' }]}>{item.label}</Text>
+                            </BlurView>
                           </TouchableOpacity>
                         );
                       })}
@@ -969,22 +1367,29 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     <View style={styles.settingGroup}>
                       <Text style={styles.settingLabel}>{i18n.t('refresh_rate')}</Text>
                       <View style={styles.pillRow}>
-                        {['60 FPS', '120 FPS'].map(fps => {
-                          const val = parseInt(fps);
+                        {[
+                          { label: '30 FPS', val: 30, tag: 'ECO', accent: '#10B981' },
+                          { label: '60 FPS', val: 60, tag: null, accent: null },
+                          { label: '120 FPS', val: 120, tag: 'ULTRA', accent: '#FF3399' },
+                        ].map(({ label, val, tag, accent }) => {
                           const isActive = authProfile?.fps_limit === val;
                           return (
                             <TouchableOpacity
-                              key={fps}
+                              key={label}
                               activeOpacity={0.7}
-                              style={[styles.pill, isActive && { backgroundColor: vibe.primary }, val === 120 && { borderColor: '#FF3399', borderWidth: isActive ? 0 : 1 }]}
+                              style={[
+                                styles.pill,
+                                isActive && { backgroundColor: vibe.primary },
+                                accent && !isActive && { borderColor: accent, borderWidth: 1 },
+                              ]}
                               onPress={() => {
                                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
                                 console.log(`[CommandCenter] Manifesting Refresh Rate: ${val} FPS`);
                                 updateProfile({ fps_limit: val });
                               }}
                             >
-                              <Text style={[styles.pillText, val === 120 && { color: isActive ? '#fff' : '#FF3399' }]}>
-                                {fps} {val === 120 ? 'ULTRA' : ''}
+                              <Text style={[styles.pillText, accent && { color: isActive ? '#fff' : accent }, tag && { fontSize: 9 }]}>
+                                {label}{tag ? ` ${tag}` : ''}
                               </Text>
                             </TouchableOpacity>
                           );
@@ -1015,7 +1420,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                               const ram = parseFloat(hardwareManifest.ram) || 0;
                               const lock = renderingService.getFrameLockRange(ram);
                               const base = 80;
-                              const fpsBonus = authProfile?.fps_limit === 120 ? 5 : 0;
+                              const fpsLimit = authProfile?.fps_limit ?? 60;
+                              const fpsBonus = fpsLimit === 30 ? 12 : fpsLimit === 120 ? 5 : 2;
                               const fidelityBonus = authProfile?.fidelity_mode === 'performance' ? 10 : 5;
                               const lockBonus = lock.status.includes('LOCKED') ? 4 : 0;
                               return Math.min(99.9, base + fpsBonus + fidelityBonus + lockBonus);
@@ -1109,62 +1515,116 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                     <View style={styles.settingGroup}>
                       <Text style={styles.settingLabel}>{i18n.t('active_visual_nodes')}</Text>
-                      <View style={styles.nodesGrid}>
-                        <TouchableOpacity
-                          style={styles.nodeItem}
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                            updateProfile({ light_up_moments: !authProfile?.light_up_moments });
-                          }}
-                        >
-                          <MaterialCommunityIcons name="lightning-bolt" size={16} color={authProfile?.light_up_moments ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.light_up_moments ? '#fff' : '#444' }]}>{i18n.t('light_up_v2_0')}</Text>
-                        </TouchableOpacity>
 
-                        <TouchableOpacity
-                          style={styles.nodeItem}
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                            updateProfile({ ray_tracing_enabled: !authProfile?.ray_tracing_enabled });
-                          }}
+                      {/* 1. Live Mini-Preview Hologram */}
+                      <View style={styles.hologramContainer}>
+                        <BlurView 
+                          intensity={activeNodesCount > 0 ? 30 : 10} 
+                          tint="light" 
+                          style={[
+                            styles.hologramCore, 
+                            authProfile?.light_up_moments && { backgroundColor: 'rgba(0,204,255,0.3)', shadowColor: '#00CCFF', shadowOpacity: 0.8, shadowRadius: 20 },
+                            authProfile?.ray_tracing_enabled && { borderColor: '#fff', borderWidth: 2 },
+                            authProfile?.ui_depth_enabled && { transform: [{ scale: 1.1 }] }
+                          ]}
                         >
-                          <MaterialCommunityIcons name="ray-start-arrow" size={16} color={authProfile?.ray_tracing_enabled ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.ray_tracing_enabled ? '#fff' : '#444' }]}>{i18n.t('ray_tracing_v2')}</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={styles.nodeItem}
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                            updateProfile({ ui_depth_enabled: !authProfile?.ui_depth_enabled });
-                          }}
-                        >
-                          <MaterialCommunityIcons name="cube-outline" size={16} color={authProfile?.ui_depth_enabled ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.ui_depth_enabled ? '#fff' : '#444' }]}>{i18n.t('3d_depth')}</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={styles.nodeItem}
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                            updateProfile({ spatial_ui_enabled: !authProfile?.spatial_ui_enabled });
-                          }}
-                        >
-                          <MaterialCommunityIcons name="cube-scan" size={16} color={authProfile?.spatial_ui_enabled ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.spatial_ui_enabled ? '#fff' : '#444' }]}>{i18n.t('spatial_ui')}</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={styles.nodeItem}
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                            updateProfile({ dynamic_body_reflections: !authProfile?.dynamic_body_reflections });
-                          }}
-                        >
-                          <MaterialCommunityIcons name="reflect-horizontal" size={16} color={authProfile?.dynamic_body_reflections ? vibe.primary : '#444'} />
-                          <Text style={[styles.nodeText, { color: authProfile?.dynamic_body_reflections ? '#fff' : '#444' }]}>{i18n.t('body_reflections')}</Text>
-                        </TouchableOpacity>
+                          <MaterialCommunityIcons name="molecule" size={32} color={activeNodesCount > 0 ? '#fff' : 'rgba(255,255,255,0.2)'} />
+                        </BlurView>
                       </View>
+
+                      {/* 2. Core Temperature (Neural Overload) Meter */}
+                      <View style={styles.overloadContainer}>
+                        <View style={styles.overloadHeader}>
+                          <Text style={styles.overloadLabel}>CORE LOAD</Text>
+                          <Text style={[styles.overloadStatus, { color: activeNodesCount >= 5 ? '#FF3333' : activeNodesCount >= 3 ? '#FFD700' : '#10B981' }]}>
+                            {activeNodesCount >= 5 ? 'NEURAL OVERLOAD' : activeNodesCount >= 3 ? 'HIGH LOAD' : 'NOMINAL DRAW'}
+                          </Text>
+                        </View>
+                        <View style={styles.overloadBarBg}>
+                          <Animated.View style={[styles.overloadBarFill, { 
+                            width: `${(activeNodesCount / 5) * 100}%`,
+                            backgroundColor: activeNodesCount >= 5 ? '#FF3333' : activeNodesCount >= 3 ? '#FFD700' : '#10B981'
+                          }]} />
+                        </View>
+                      </View>
+
+                      {/* 3. Node-Graph UI (The Circuit Board) */}
+                      <View style={styles.circuitBoard}>
+                        <View style={styles.circuitRow}>
+                          <TouchableOpacity
+                            style={[styles.circuitNode, authProfile?.light_up_moments && styles.circuitNodeActive]}
+                            onPress={() => {
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                              updateProfile({ light_up_moments: !authProfile?.light_up_moments });
+                            }}
+                          >
+                            <MaterialCommunityIcons name="lightning-bolt" size={16} color={authProfile?.light_up_moments ? vibe.primary : '#666'} />
+                            <Text style={[styles.circuitText, { color: authProfile?.light_up_moments ? '#fff' : '#666' }]}>{i18n.t('light_up_v2_0')}</Text>
+                          </TouchableOpacity>
+
+                          <View style={[styles.circuitLine, authProfile?.light_up_moments && styles.circuitLineActive]} />
+
+                          <TouchableOpacity
+                            style={[styles.circuitNode, authProfile?.ray_tracing_enabled && styles.circuitNodeActive]}
+                            onPress={() => {
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                              updateProfile({ ray_tracing_enabled: !authProfile?.ray_tracing_enabled });
+                            }}
+                          >
+                            <MaterialCommunityIcons name="ray-start-arrow" size={16} color={authProfile?.ray_tracing_enabled ? vibe.primary : '#666'} />
+                            <Text style={[styles.circuitText, { color: authProfile?.ray_tracing_enabled ? '#fff' : '#666' }]}>{i18n.t('ray_tracing_v2')}</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.circuitRow}>
+                          <TouchableOpacity
+                            style={[styles.circuitNode, authProfile?.ui_depth_enabled && styles.circuitNodeActive]}
+                            onPress={() => {
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                              updateProfile({ ui_depth_enabled: !authProfile?.ui_depth_enabled });
+                            }}
+                          >
+                            <MaterialCommunityIcons name="cube-outline" size={16} color={authProfile?.ui_depth_enabled ? vibe.primary : '#666'} />
+                            <Text style={[styles.circuitText, { color: authProfile?.ui_depth_enabled ? '#fff' : '#666' }]}>{i18n.t('3d_depth')}</Text>
+                          </TouchableOpacity>
+
+                          <View style={[styles.circuitLine, authProfile?.ui_depth_enabled && styles.circuitLineActive]} />
+                          
+                          <TouchableOpacity
+                            style={[styles.circuitNode, authProfile?.spatial_ui_enabled && styles.circuitNodeActive]}
+                            onPress={() => {
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                              updateProfile({ spatial_ui_enabled: !authProfile?.spatial_ui_enabled });
+                            }}
+                          >
+                            <MaterialCommunityIcons name="cube-scan" size={16} color={authProfile?.spatial_ui_enabled ? vibe.primary : '#666'} />
+                            <Text style={[styles.circuitText, { color: authProfile?.spatial_ui_enabled ? '#fff' : '#666' }]}>{i18n.t('spatial_ui')}</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.circuitRowCentered}>
+                          <TouchableOpacity
+                            style={[styles.circuitNode, authProfile?.dynamic_body_reflections && styles.circuitNodeActive]}
+                            onPress={() => {
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                              updateProfile({ dynamic_body_reflections: !authProfile?.dynamic_body_reflections });
+                            }}
+                          >
+                            <MaterialCommunityIcons name="reflect-horizontal" size={16} color={authProfile?.dynamic_body_reflections ? vibe.primary : '#666'} />
+                            <Text style={[styles.circuitText, { color: authProfile?.dynamic_body_reflections ? '#fff' : '#666' }]}>{i18n.t('body_reflections')}</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+
+                      {/* 4. Node Synergy Combos */}
+                      {synergyStatus && (
+                        <View style={styles.synergyContainer}>
+                          <MaterialCommunityIcons name="flare" size={16} color={synergyStatus.color} />
+                          <Text style={[styles.synergyText, { color: synergyStatus.color }]}>
+                            SYNERGY: {synergyStatus.label}
+                          </Text>
+                        </View>
+                      )}
                     </View>
 
                     {authProfile?.spatial_ui_enabled !== false && (
@@ -1212,12 +1672,47 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 {activeTab === 'custom' && (
                   <Animated.View entering={FadeIn}>
                     <Text style={styles.sectionTitle}>{i18n.t('neural_aura_customization')}</Text>
+                    {/* Live Aura Ring Preview */}
+                    <View style={styles.auraRingPreviewContainer}>
+                      <Animated.View style={[styles.auraRingCore, auraRingPreviewStyle]}>
+                        <LinearGradient
+                          colors={[authProfile?.vibe_color || '#FF3399', authProfile?.secondary_vibe_color || '#00CCFF']}
+                          style={StyleSheet.absoluteFill}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                        />
+                      </Animated.View>
+                      
+                      {authProfile?.aura_particles_enabled && (
+                        <View style={styles.particlesOverlay} pointerEvents="none">
+                           <MaterialCommunityIcons name="star-four-points" size={10} color={authProfile?.vibe_color || '#fff'} style={{ position: 'absolute', top: 10, left: 20, opacity: 0.6 }} />
+                           <MaterialCommunityIcons name="star-four-points" size={14} color={authProfile?.secondary_vibe_color || '#00CCFF'} style={{ position: 'absolute', bottom: 20, right: 30, opacity: 0.8 }} />
+                           <MaterialCommunityIcons name="star-four-points" size={8} color="#fff" style={{ position: 'absolute', top: 40, right: 10, opacity: 0.4 }} />
+                        </View>
+                      )}
+                    </View>
+
+                    <Text style={styles.settingLabel}>PRIMARY CORE</Text>
                     <View style={styles.vibeRow}>
                       {renderingService.getVibePalette().map(color => (
                         <TouchableOpacity
-                          key={color.id}
+                          key={`primary-${color.id}`}
                           style={[styles.vibePill, { borderColor: color.hex }, authProfile?.vibe_color === color.hex && { backgroundColor: color.hex + '33' }]}
                           onPress={() => updateProfile({ vibe_color: color.hex })}
+                        >
+                          <View style={[styles.vibeDot, { backgroundColor: color.hex }]} />
+                          <Text style={[styles.vibeLabel, { color: color.hex }]}>{color.label}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+
+                    <Text style={[styles.settingLabel, { marginTop: 15 }]}>SECONDARY CORE</Text>
+                    <View style={styles.vibeRow}>
+                      {renderingService.getVibePalette().map(color => (
+                        <TouchableOpacity
+                          key={`secondary-${color.id}`}
+                          style={[styles.vibePill, { borderColor: color.hex }, authProfile?.secondary_vibe_color === color.hex && { backgroundColor: color.hex + '33' }]}
+                          onPress={() => updateProfile({ secondary_vibe_color: color.hex })}
                         >
                           <View style={[styles.vibeDot, { backgroundColor: color.hex }]} />
                           <Text style={[styles.vibeLabel, { color: color.hex }]}>{color.label}</Text>
@@ -1229,7 +1724,6 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 }}>
                         <Text style={styles.settingLabel}>{i18n.t('glow_intensity')}</Text>
                         <Text style={[styles.settingLabel, { color: vibe.primary }]}>
-                          {/* Percentage handled by a simplified display for now or a ReText if available */}
                           MASTER AURA
                         </Text>
                       </View>
@@ -1240,6 +1734,35 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           <Animated.View style={[styles.sliderThumb, sliderThumbStyle]} />
                         </Animated.View>
                       </GestureDetector>
+                    </View>
+
+                    <View style={[styles.settingGroup, { marginTop: 10 }]}>
+                      <Text style={styles.settingLabel}>AURA EFFECTS</Text>
+                      <View style={styles.circuitRow}>
+                        <TouchableOpacity
+                          style={[styles.circuitNode, authProfile?.aura_particles_enabled && styles.circuitNodeActive]}
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            updateProfile({ aura_particles_enabled: !authProfile?.aura_particles_enabled });
+                          }}
+                        >
+                          <MaterialCommunityIcons name="creation" size={16} color={authProfile?.aura_particles_enabled ? vibe.primary : '#666'} />
+                          <Text style={[styles.circuitText, { color: authProfile?.aura_particles_enabled ? '#fff' : '#666' }]}>AURA DUST</Text>
+                        </TouchableOpacity>
+
+                        <View style={[styles.circuitLine, (authProfile?.aura_particles_enabled || authProfile?.audio_reactive_aura) && styles.circuitLineActive]} />
+
+                        <TouchableOpacity
+                          style={[styles.circuitNode, authProfile?.audio_reactive_aura && styles.circuitNodeActive]}
+                          onPress={() => {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                            updateProfile({ audio_reactive_aura: !authProfile?.audio_reactive_aura });
+                          }}
+                        >
+                          <MaterialCommunityIcons name="waveform" size={16} color={authProfile?.audio_reactive_aura ? vibe.primary : '#666'} />
+                          <Text style={[styles.circuitText, { color: authProfile?.audio_reactive_aura ? '#fff' : '#666' }]}>AUDIO REACTIVE</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
 
                     <View style={[styles.settingGroup, { marginTop: 10 }]}>
@@ -1262,6 +1785,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                               updateProfile({
                                 vibe_color: preset.colors[0],
+                                secondary_vibe_color: preset.colors[1],
                                 aura_intensity_val: preset.intensity,
                                 pulse_speed_val: preset.speed,
                                 rendering_quality: preset.quality
@@ -1492,16 +2016,81 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                 {activeTab === 'config' && (
                   <Animated.View entering={FadeIn}>
+                    <View style={[styles.settingGroup, { marginBottom: 24 }]}>
+                      <Text style={styles.sectionTitle}>AI TWIN PIPELINE</Text>
+                      <Text style={[styles.presetLabel, { color: vibe.primary, marginBottom: 12, alignSelf: 'flex-start' }]}>
+                        {activeAiSelf
+                          ? `${(activeAiSelf.name || 'TWIN').toUpperCase()} · ${(activeAiSelf.status || 'pending').toUpperCase()}${activeAiSelf.training_progress != null ? ` · ${activeAiSelf.training_progress}%` : ''}`
+                          : 'No twin manifested yet — open MANIFEST with training photos.'}
+                      </Text>
+                      {activeAiSelf ? (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                          {[
+                            { label: 'HEYGEN', ok: !!(activeAiSelf.config?.heygen_look_id || activeAiSelf.config?.avatar_id) },
+                            { label: 'RUNWAY', ok: !!(activeAiSelf.config?.runway_preview_url || activeAiSelf.config?.runway_task_id) },
+                            { label: 'SORA', ok: !!activeAiSelf.config?.sora_preview_url },
+                            { label: 'VISION', ok: !!(activeAiSelf.config?.vision_notes || activeAiSelf.config?.training_vision) },
+                          ].map((chip) => (
+                            <View
+                              key={chip.label}
+                              style={{
+                                paddingHorizontal: 10,
+                                paddingVertical: 6,
+                                borderRadius: 8,
+                                borderWidth: 1,
+                                borderColor: chip.ok ? 'rgba(0,255,204,0.35)' : 'rgba(255,255,255,0.08)',
+                                backgroundColor: chip.ok ? 'rgba(0,255,204,0.08)' : 'rgba(255,255,255,0.03)',
+                              }}
+                            >
+                              <Text style={{ color: chip.ok ? '#00FFCC' : 'rgba(255,255,255,0.35)', fontSize: 8, fontWeight: '900', letterSpacing: 1 }}>{chip.label}</Text>
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                        <TouchableOpacity
+                          style={[styles.gridItem, { flex: 1, minWidth: '30%', borderColor: '#7B2FFF' }]}
+                          onPress={() => { onClose(); (navigation.getParent() || navigation).navigate('AISelfCreator'); }}
+                        >
+                          <Text style={[styles.itemLabel, { color: '#7B2FFF', fontSize: 9 }]}>MANIFEST</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.gridItem, { flex: 1, minWidth: '30%', borderColor: '#FF3399' }]}
+                          onPress={() => { onClose(); (navigation.getParent() || navigation).navigate('CreatorStudio'); }}
+                        >
+                          <Text style={[styles.itemLabel, { color: '#FF3399', fontSize: 9 }]}>STUDIO</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.gridItem, { flex: 1, minWidth: '30%', borderColor: '#00FFCC', opacity: summonLoading ? 0.5 : 1 }]}
+                          onPress={handleSummonTwin}
+                          disabled={summonLoading}
+                        >
+                          <Text style={[styles.itemLabel, { color: '#00FFCC', fontSize: 9 }]}>
+                            {summonLoading ? 'SUMMONING…' : 'SUMMON LIVE'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+
                     <Text style={styles.sectionTitle}>{i18n.t('dimension_nodes')}</Text>
                     {HUB_ITEMS.map(item => {
-                      const isActive = (authProfile?.custom_menu_config || []).includes(item.id);
+                      const menuConfig = authProfile?.custom_menu_config || [];
+                      const isActive = menuConfig.includes(item.id)
+                        || (item.id === 'coins' && menuConfig.includes('twin_credit'));
                       return (
                         <TouchableOpacity
                           key={item.id}
                           style={styles.configItem}
                           onPress={() => {
                             const current = authProfile?.custom_menu_config || [];
-                            const next = current.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id];
+                            const hasCoins = current.includes('coins') || current.includes('twin_credit');
+                            const next = item.id === 'coins'
+                              ? (hasCoins
+                                ? current.filter(id => id !== 'coins' && id !== 'twin_credit')
+                                : [...current.filter(id => id !== 'twin_credit'), 'coins'])
+                              : (current.includes(item.id)
+                                ? current.filter(id => id !== item.id)
+                                : [...current, item.id]);
                             updateProfile({ custom_menu_config: next });
                           }}
                         >
@@ -1535,15 +2124,15 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                     {/* 5. Live Server Telemetry */}
                     <View style={styles.statsRow}>
-                      <View style={[styles.statBox, { minWidth: windowWidth < 500 ? '30%' : 0 }]}>
+                      <View style={[styles.statBox, { minWidth: containerWidth < 500 ? '30%' : 0 }]}>
                         <Text style={[styles.statVal, { color: '#00FFCC' }]}>{telemetry.activeNodes}</Text>
                         <Text style={styles.statLabel}>{i18n.t('active_nodes')}</Text>
                       </View>
-                      <View style={[styles.statBox, { minWidth: windowWidth < 500 ? '30%' : 0 }]}>
+                      <View style={[styles.statBox, { minWidth: containerWidth < 500 ? '30%' : 0 }]}>
                         <Text style={[styles.statVal, { color: '#FF3399' }]}>{telemetry.latency}ms</Text>
                         <Text style={styles.statLabel}>{i18n.t('latency')}</Text>
                       </View>
-                      <View style={[styles.statBox, { minWidth: windowWidth < 500 ? '30%' : 0 }]}>
+                      <View style={[styles.statBox, { minWidth: containerWidth < 500 ? '30%' : 0 }]}>
                         <Text style={[styles.statVal, { color: '#FFD700' }]}>{telemetry.totalWealth}</Text>
                         <Text style={styles.statLabel}>{i18n.t('circulating_tc')}</Text>
                       </View>
@@ -1668,7 +2257,9 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     {/* My Twin AI Calibration Override */}
                     <View style={styles.settingGroup}>
                       <Text style={styles.settingLabel}>{i18n.t('my_twin_ai_progress_calibration')}</Text>
-                      <Text style={[styles.presetLabel, { color: vibe.primary, marginBottom: 10, alignSelf: 'flex-start' }]}>Current Status: {mytwinProgress}% Synced</Text>
+                      <Text style={[styles.presetLabel, { color: vibe.primary, marginBottom: 10, alignSelf: 'flex-start' }]}>
+                        Current Status: {mytwinProgress != null ? `${mytwinProgress}%` : '—'} Synced (from system_config)
+                      </Text>
                       <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
                         {[45, 65, 85, 95, 100].map(pct => (
                           <TouchableOpacity
@@ -1801,24 +2392,32 @@ const CommandHub = ({ visible, onClose, navigation }) => {
             <View style={[
               styles.comingSoonAura, 
               comingSoonType === 'twin_tv' && { backgroundColor: 'rgba(0, 204, 255, 0.2)' },
+              comingSoonType === 'twin_map' && { backgroundColor: 'rgba(0, 255, 153, 0.2)' },
+              comingSoonType === 'map_crews' && { backgroundColor: 'rgba(255, 215, 0, 0.2)' },
               comingSoonType === 'mytwinai' && { backgroundColor: 'rgba(123, 47, 255, 0.2)' },
               comingSoonType === 'ai_tools' && { backgroundColor: 'rgba(0, 255, 204, 0.2)' }
             ]} />
             <View style={styles.comingSoonCard}>
               <View style={[
                 styles.comingSoonIconBox,
+                comingSoonType === 'twin_map' && { borderColor: 'rgba(0, 255, 153, 0.2)', backgroundColor: 'rgba(0, 255, 153, 0.05)' },
+                comingSoonType === 'map_crews' && { borderColor: 'rgba(255, 215, 0, 0.2)', backgroundColor: 'rgba(255, 215, 0, 0.05)' },
                 comingSoonType === 'mytwinai' && { borderColor: 'rgba(123, 47, 255, 0.2)', backgroundColor: 'rgba(123, 47, 255, 0.05)' },
                 comingSoonType === 'ai_tools' && { borderColor: 'rgba(0, 255, 204, 0.2)', backgroundColor: 'rgba(0, 255, 204, 0.05)' }
               ]}>
                 <MaterialCommunityIcons 
                   name={
                     comingSoonType === 'twin_tv' ? "television-play" : 
+                    comingSoonType === 'twin_map' ? "map-marker-radius" :
+                    comingSoonType === 'map_crews' ? "account-group" :
                     comingSoonType === 'mytwinai' ? "brain" : 
                     comingSoonType === 'ai_tools' ? "robot" : "gamepad-variant"
                   } 
                   size={48} 
                   color={
                     comingSoonType === 'twin_tv' ? "#00CCFF" : 
+                    comingSoonType === 'twin_map' ? "#00FF99" :
+                    comingSoonType === 'map_crews' ? "#FFD700" :
                     comingSoonType === 'mytwinai' ? "#7B2FFF" : 
                     comingSoonType === 'ai_tools' ? "#00FFCC" : "#FF3399"
                   } 
@@ -1826,6 +2425,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 <View style={[
                   styles.comingSoonLock, 
                   comingSoonType === 'twin_tv' && { backgroundColor: '#00CCFF' },
+                  comingSoonType === 'twin_map' && { backgroundColor: '#00FF99' },
+                  comingSoonType === 'map_crews' && { backgroundColor: '#FFD700' },
                   comingSoonType === 'mytwinai' && { backgroundColor: '#7B2FFF' },
                   comingSoonType === 'ai_tools' && { backgroundColor: '#00FFCC' }
                 ]}>
@@ -1835,21 +2436,27 @@ const CommandHub = ({ visible, onClose, navigation }) => {
               <Text style={styles.comingSoonTitle}>
                 {
                   comingSoonType === 'twin_tv' ? "CLOUD GAMING" : 
+                  comingSoonType === 'twin_map' ? "TWIN MAP" :
+                  comingSoonType === 'map_crews' ? "MAP CREWS" :
                   comingSoonType === 'mytwinai' ? "MY TWIN AI" : 
-                  comingSoonType === 'ai_tools' ? "AI TOOLS" : "GAMER HUB 3.0"
+                  comingSoonType === 'ai_tools' ? "AI TOOLS" : "GAME HUB 2.0.9"
                 }
               </Text>
               <Text style={styles.comingSoonSubtitle}>
                 {
                   comingSoonType === 'twin_tv' ? "LOW-LATENCY RIG STREAMER" : 
+                  comingSoonType === 'twin_map' ? "CREATORS TERRITORY · ARTISTS TERRITORY" :
+                  comingSoonType === 'map_crews' ? "TEAM BLOCKS · REVENUE SPLITS · CREW WARS" :
                   comingSoonType === 'mytwinai' ? "NEURAL INTEGRITY VALIDATION" : 
-                  comingSoonType === 'ai_tools' ? "NEXT-GEN AI SUITE" : "DIMENSIONAL ENGINE CALIBRATING"
+                  comingSoonType === 'ai_tools' ? "AI COGNITIVE HUB (LIVE)" : "DIMENSIONAL ENGINE CALIBRATING"
                 }
               </Text>
               
               <View style={[
                 styles.comingSoonDateCapsule, 
                 comingSoonType === 'twin_tv' && { borderColor: 'rgba(0,204,255,0.3)' },
+                comingSoonType === 'twin_map' && { borderColor: 'rgba(0,255,153,0.3)', backgroundColor: 'rgba(0,255,153,0.08)' },
+                comingSoonType === 'map_crews' && { borderColor: 'rgba(255,215,0,0.35)', backgroundColor: 'rgba(255,215,0,0.08)' },
                 comingSoonType === 'mytwinai' && { borderColor: 'rgba(123,47,255,0.3)', backgroundColor: 'rgba(123,47,255,0.08)' },
                 comingSoonType === 'ai_tools' && { borderColor: 'rgba(0,255,204,0.3)', backgroundColor: 'rgba(0,255,204,0.08)' }
               ]}>
@@ -1858,6 +2465,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                   size={14} 
                   color={
                     comingSoonType === 'twin_tv' ? "#00CCFF" : 
+                    comingSoonType === 'twin_map' ? "#00FF99" :
                     comingSoonType === 'mytwinai' ? "#7B2FFF" : 
                     comingSoonType === 'ai_tools' ? "#00FFCC" : "#00FFCC"
                   } 
@@ -1865,13 +2473,16 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 <Text style={[
                   styles.comingSoonDateText, 
                   comingSoonType === 'twin_tv' && { color: '#00CCFF' },
+                  comingSoonType === 'twin_map' && { color: '#00FF99' },
                   comingSoonType === 'mytwinai' && { color: '#7B2FFF' },
                   comingSoonType === 'ai_tools' && { color: '#00FFCC' }
                 ]}>
                   {
                     comingSoonType === 'twin_tv' ? "COMING SOON: v2.9.9" : 
+                    comingSoonType === 'twin_map' ? "LIVE: TERRITORY CLAIMS v1.1" :
+                    comingSoonType === 'map_crews' ? "COMING SOON: CREW WARS" :
                     comingSoonType === 'mytwinai' ? "COMING SOON: v3.0.0" : 
-                    comingSoonType === 'ai_tools' ? "COMING SOON: v3.0.0" : "COMING SOON: 07-26-2026"
+                    comingSoonType === 'ai_tools' ? "UNLOCK: 1,000 FOLLOWERS" : "COMING SOON: 07-26-2026"
                   }
                 </Text>
               </View>
@@ -1879,10 +2490,14 @@ const CommandHub = ({ visible, onClose, navigation }) => {
               <Text style={styles.comingSoonDescription}>
                 {comingSoonType === 'twin_tv' ? (
                   "Cloud Gaming streams high-fidelity interactive PC & Console campaigns directly within Twin World. Coming in version 2.9.9, you can stream 120 FPS high-latency optimized gameplay natively and join massive co-op realms instantly!"
+                ) : comingSoonType === 'twin_map' ? (
+                  "Creators Territory: claim map blocks painted in your unique color — monetize tiles, defend ground, and stack arena prizes. Artists Territory: broadcast tiles for live sonic wars. Map Crews arrive next so teams can hold multiple blocks and split new revenue streams nobody has shipped at this scale."
+                ) : comingSoonType === 'map_crews' ? (
+                  "Map Crews let squads claim and defend clusters of blocks, negotiate sponsored territory, and run crew-versus-crew wars on Twin Map. Territory claims are live today; crew charters, revenue splits, and alliance tools drop in the next map update."
                 ) : comingSoonType === 'mytwinai' ? (
                   "My Twin AI is currently undergoing full structural development, cognitive mapping, and interactive interface design. Access is secured and limited strictly to Neural Administrators during early validation."
                 ) : comingSoonType === 'ai_tools' ? (
-                  "AI Tools is a suite of next-generation media creators, voice calibrators, and digital twin models currently undergoing internal development and early developer validation."
+                  "AI Tools is live: Twin AI, Manifest Twin, Creator Studio, Story AI, Game Forge, and KidMe. Unlock from Command Center at 1,000 followers (owner bypass). Train photos in MANIFEST, then summon HeyGen from STUDIO or Config."
                 ) : (
                   "We are currently forging high-performance WebGL frameworks, peer-to-peer battlegrounds, and procedural synthesizer modules inside the sandbox."
                 )}
@@ -1892,18 +2507,26 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 <View style={[
                   styles.comingSoonProgressFill, 
                   comingSoonType === 'twin_tv' && { width: '94%', backgroundColor: '#00CCFF', borderRightColor: '#00CCFF' },
-                  comingSoonType === 'mytwinai' && { width: `${mytwinProgress}%`, backgroundColor: '#7B2FFF', borderRightColor: '#7B2FFF' },
+                  comingSoonType === 'twin_map' && { width: `${Math.min(100, twinMapProgress)}%`, backgroundColor: '#00FF99', borderRightColor: '#00FF99' },
+                  comingSoonType === 'map_crews' && { width: '22%', backgroundColor: '#FFD700', borderRightColor: '#FFD700' },
+                  comingSoonType === 'mytwinai' && { width: `${mytwinProgress ?? 0}%`, backgroundColor: '#7B2FFF', borderRightColor: '#7B2FFF' },
                   comingSoonType === 'ai_tools' && { width: '70%', backgroundColor: '#00FFCC', borderRightColor: '#00FFCC' }
                 ]} />
                 <Text style={[
                   styles.comingSoonProgressText,
+                  comingSoonType === 'twin_map' && { color: '#00FF99' },
+                  comingSoonType === 'map_crews' && { color: '#FFD700' },
                   comingSoonType === 'mytwinai' && { color: '#7B2FFF' },
                   comingSoonType === 'ai_tools' && { color: '#00FFCC' }
                 ]}>
                   {
                     comingSoonType === 'twin_tv' ? "RIG CONNECTORS: 94% CALIBRATED" : 
+                    comingSoonType === 'twin_map' ? `TERRITORY MAP: ${twinMapProgress}% CALIBRATED` :
+                    comingSoonType === 'map_crews' ? 'CREW CHARTERS: FORGING' :
                     comingSoonType === 'mytwinai' ? `SYNAPTIC FORGING: ${mytwinProgress}% SECURE` : 
-                    comingSoonType === 'ai_tools' ? "SEXTANT V3 SUITE: 70% CALIBRATED" : "FORGING SPEED: 87% CALIBRATED"
+                    comingSoonType === 'ai_tools'
+                      ? `AI SUITE LIVE · ${mytwinProgress != null ? mytwinProgress : '—'}% PLATFORM SYNC`
+                      : "FORGING SPEED: 87% CALIBRATED"
                   }
                 </Text>
               </View>
@@ -1912,6 +2535,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 style={[
                   styles.comingSoonCloseBtn, 
                   comingSoonType === 'twin_tv' && { borderColor: '#00CCFF' },
+                  comingSoonType === 'twin_map' && { borderColor: '#00FF99' },
+                  comingSoonType === 'map_crews' && { borderColor: '#FFD700' },
                   comingSoonType === 'mytwinai' && { borderColor: '#7B2FFF' },
                   comingSoonType === 'ai_tools' && { borderColor: '#00FFCC' }
                 ]}
@@ -1923,10 +2548,12 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 <Text style={[
                   styles.comingSoonCloseBtnText, 
                   comingSoonType === 'twin_tv' && { color: '#00CCFF' },
+                  comingSoonType === 'twin_map' && { color: '#00FF99' },
+                  comingSoonType === 'map_crews' && { color: '#FFD700' },
                   comingSoonType === 'mytwinai' && { color: '#7B2FFF' },
                   comingSoonType === 'ai_tools' && { color: '#00FFCC' }
                 ]}>
-                  {comingSoonType === 'twin_tv' ? "ACKNOWLEDGE" : "STANDBY"}
+                  {comingSoonType === 'twin_tv' || comingSoonType === 'twin_map' || comingSoonType === 'map_crews' ? "ACKNOWLEDGE" : "STANDBY"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1970,12 +2597,61 @@ const CommandHub = ({ visible, onClose, navigation }) => {
             </SafeAreaView>
           </View>
         ) : null}
+
+        <TutorialModal
+          visible={showTutorialModal}
+          tutorial={activeTutorial}
+          onClose={() => setShowTutorialModal(false)}
+        />
       </View>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  auraRingPreviewContainer: { alignItems: 'center', marginVertical: 30, height: 120, justifyContent: 'center' },
+  auraRingCore: { width: 100, height: 100, borderRadius: 50, overflow: 'hidden', borderWidth: 2, borderColor: 'rgba(255,255,255,0.4)', shadowColor: '#fff', shadowOpacity: 0.5, shadowRadius: 20 },
+  particlesOverlay: { ...StyleSheet.absoluteFillObject },
+
+  hologramContainer: { alignItems: 'center', marginBottom: 20 },
+  hologramCore: { width: 80, height: 80, borderRadius: 40, justifyContent: 'center', alignItems: 'center', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  overloadContainer: { backgroundColor: 'rgba(0,0,0,0.3)', padding: 15, borderRadius: 16, marginBottom: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  overloadHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  overloadLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  overloadStatus: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  overloadBarBg: { height: 4, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' },
+  overloadBarFill: { height: '100%', borderRadius: 2 },
+  circuitBoard: { backgroundColor: 'rgba(255,255,255,0.02)', padding: 20, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)', marginBottom: 20 },
+  circuitRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  circuitRowCentered: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
+  circuitNode: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.3)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
+  circuitNodeActive: { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.2)' },
+  circuitText: { fontSize: 9, fontWeight: '800', marginTop: 6, textAlign: 'center' },
+  circuitLine: { width: 30, height: 2, backgroundColor: 'rgba(255,255,255,0.05)' },
+  circuitLineActive: { backgroundColor: '#00CCFF', shadowColor: '#00CCFF', shadowOpacity: 0.8, shadowRadius: 5 },
+  synergyContainer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.03)', paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  synergyText: { fontSize: 10, fontWeight: '900', letterSpacing: 1.5 },
+
+  hudContainer: { marginBottom: 25, borderRadius: 24, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', backgroundColor: 'rgba(255,255,255,0.01)' },
+  hudBlur: { padding: 20 },
+  hudHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  hudProfileLeft: { flexDirection: 'row', alignItems: 'center', gap: 15 },
+  hudAvatar: { width: 50, height: 50, borderRadius: 25, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  hudProfileText: { justifyContent: 'center' },
+  hudUsername: { color: '#fff', fontSize: 16, fontWeight: '900', letterSpacing: 1 },
+  hudBio: { color: 'rgba(255,255,255,0.4)', fontSize: 9, fontWeight: '800', marginTop: 2 },
+  hudStatsGrid: { flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.2)', borderRadius: 16, paddingVertical: 12 },
+  hudStatBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  hudStatLabel: { color: 'rgba(255,255,255,0.3)', fontSize: 8, fontWeight: '900', letterSpacing: 1.5, marginBottom: 4 },
+  hudStatValue: { color: '#fff', fontSize: 13, fontWeight: '900' },
+  
+  pinnedSection: { marginBottom: 30 },
+  pinnedRow: { flexDirection: 'row', gap: 12 },
+  pinnedCard: { flex: 1, borderRadius: 20, overflow: 'hidden' },
+  pinnedBlur: { padding: 15, alignItems: 'center', borderWidth: 1, backgroundColor: 'rgba(255,255,255,0.01)' },
+  pinnedLabel: { color: '#fff', fontSize: 8, fontWeight: '900', letterSpacing: 1, textAlign: 'center' },
+  gridBlur: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingVertical: 20, borderRadius: 24, borderWidth: 1 },
+  
   overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.5)' },
   comingSoonWrapper: {
     ...StyleSheet.absoluteFillObject,
@@ -2150,6 +2826,30 @@ const styles = StyleSheet.create({
   tabBarScroll: { paddingHorizontal: 20, paddingVertical: 15 },
   tab: { marginRight: 25, paddingVertical: 8 },
   activeTab: { borderBottomWidth: 2, borderBottomColor: '#00CCFF' },
+  infoBtnGlow: {
+    shadowOpacity: 0.85,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 8,
+  },
+  onboardingContainer: { paddingBottom: 32, paddingTop: 12 },
+  onboardingTitle: { color: '#fff', fontSize: 22, fontWeight: '900', textAlign: 'center', letterSpacing: 2, marginBottom: 4 },
+  onboardingSubtitle: { color: 'rgba(255,255,255,0.5)', fontSize: 12, textAlign: 'center', marginBottom: 8, letterSpacing: 1 },
+  onboardingSwipeHint: { color: 'rgba(255,255,255,0.35)', fontSize: 10, textAlign: 'center', marginBottom: 12, letterSpacing: 0.5 },
+  onboardingSlideCard: {
+    flex: 1,
+    marginHorizontal: 4,
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  onboardingDots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 12, marginBottom: 16 },
+  onboardingDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.2)' },
+  onboardingActions: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20 },
+  onboardingSkipBtn: { paddingVertical: 14, paddingHorizontal: 16 },
+  onboardingSkipText: { color: 'rgba(255,255,255,0.45)', fontWeight: '800', fontSize: 12, letterSpacing: 2 },
+  onboardingNextText: { color: '#fff', fontWeight: '900', fontSize: 14, letterSpacing: 2 },
   tabText: { color: 'rgba(255,255,255,0.4)', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
   closeBtn: { marginLeft: 'auto', padding: 10 },
   closeBlur: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
@@ -2178,6 +2878,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#0a0a19'
   },
+  gridSoonBadge: { backgroundColor: '#00FF99', width: 28, height: 14, borderRadius: 7, top: -4, right: -6 },
+  gridSoonText: { color: '#030508', fontSize: 6, fontWeight: '900', letterSpacing: 0.5 },
   itemLabel: { color: 'rgba(255,255,255,0.5)', fontSize: 9, fontWeight: '800', textAlign: 'center' },
   sectionTitle: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 2, marginBottom: 20 },
   settingGroup: { marginBottom: 30 },

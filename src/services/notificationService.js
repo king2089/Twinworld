@@ -165,6 +165,35 @@ const notificationService = {
       });
 
       if (error) throw error;
+
+      // 🚀 Send Actual Off-App Expo Push Notification
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('push_token, notifications_enabled')
+        .eq('id', receiverId)
+        .single();
+
+      if (profile?.push_token && profile.notifications_enabled !== false) {
+        // Expo Push API Payload
+        const message = {
+          to: profile.push_token,
+          sound: 'default',
+          title: title,
+          body: body,
+          data: data,
+        };
+
+        await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Accept-encoding': 'gzip, deflate',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(message),
+        });
+        console.log(`[Neural Link] Expo Push Transmitted to ${profile.push_token}`);
+      }
     } catch (error) {
       console.error('[Neural Link] Push Transmission Failed:', error);
       throw error;

@@ -57,6 +57,18 @@ public class AppDelegate: ExpoAppDelegate {
     let result = RCTLinkingManager.application(application, continue: userActivity, restorationHandler: restorationHandler)
     return super.application(application, continue: userActivity, restorationHandler: restorationHandler) || result
   }
+
+  // Background URLSession uploads (TwinUpload)
+  public override func application(
+    _ application: UIApplication,
+    handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    if identifier == TwinUpload.backgroundSessionIdentifier {
+      TwinUpload.setBackgroundCompletionHandler(completionHandler)
+    }
+    super.application(application, handleEventsForBackgroundURLSession: identifier, completionHandler: completionHandler)
+  }
 }
 
 class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {

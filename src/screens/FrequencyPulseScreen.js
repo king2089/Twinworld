@@ -5,7 +5,6 @@ import {
   View, 
   Text, 
   StyleSheet, 
-  FlatList, 
   Image, 
   TouchableOpacity, 
   Animated, 
@@ -18,6 +17,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { FlashList } from '@shopify/flash-list';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -325,8 +325,9 @@ const FrequencyPulseScreen = ({ navigation }) => {
     }
 
     return (
-      <FlatList
+      <FlashList
         data={filteredNotifications}
+        estimatedItemSize={120}
         keyExtractor={item => item.id}
         renderItem={renderNotification}
         contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + (isMiniPlayerVisible ? 220 : 100) }]}

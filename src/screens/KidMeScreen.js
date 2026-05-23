@@ -33,6 +33,9 @@ import { useVideoStore } from '../store/useVideoStore';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
 
 const { width, height } = Dimensions.get('window');
+const isLandscape = width > height;
+const isLargeScreen = width > 600;
+const finalContentFit = (isLandscape || isLargeScreen) ? 'contain' : 'cover';
 
 // Nested high-performance player wrapper to bypass conditional hook limitations
 function VideoPlayerWrapper({ url }) {
@@ -44,7 +47,8 @@ function VideoPlayerWrapper({ url }) {
     <VideoView
       player={player}
       style={styles.uploadedImage}
-      contentFit="cover"
+      contentFit={finalContentFit}
+      nativeControls={false}
     />
   );
 }

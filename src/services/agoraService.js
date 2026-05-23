@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 import { AGORA_CONFIG } from '../config/agoraConfig';
+import { hashUserIdToAgoraUid } from '../utils/agoraUid';
 
 // Safe dynamic import — react-native-agora v4.x uses named exports, not Agora.default
 let createAgoraRtcEngine, RtcSurfaceView, ChannelProfileType, ClientRoleType, VideoMirrorModeType, VideoSourceType;
@@ -140,17 +141,18 @@ export {
 export const fetchAgoraToken = async (channelName, uid, role = 'publisher') => {
   try {
     const { supabase } = require('../utils/supabase');
+    const numericUid = typeof uid === 'number' ? uid : hashUserIdToAgoraUid(uid);
     const { data, error } = await supabase.functions.invoke('agora-token', {
-      body: { channelName, uid, role },
+      body: { channelName, uid: numericUid, role },
     });
 
     if (error) throw error;
     
     const token = data?.token || '';
-    console.log(`[Agora] Token Fetched: Channel=${channelName}, UID=${uid}, Mode=${data?.mode || 'signed'}`);
+    console.log(`[Agora] Token: channel=${channelName} uid=${numericUid} role=${role} len=${token.length}`);
     return token;
   } catch (e) {
-    console.warn('[Agora] Token Fetch Failed, using empty token (App ID mode):', e?.message);
+    console.warn('[Agora] Token fetch failed, trying App ID mode:', e?.message);
     return '';
   }
 };

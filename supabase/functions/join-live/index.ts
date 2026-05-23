@@ -18,31 +18,7 @@ serve(async (req) => {
       throw new Error("Missing required parameters")
     }
 
-    // Generate a real Agora RTC token via the token server
-    let rtcToken = '';
-    try {
-      const tokenRes = await fetch(
-        `${Deno.env.get('SUPABASE_URL')}/functions/v1/agora-token`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${Deno.env.get('SUPABASE_ANON_KEY')}`,
-          },
-          body: JSON.stringify({
-            channelName: `live_${liveRoomId}`,
-            uid: 0,
-            role: 'audience',
-          }),
-        }
-      );
-      if (tokenRes.ok) {
-        const tokenData = await tokenRes.json();
-        rtcToken = tokenData.token || '';
-      }
-    } catch (tokenErr) {
-      console.warn('[join-live] Token fetch failed, using empty token:', tokenErr.message);
-    }
+    // Token generation removed to allow client to generate token with correct UID.
     
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -88,7 +64,7 @@ serve(async (req) => {
     }
 
     const responsePayload = {
-      rtcToken: rtcToken,
+      rtcToken: null,
       channel: stream.channel_name || `live_${liveRoomId}`,
       channelName: stream.channel_name || `live_${liveRoomId}`,
       streamId: stream.id,

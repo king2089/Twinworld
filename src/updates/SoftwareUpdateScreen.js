@@ -32,7 +32,7 @@ import { useAudioPlayer } from 'expo-audio';
 import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../store/useAuthStore';
 import { usePerformance } from '../hooks/usePerformance';
-import { SOFTWARE_VERSION } from '../config/softwareVersion';
+import { SOFTWARE_VERSION, getNeuralCapabilities } from '../config/softwareVersion';
 import { useQuantumSync } from './useQuantumSync';
 import { useNeuralStore } from '../store/useNeuralStore';
 import { getRuntimeConfig } from '../services/runtimeConfig';
@@ -205,6 +205,10 @@ const SoftwareUpdateScreen = ({ navigation }) => {
     fetchLatestUpdate, handleUpdate, updateAvailable, fetchError, remoteFeatures,
     mustUpdate
   } = useQuantumSync(profile);
+  const neuralCapabilities = useMemo(
+    () => getNeuralCapabilities(latestUpdate?.version || CURRENT_VERSION),
+    [latestUpdate?.version]
+  );
   const { showEffects } = usePerformance();
 
   const handleManualUpdate = () => {
@@ -539,7 +543,7 @@ const SoftwareUpdateScreen = ({ navigation }) => {
             <Animated.View style={[styles.holographicFrame, depthStyle]}>
               <NeuralBlur intensity={10} tint="dark" style={styles.frameInner}>
                 {/* Realistic Glow Overlay */}
-                {config.GRAPHICS?.realistic_glow && (
+                {config.GRAPHICS?.realistic_glow_enabled && (
                   <Animated.View
                     style={[
                       styles.portalGlowOverlay,
@@ -726,6 +730,8 @@ const SoftwareUpdateScreen = ({ navigation }) => {
                 <Text style={styles.auditLogText}>CLIENT: v{SOFTWARE_VERSION.version}</Text>
                 <Text style={styles.auditLogText}>SESSION: v{sessionVersion}</Text>
                 <Text style={styles.auditLogText}>STATUS: {integrity}% INTEGRITY</Text>
+                <Text style={styles.auditLogText}>NEURAL: v{neuralCapabilities.version} · {neuralCapabilities.graphicsTier?.toUpperCase()}</Text>
+                <Text style={styles.auditLogText}>SPATIAL: {neuralCapabilities.spatialUi ? 'ON' : 'OFF'} · SPECTRAL: {neuralCapabilities.spectralEngine ? 'ON' : 'OFF'}</Text>
               </View>
             )}
 

@@ -7,9 +7,10 @@ import * as Haptics from 'expo-haptics';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { supabase } from '../utils/supabase';
+import { notificationService } from '../services/notificationService';
+
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
     shouldShowBanner: true,
     shouldShowList: true,
     shouldPlaySound: true,
@@ -194,6 +195,11 @@ export const useVideoStore = create(
       .subscribe();
     
     return () => supabase.removeChannel(channel);
+  },
+  removeLiveStream: (streamId) => {
+    set(state => ({
+      liveStreams: state.liveStreams.filter(stream => stream.id !== streamId)
+    }));
   },
 
   fetchLiveStreams: async () => {
@@ -609,6 +615,18 @@ export const useVideoStore = create(
         );
       
       if (error) throw error;
+
+      // 🚀 Send Neural Notification for New Follower
+      const { data: followerData } = await supabase.from('profiles').select('username').eq('id', followerId).single();
+      if (followerData) {
+        await notificationService.sendPushNotification(
+          followingId,
+          'New Dimensional Follower',
+          `@${followerData.username} just synced with your aura.`,
+          { type: 'follow', actorId: followerId }
+        );
+      }
+
       return true;
     } catch (err) {
       if (err.code === '23505') return true; // Handle duplicate as success
@@ -664,7 +682,7 @@ export const useVideoStore = create(
   },
 
   // Discover Feed - High-Performance Ranking Engine
-  fetchDiscoverVideos: async (category = 'All') => {
+  fetchDiscoverVideos: async (category = 'All', userId = null) => {
     set({ discoverLoading: true });
     try {
       const { normalizeVideo } = get();
@@ -790,7 +808,7 @@ export const useVideoStore = create(
         );
       }
 
-      const mappedDiscover = finalVideos
+      let mappedDiscover = finalVideos
         .filter(v => {
           const vUrl = v.video_url || v.uri || '';
           const isSystem = v.user_id === 'system' || v.user_id === 'system-generated';
@@ -803,6 +821,24 @@ export const useVideoStore = create(
         })
         .map(normalizeVideo);
 
+      // 🚀 Neural Interaction Handshake
+      if (mappedDiscover.length > 0 && userId) {
+        const videoIds = mappedDiscover.map(v => v.id);
+        const [ { data: userLikes }, { data: userSaves } ] = await Promise.all([
+          supabase.from('likes').select('video_id').eq('user_id', userId).in('video_id', videoIds),
+          supabase.from('bookmarks').select('video_id').eq('user_id', userId).in('video_id', videoIds)
+        ]);
+
+        const likedSet = new Set(userLikes?.map(l => l.video_id) || []);
+        const savedSet = new Set(userSaves?.map(s => s.video_id) || []);
+
+        mappedDiscover = mappedDiscover.map(v => ({
+          ...v,
+          liked: likedSet.has(v.id),
+          saved: savedSet.has(v.id)
+        }));
+      }
+
       set({ 
         discoverVideos: mappedDiscover, 
         discoverLoading: false,
@@ -814,8 +850,63 @@ export const useVideoStore = create(
     }
   },
 
+  synergizeVideo: async (videoId, userId) => {
+    try {
+      const { data: existing } = await supabase
+        .from('synergy_posts')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('video_id', videoId)
+        .maybeSingle();
+        
+      if (existing) {
+        await supabase.from('synergy_posts').delete().eq('id', existing.id);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        return false;
+      } else {
+        await supabase.from('synergy_posts').insert({ user_id: userId, video_id: videoId });
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        return true;
+      }
+    } catch (e) {
+      console.error('Synergy failed:', e);
+      return false;
+    }
+  },
+
+  fetchSynergizedVideos: async (userId) => {
+    set({ profileLoading: true, profileVideos: [] });
+    try {
+      const { data: synergies } = await supabase
+        .from('synergy_posts')
+        .select('video_id')
+        .eq('user_id', userId);
+        
+      if (!synergies || synergies.length === 0) {
+        set({ profileLoading: false });
+        return;
+      }
+      
+      const videoIds = synergies.map(s => s.video_id);
+      const { data: videosData } = await supabase
+        .from('videos')
+        .select('*, profiles(id, username, avatar_url, vibe_color)')
+        .in('id', videoIds);
+        
+      if (videosData) {
+        const { normalizeVideo } = get();
+        set({ profileVideos: videosData.map(normalizeVideo), profileLoading: false });
+      } else {
+        set({ profileLoading: false });
+      }
+    } catch (e) {
+      console.error(e);
+      set({ profileLoading: false });
+    }
+  },
+
   // Profile Feed - From profile_grid_videos
-  fetchProfileVideos: async (userId, page = 0) => {
+  fetchProfileVideos: async (userId, page = 0, viewerId = null) => {
     // Ensure we are passing a valid UUID format
     const validUserId = userId === 'king' ? 'c0cc7d4f-b78a-4a0b-81c7-b5458ef6c46c' : userId;
     
@@ -833,7 +924,26 @@ export const useVideoStore = create(
       
       const { normalizeVideo, profileVideos } = get();
       if (data && data.length > 0) {
-        const mapped = data.map(normalizeVideo);
+        let mapped = data.map(normalizeVideo);
+
+        // 🚀 Neural Interaction Handshake
+        if (viewerId) {
+          const videoIds = mapped.map(v => v.id);
+          const [ { data: userLikes }, { data: userSaves } ] = await Promise.all([
+            supabase.from('likes').select('video_id').eq('user_id', viewerId).in('video_id', videoIds),
+            supabase.from('bookmarks').select('video_id').eq('user_id', viewerId).in('video_id', videoIds)
+          ]);
+
+          const likedSet = new Set(userLikes?.map(l => l.video_id) || []);
+          const savedSet = new Set(userSaves?.map(s => s.video_id) || []);
+
+          mapped = mapped.map(v => ({
+            ...v,
+            liked: likedSet.has(v.id),
+            saved: savedSet.has(v.id)
+          }));
+        }
+
         set({ 
           profileVideos: page === 0 ? mapped : [...profileVideos, ...mapped], 
           profileLoading: false,
@@ -866,6 +976,24 @@ export const useVideoStore = create(
           liked: rpcResult.liked,
           likes: rpcResult.like_count,
         }));
+
+        // 🚀 Send Neural Notification if user liked the video
+        if (rpcResult.liked) {
+          const { videos, discoverVideos, profileVideos } = get();
+          const vid = videos.find(v => v.id === videoId) || discoverVideos.find(v => v.id === videoId) || profileVideos.find(v => v.id === videoId);
+          if (vid && vid.user_id && vid.user_id !== userId) {
+             const { data: userData } = await supabase.from('profiles').select('username').eq('id', userId).single();
+             if (userData) {
+               await notificationService.sendPushNotification(
+                 vid.user_id,
+                 'New Pulse Manifested',
+                 `@${userData.username} resonated with your video.`,
+                 { type: 'like', videoId, actorId: userId }
+               );
+             }
+          }
+        }
+
         return rpcResult; // { liked, like_count }
       }
 
@@ -894,6 +1022,22 @@ export const useVideoStore = create(
             liked: true,
             likes: (v.likes || 0) + 1,
           }));
+
+          // 🚀 Send Neural Notification
+          const { videos, discoverVideos, profileVideos } = get();
+          const vid = videos.find(v => v.id === videoId) || discoverVideos.find(v => v.id === videoId) || profileVideos.find(v => v.id === videoId);
+          if (vid && vid.user_id && vid.user_id !== userId) {
+             const { data: userData } = await supabase.from('profiles').select('username').eq('id', userId).single();
+             if (userData) {
+               await notificationService.sendPushNotification(
+                 vid.user_id,
+                 'New Pulse Manifested',
+                 `@${userData.username} resonated with your video.`,
+                 { type: 'like', videoId, actorId: userId }
+               );
+             }
+          }
+
           return { liked: true };
         }
       }
@@ -1645,12 +1789,29 @@ export const useVideoStore = create(
     }
   },
 
-  shareVideo: async (videoId) => {
+  shareVideo: async (videoId, userId) => {
     try {
       get().updateVideoLocalState(videoId, v => ({ ...v, shares: (v.shares || 0) + 1 }));
       // Best effort backend sync
       const { error } = await supabase.rpc('increment_shares', { p_video_id: videoId });
       if (error) console.log('Backend sync error (shares):', error.message);
+
+      // 🚀 Send Neural Notification for Share
+      if (userId) {
+        const { videos, discoverVideos, profileVideos } = get();
+        const vid = videos.find(v => v.id === videoId) || discoverVideos.find(v => v.id === videoId) || profileVideos.find(v => v.id === videoId);
+        if (vid && vid.user_id && vid.user_id !== userId) {
+           const { data: userData } = await supabase.from('profiles').select('username').eq('id', userId).single();
+           if (userData) {
+             await notificationService.sendPushNotification(
+               vid.user_id,
+               'Frequency Shared',
+               `@${userData.username} shared your vibe with the collective.`,
+               { type: 'share', videoId, actorId: userId }
+             );
+           }
+        }
+      }
     } catch (err) {
       console.error('Error sharing video:', err.message);
     }

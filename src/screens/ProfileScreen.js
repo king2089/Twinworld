@@ -6,6 +6,8 @@ import { View, Text, StyleSheet, Image, TouchableOpacity, Pressable, ScrollView,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useMainTabBarInset } from '../hooks/useMainTabBarInset';
+import { useTabBarStore } from '../store/useTabBarStore';
 import { BlurView } from 'expo-blur';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import * as Haptics from 'expo-haptics';
@@ -25,8 +27,8 @@ import { DEFAULT_AVATAR } from '../constants/media';
 import { twinAIService } from '../services/twinAIService';
 import { FlashList } from '@shopify/flash-list';
 
-// Version 2.9.7 "SPECTRAL_EDITION"
-const CURRENT_VERSION = '2.9.7';
+// Version 2.9.8 "GAME_HUB_2_0_9"
+const CURRENT_VERSION = '2.9.8';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 const ProfileScreen = ({ navigation, route }) => {
@@ -75,6 +77,8 @@ const ProfileScreen = ({ navigation, route }) => {
   const targetUsername = route.params?.username;
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const tabBarPad = useMainTabBarInset();
+  const setHiddenByScroll = useTabBarStore((s) => s.setHiddenByScroll);
   const { user, signOut, profile: authProfile } = useAuthStore();
   const { 
     profileVideos, 
@@ -88,6 +92,7 @@ const ProfileScreen = ({ navigation, route }) => {
     fetchUserStories,
     fetchSavedVideos,
     fetchLikedVideos,
+    fetchSynergizedVideos,
     likedVideos,
     savedVideos
   } = useVideoStore(useShallow(state => ({
@@ -103,6 +108,7 @@ const ProfileScreen = ({ navigation, route }) => {
     fetchSavedVideos: state.fetchSavedVideos,
     fetchLikedVideos: state.fetchLikedVideos,
     deleteVideo: state.deleteVideo,
+    fetchSynergizedVideos: state.fetchSynergizedVideos,
     likedVideos: state.likedVideos,
     savedVideos: state.savedVideos
   })));
@@ -116,6 +122,7 @@ const ProfileScreen = ({ navigation, route }) => {
   const [showSettings, setShowSettings] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [topSupporters, setTopSupporters] = useState([]);
   
   const [isSubscriber, setIsSubscriber] = useState(false);
   const [subscriberTier, setSubscriberTier] = useState(null);
@@ -254,11 +261,51 @@ const ProfileScreen = ({ navigation, route }) => {
   const fetchProfileData = async (uid) => {
     const { data } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
     if (data) setRemoteProfile(data);
+    return data;
   };
 
   const checkFollowStatus = async (uid) => {
     const { data } = await supabase.from('follows').select('*').eq('follower_id', user.id).eq('following_id', uid).maybeSingle();
     setIsFollowing(!!data);
+  };
+
+  const fetchTopSupporters = async (creatorId) => {
+    try {
+      const { data } = await supabase
+        .from('wallet_transactions')
+        .select('amount, metadata')
+        .eq('user_id', creatorId)
+        .eq('type', 'gift')
+        .gt('amount', 0);
+        
+      if (!data || data.length === 0) return [];
+      
+      const sums = {};
+      data.forEach(tx => {
+        const senderId = tx.metadata?.sender_id;
+        if (senderId) {
+          sums[senderId] = (sums[senderId] || 0) + Number(tx.amount);
+        }
+      });
+      
+      const topIds = Object.keys(sums).sort((a,b) => sums[b] - sums[a]).slice(0, 3);
+      if (topIds.length === 0) return [];
+      
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, username, avatar_url, vibe_color')
+        .in('id', topIds);
+        
+      if (!profiles) return [];
+      
+      return topIds.map(id => {
+        const p = profiles.find(p => p.id === id);
+        return { ...p, total_contributed: sums[id] };
+      }).filter(p => p.username);
+    } catch (e) {
+      console.warn('Failed to fetch top supporters:', e);
+      return [];
+    }
   };
 
   const checkSubscriptionStatus = async (uid) => {
@@ -422,12 +469,15 @@ const ProfileScreen = ({ navigation, route }) => {
           if (uid && isMounted) {
             setProfileDataLoading(true);
             try {
+              const pData = await fetchProfileData(uid);
+              const isFanMode = pData?.fan_mode_active || false;
+              
               await Promise.all([
-                fetchProfileData(uid),
-                fetchProfileVideos(uid),
+                isFanMode ? fetchSynergizedVideos(uid) : fetchProfileVideos(uid),
                 fetchProfileStats(uid),
                 fetchUserStories(uid, user?.id),
-                checkSubscriptionStatus(uid)
+                checkSubscriptionStatus(uid),
+                (!isFanMode) ? fetchTopSupporters(uid).then(setTopSupporters) : Promise.resolve()
               ]);
               if (uid === user?.id) {
                 fetchSavedVideos(uid);
@@ -476,11 +526,13 @@ const ProfileScreen = ({ navigation, route }) => {
 
   const onRefresh = async () => {
     setRefreshing(true);
+    const pData = await fetchProfileData(effectiveUserId);
+    const isFanMode = pData?.fan_mode_active || false;
     await Promise.all([
-      fetchProfileData(effectiveUserId),
-      fetchProfileVideos(effectiveUserId),
+      isFanMode ? fetchSynergizedVideos(effectiveUserId) : fetchProfileVideos(effectiveUserId),
       fetchProfileStats(effectiveUserId),
-      fetchUserStories(effectiveUserId, user?.id)
+      fetchUserStories(effectiveUserId, user?.id),
+      (!isFanMode) ? fetchTopSupporters(effectiveUserId).then(setTopSupporters) : Promise.resolve()
     ]);
     setRefreshing(false);
   };
@@ -605,6 +657,25 @@ const ProfileScreen = ({ navigation, route }) => {
         </BlurView>
       </View>
 
+      {/* Pinned Vibe Track */}
+      {profile?.pinned_track_name && (
+        <View style={{ marginHorizontal: 20, marginTop: 15, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0,255,153,0.2)' }}>
+          <BlurView intensity={30} tint="dark" style={{ padding: 15, flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ width: 50, height: 50, borderRadius: 10, backgroundColor: '#111', justifyContent: 'center', alignItems: 'center', marginRight: 15 }}>
+              <Ionicons name="musical-notes" size={24} color="#00FF99" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: '#00FF99', fontSize: 10, fontWeight: '900', letterSpacing: 1, marginBottom: 4 }}>PINNED VIBE</Text>
+              <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }} numberOfLines={1}>{profile.pinned_track_name}</Text>
+              <Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13 }} numberOfLines={1}>{profile.pinned_track_artist || 'Unknown Artist'}</Text>
+            </View>
+            <TouchableOpacity style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,255,153,0.1)', justifyContent: 'center', alignItems: 'center' }}>
+              <Ionicons name="play" size={20} color="#00FF99" style={{ marginLeft: 3 }} />
+            </TouchableOpacity>
+          </BlurView>
+        </View>
+      )}
+
       {/* Vibe Intensity Meter */}
       <View style={styles.intensityMeter}>
         <View style={styles.intensityHeader}>
@@ -620,6 +691,28 @@ const ProfileScreen = ({ navigation, route }) => {
           />
         </View>
       </View>
+
+      {/* Top Supporters Leaderboard */}
+      {!profile?.fan_mode_active && topSupporters.length > 0 && (
+        <View style={styles.achievementsSection}>
+          <Text style={styles.achievementsTitle}>Top Supporters 🏆</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.achievementsScroll}>
+            {topSupporters.map((supporter, index) => {
+              const rankColors = ['#FFD700', '#C0C0C0', '#CD7F32'];
+              const color = rankColors[index] || '#00CCFF';
+              return (
+                <View key={supporter.id} style={[styles.badgeCard, { borderColor: color, padding: 10, width: 140, height: 110 }]}>
+                  <BlurView intensity={25} tint="light" style={StyleSheet.absoluteFill} />
+                  <LinearGradient colors={[`${color}22`, 'transparent']} style={StyleSheet.absoluteFill} />
+                  <SafeAvatar uri={supporter.avatar_url} style={{ width: 40, height: 40, borderRadius: 20, marginBottom: 8 }} />
+                  <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700', textAlign: 'center' }} numberOfLines={1}>@{supporter.username}</Text>
+                  <Text style={{ color, fontSize: 11, marginTop: 4, fontWeight: '600' }}>{formatNumber(supporter.total_contributed)} TC</Text>
+                </View>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
 
       {/* Horizontal Neural Achievements Trophy Case */}
       <View style={styles.achievementsSection}>
@@ -739,7 +832,7 @@ const ProfileScreen = ({ navigation, route }) => {
                     : tab === 'creator_circle' 
                       ? 'crown' 
                       : tab === 'bookmark' 
-                        ? 'bookmark' 
+                        ? (profile?.fan_mode_active ? 'safe' : 'bookmark')
                         : tab === 'liked' 
                           ? 'heart' 
                           : 'radio'
@@ -1027,17 +1120,30 @@ const ProfileScreen = ({ navigation, route }) => {
         numColumns={activeTab === 'radio' || (activeTab === 'creator_circle' && !(isOwnProfile || isSubscriber)) ? 1 : COLUMN_COUNT}
         estimatedItemSize={RESPONSIVE_GRID_SIZE * 1.4}
         ListHeaderComponent={renderHeader}
-        contentContainerStyle={{ paddingBottom: isMiniPlayerVisible ? 220 : 100 }}
+        contentContainerStyle={{ paddingBottom: isMiniPlayerVisible ? 220 : tabBarPad }}
         showsVerticalScrollIndicator={false}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
+        onScrollBeginDrag={() => setHiddenByScroll(true)}
+        onMomentumScrollEnd={() => setHiddenByScroll(false)}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00CCFF" />}
         onEndReachedThreshold={0.5}
-        ListEmptyComponent={() => (
-          <View style={styles.emptyContainer}>
-            <Ionicons name="cloud-offline-outline" size={48} color="rgba(255,255,255,0.1)" />
-            <Text style={styles.emptyText}>{i18n.t('no_vibrations_manifested_yet')}</Text>
-          </View>
-        )}
+        ListEmptyComponent={() => {
+          if (activeTab === 'bookmark' && profile?.fan_mode_active) {
+            return (
+              <View style={styles.emptyContainer}>
+                <MaterialCommunityIcons name="safe" size={48} color="#00FF99" style={{ opacity: 0.8 }} />
+                <Text style={[styles.emptyText, { color: '#00FF99', marginTop: 10, fontWeight: '700' }]}>Kinetic Vault</Text>
+                <Text style={{ color: 'rgba(255,255,255,0.5)', textAlign: 'center', marginTop: 5, fontSize: 13 }}>Manifest videos from the feed to curate your collection.</Text>
+              </View>
+            );
+          }
+          return (
+            <View style={styles.emptyContainer}>
+              <Ionicons name="cloud-offline-outline" size={48} color="rgba(255,255,255,0.1)" />
+              <Text style={styles.emptyText}>{i18n.t('no_vibrations_manifested_yet')}</Text>
+            </View>
+          );
+        }}
       />
 
       <SettingsSheet 
@@ -1513,7 +1619,8 @@ const styles = StyleSheet.create({
   },
   tabBar: {
     flexDirection: 'row',
-    marginTop: 40,
+    marginTop: 52,
+    paddingTop: 8,
     borderTopWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
   },

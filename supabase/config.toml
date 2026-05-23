@@ -1,3 +1,37 @@
+[functions.twin-ai-chat]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/twin-ai-chat/index.ts"
+
+[functions.train-ai-self-avatar]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/train-ai-self-avatar/index.ts"
+
+[functions.heygen-liveavatar-token]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/heygen-liveavatar-token/index.ts"
+
+[functions.runway-generate]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/runway-generate/index.ts"
+
+[functions.analyze-training-image]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/analyze-training-image/index.ts"
+
+[functions.sora-generate-video]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/sora-generate-video/index.ts"
+
+[functions.game-forge-compile]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/game-forge-compile/index.ts"
 
 [functions.neural-lab-synthesis]
 enabled = true

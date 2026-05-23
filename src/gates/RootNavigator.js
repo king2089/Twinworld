@@ -14,7 +14,6 @@ if (Platform.OS === 'android') {
 }
 
 export default function RootNavigator() {
-  console.log('[Diagnostic] RootNavigator Manifesting...');
   const isDark = useThemeStore(state => state?.isDark ?? true);
 
   return (

@@ -1,0 +1,16 @@
+# Exclude large unrelated nested projects
+twin-world/
+tmp_test_app/
+
+# Exclude local build output and caches
+dist/
+web-build/
+node_modules/
+.expo/
+.metro-health-check*
+ios/build/
+android/build/
+*.cer
+*.pem
+*.key
+*.jks

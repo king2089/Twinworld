@@ -3,7 +3,7 @@ import { formatSmartTime } from '../utils/timeFormatter';
 /**
  * AIGameForgeScreen.js
  * Twin World — Conversational AI Game Engine & 2D Physics Simulator
- * Version 2.9.5 'Spectral Edition'
+ * Version 2.9.8 — Game Hub 2.0.9 / Full-Screen Forge Chat
  */
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -27,10 +27,13 @@ import {
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../hooks/useTheme';
 import * as Haptics from 'expo-haptics';
 import { Accelerometer } from 'expo-sensors';
 import { supabase } from '../utils/supabase';
+import { compileGameWithAI } from '../services/gameForgeService';
+import { compileGameLocally } from '../utils/gameForgeCompiler';
 import { File } from 'expo-file-system';
 import { cacheDirectory } from 'expo-file-system/legacy';
 import { createAudioPlayer } from 'expo-audio';
@@ -156,6 +159,7 @@ const SUGGESTED_IDEAS = [
 const AIGameForgeScreen = ({ navigation }) => {
   const { vibe, isDark } = useTheme();
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isLandscape = width > height;
 
   // Screen States: 'setup', 'forging', 'playing'
@@ -247,6 +251,17 @@ const AIGameForgeScreen = ({ navigation }) => {
           setCharacterFormat('IMAGE');
           setCharacterName('Neural Character Sprite');
           setIsUploading(false);
+          setShowAttachMenu(false);
+          setChatHistory((prev) => [
+            ...prev,
+            {
+              id: `attach-${Date.now()}`,
+              sender: 'user',
+              text: 'Character photo attached for the next forge.',
+              attachment: { type: 'IMAGE', uri },
+              timestamp: new Date(),
+            },
+          ]);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }, 1500);
       }
@@ -264,6 +279,17 @@ const AIGameForgeScreen = ({ navigation }) => {
       setCharacterFormat('FBX');
       setCharacterName('Skeletal Mesh (FBX)');
       setIsUploading(false);
+      setShowAttachMenu(false);
+      setChatHistory((prev) => [
+        ...prev,
+        {
+          id: `attach-${Date.now()}`,
+          sender: 'user',
+          text: '3D FBX skeletal mesh attached for the next forge.',
+          attachment: { type: 'FBX' },
+          timestamp: new Date(),
+        },
+      ]);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     }, 1800);
   };
@@ -271,7 +297,10 @@ const AIGameForgeScreen = ({ navigation }) => {
   const [is3dMode, setIs3dMode] = useState(false);
   const [controllerType, setControllerType] = useState('dpad'); // 'dpad' | 'tilt' | 'drag' | 'wheel'
   const [isInfoModalVisible, setIsInfoModalVisible] = useState(false);
-  const [activeModalTab, setActiveModalTab] = useState('engine'); // 'engine' or 'genres'
+  const [activeModalTab, setActiveModalTab] = useState('engine'); // 'engine' | 'genres'
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
+  const [hasPlayableGame, setHasPlayableGame] = useState(false);
+  const [isForging, setIsForging] = useState(false);
   const [activeDimensionId, setActiveDimensionId] = useState(null);
   const [forgeProgress, setForgeProgress] = useState(0);
   const logoScale = useRef(new Animated.Value(1)).current;
@@ -279,7 +308,7 @@ const AIGameForgeScreen = ({ navigation }) => {
 
   useEffect(() => {
     let animationLoop = null;
-    if (engineState === 'forging') {
+    if (isForging) {
       logoScale.setValue(1);
       animationLoop = Animated.loop(
         Animated.sequence([
@@ -302,7 +331,7 @@ const AIGameForgeScreen = ({ navigation }) => {
     return () => {
       if (animationLoop) animationLoop.stop();
     };
-  }, [engineState]);
+  }, [isForging, logoScale]);
 
   const playProceduralSound = async (soundType) => {
     try {
@@ -453,12 +482,93 @@ const AIGameForgeScreen = ({ navigation }) => {
     })
   ).current;
 
-  // Conversational Game Generator (Refining prompts on-the-fly)
-  const submitPrompt = (customPromptText = '') => {
+  const applyCompiledGame = (compiledGame, query, aiReplyText, source = 'openai') => {
+    const q = query.toLowerCase();
+    if (q.includes('third person') || q.includes('orbit') || q.includes('depth') || q.includes('3d') || q.includes('perspective')) {
+      setIs3dMode(true);
+    }
+
+    setGameState(compiledGame);
+    setScore(0);
+    setHealth(100);
+    setNodes([]);
+    setBullets([]);
+    setParticles([]);
+    setActiveBullets(compiledGame.bulletsLimit);
+    setIsReloading(false);
+    setIsGameOver(false);
+    playerPos.setValue({ x: initialX, y: initialY });
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return;
+      supabase
+        .from('game_dimensions')
+        .insert({
+          creator_id: user.id,
+          title: compiledGame.title,
+          prompt: query,
+          config: { ...compiledGame, forge_source: source },
+          high_score: 0,
+        })
+        .select('id')
+        .single()
+        .then(({ data, error }) => {
+          if (data) {
+            setActiveDimensionId(data.id);
+            setHighScore(0);
+          }
+          if (error) console.log('Error synchronizing dimension to database:', error);
+        });
+    });
+
+    const aiReply = {
+      id: (Date.now() + 1).toString(),
+      sender: 'ai',
+      text: aiReplyText,
+      timestamp: new Date(),
+    };
+    setChatHistory((prev) => [...prev, aiReply]);
+    setHasPlayableGame(true);
+    setEngineState('playing');
+    startGameLoop(compiledGame);
+  };
+
+  const toggleAttachMenu = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setShowAttachMenu((v) => !v);
+  };
+
+  const renderChatMessage = ({ item }) => {
+    const isUser = item.sender === 'user';
+    return (
+      <View style={[styles.chatBubble, isUser ? styles.userBubble : styles.aiBubble]}>
+        {!isUser && (
+          <View style={styles.aiLogoBox}>
+            <MaterialCommunityIcons name="robot" size={14} color="#00CCFF" />
+          </View>
+        )}
+        <View style={styles.bubbleContent}>
+          {item.attachment?.type === 'IMAGE' && item.attachment.uri ? (
+            <Image source={{ uri: item.attachment.uri }} style={styles.chatAttachmentImage} />
+          ) : null}
+          {item.attachment?.type === 'FBX' ? (
+            <View style={styles.chatFbxAttachment}>
+              <MaterialCommunityIcons name="cube-scan" size={28} color="#00FF99" />
+              <Text style={styles.chatFbxLabel}>FBX MESH LINKED</Text>
+            </View>
+          ) : null}
+          <Text style={styles.bubbleText}>{item.text}</Text>
+          <Text style={styles.bubbleTime}>{formatSmartTime(item.timestamp)}</Text>
+        </View>
+      </View>
+    );
+  };
+
+  // Conversational Game Generator — OpenAI Responses (gpt-5.5 + high reasoning), local fallback
+  const submitPrompt = async (customPromptText = '') => {
     const query = customPromptText || prompt;
     if (!query.trim()) return;
 
-    // Add prompt to chat history
     const userMsg = {
       id: Date.now().toString(),
       sender: 'user',
@@ -466,187 +576,41 @@ const AIGameForgeScreen = ({ navigation }) => {
       timestamp: new Date(),
     };
 
+    const historyBeforeSend = [...chatHistory, userMsg];
     setChatHistory((prev) => [...prev, userMsg]);
     setPrompt('');
     Keyboard.dismiss();
 
-    // Trigger Synthesis State
-    setEngineState('forging');
+    setIsForging(true);
     setForgeProgress(0);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
     const progressInterval = setInterval(() => {
-      setForgeProgress((prev) => {
-        if (prev >= 1.0) {
-          clearInterval(progressInterval);
-          return 1.0;
-        }
-        return prev + 0.05;
-      });
-    }, 120);
+      setForgeProgress((prev) => (prev >= 0.92 ? prev : prev + 0.04));
+    }, 150);
 
-    setTimeout(() => {
+    let compiled;
+    let replyText;
+    let source = 'openai';
+
+    try {
+      const result = await compileGameWithAI(query, { history: historyBeforeSend });
+      compiled = result.game;
+      replyText = result.reply;
+      source = result.source || 'openai';
+    } catch (e) {
+      console.warn('[GameForge] OpenAI compile failed, using local forge:', e?.message);
+      const local = compileGameLocally(query);
+      compiled = local.game;
+      replyText = local.reply;
+      source = 'local';
+    } finally {
       clearInterval(progressInterval);
-      // Game Compiler (Translates raw text variables into executable mechanics)
-      const q = query.toLowerCase();
-      let theme = 'space';
-      let playerIcon = 'rocket';
-      let enemyIcon = 'alien';
-      let playerColor = '#00CCFF';
-      let enemyColor = '#FF3399';
-      let type = 'DODGE';
-      let speed = 4;
-      let bulletsLimit = 6;
-      let title = 'Synthetic Cosmos';
+      setForgeProgress(1);
+      setIsForging(false);
+    }
 
-      if (q.includes('collect') || q.includes('coin') || q.includes('gold')) {
-        type = 'COLLECT';
-        theme = 'retro';
-        playerIcon = 'pac-man';
-        enemyIcon = 'circle-double';
-        playerColor = '#FFCC00';
-        enemyColor = '#FF9900';
-        title = 'Neon Gold Rush';
-      }
-
-      if (q.includes('race') || q.includes('car') || q.includes('steer') || q.includes('drive') || q.includes('drift') || q.includes('speed')) {
-        type = 'RACING';
-        theme = 'cyber';
-        playerIcon = 'car-sports';
-        enemyIcon = 'cone';
-        playerColor = '#00FF99';
-        enemyColor = '#FF3399';
-        speed = 9;
-        title = 'Neon Grid Outrun';
-      }
-
-      if (q.includes('open world') || q.includes('sandbox') || q.includes('explore') || q.includes('rpg') || q.includes('world')) {
-        type = 'EXPLORE';
-        theme = 'retro';
-        playerIcon = 'compass-outline';
-        enemyIcon = 'crown-outline';
-        playerColor = '#00CCFF';
-        enemyColor = '#FFCC00';
-        speed = 4;
-        title = 'Relic Sandbox Explorer';
-      }
-
-      if (q.includes('srpg') || q.includes('tactical') || q.includes('turn') || q.includes('combat') || q.includes('strategy')) {
-        type = 'SRPG';
-        theme = 'space';
-        playerIcon = 'shield-crown';
-        enemyIcon = 'skull-outline';
-        playerColor = '#A855F7';
-        enemyColor = '#EF4444';
-        speed = 3;
-        title = 'Neural Strategic Combat';
-      }
-
-      if (q.includes('shooter') || q.includes('bullet') || q.includes('invader')) {
-        type = 'DODGE';
-        theme = 'space';
-        playerIcon = 'alien-outline';
-        enemyIcon = 'ufo-outline';
-        playerColor = '#7B2FFF';
-        enemyColor = '#FF00CC';
-        bulletsLimit = 12;
-        speed = 5;
-        title = 'Cosmic Invaders';
-      }
-
-      // Add custom speed descriptors
-      if (q.includes('fast') || q.includes('crazy')) speed += 4;
-      if (q.includes('slow') || q.includes('chill')) speed = Math.max(2, speed - 2);
-
-      // Camera rigging configurations compiled from prompts
-      let cameraHorizonY = 0.25;
-      let cameraOrbitX = 0;
-      let cameraRotation = 0;
-
-      if (q.includes('third person') || q.includes('orbit') || q.includes('depth') || q.includes('3d') || q.includes('perspective')) {
-        cameraHorizonY = 0.12; // Deeper perspective shift
-        setIs3dMode(true);
-      }
-      
-      if (q.includes('left angle') || q.includes('camera left') || q.includes('skew left')) {
-        cameraOrbitX = -60;
-      }
-      
-      if (q.includes('right angle') || q.includes('camera right') || q.includes('skew right')) {
-        cameraOrbitX = 60;
-      }
-      
-      if (q.includes('tilt') || q.includes('skewed') || q.includes('rotation')) {
-        cameraRotation = 15; // 15 degrees tilt
-      }
-
-      const compiledGame = {
-        title,
-        theme,
-        playerIcon,
-        enemyIcon,
-        playerColor,
-        enemyColor,
-        type,
-        speed,
-        bulletsLimit,
-        activeBullets: bulletsLimit,
-        cameraHorizonY,
-        cameraOrbitX,
-        cameraRotation,
-      };
-
-      setGameState(compiledGame);
-      setScore(0);
-      setHealth(100);
-      setNodes([]);
-      setBullets([]);
-      setParticles([]);
-      setActiveBullets(bulletsLimit);
-      setIsReloading(false);
-      setIsGameOver(false);
-
-      // Centered initial position
-      playerPos.setValue({ x: initialX, y: initialY });
-
-      // Persist the synthesized game state and prompt context to the Supabase database
-      supabase.auth.getUser().then(({ data: { user } }) => {
-        if (user) {
-          supabase
-            .from('game_dimensions')
-            .insert({
-              creator_id: user.id,
-              title: compiledGame.title,
-              prompt: query,
-              config: compiledGame,
-              high_score: 0,
-            })
-            .select('id')
-            .single()
-            .then(({ data, error }) => {
-              if (data) {
-                setActiveDimensionId(data.id);
-                setHighScore(0); // Reset high score context for the newly generated dimension
-              }
-              if (error) {
-                console.log('Error synchronizing dimension to database:', error);
-              }
-            });
-        }
-      });
-
-      // AI Response confirmation
-      const aiReply = {
-        id: (Date.now() + 1).toString(),
-        sender: 'ai',
-        text: `Manifestation complete. Dimension calibrated to "${title}" (${type} mode). Physics mapped with speed scale of ${speed}. Drag the player or use the D-pad to test it now!`,
-        timestamp: new Date(),
-      };
-
-      setChatHistory((prev) => [...prev, aiReply]);
-      setEngineState('playing');
-      startGameLoop(compiledGame);
-    }, 2500);
+    applyCompiledGame(compiled, query, replyText, source);
   };
 
   const handleCycleController = () => {
@@ -945,202 +909,201 @@ const AIGameForgeScreen = ({ navigation }) => {
   return (
     <View style={styles.container}>
       <LinearGradient colors={['#050515', '#020208']} style={StyleSheet.absoluteFill} />
-
-      {/* Main Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerIcon}>
-          <Ionicons name="chevron-back" size={28} color="#fff" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{i18n.t('ai_game_forge')}</Text>
-        <TouchableOpacity onPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          setIsInfoModalVisible(true);
-        }} style={styles.headerIcon}>
-          <Ionicons name="help-circle-outline" size={28} color="#00CCFF" />
-        </TouchableOpacity>
-      </View>
+      <View style={[styles.ambientOrb, { top: -80, right: -60, backgroundColor: 'rgba(0,204,255,0.12)' }]} />
+      <View style={[styles.ambientOrb, { bottom: 120, left: -90, backgroundColor: 'rgba(255,51,153,0.1)' }]} />
 
       {engineState === 'setup' && (
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 96 : 0}
-          style={styles.setupContainer}
-        >
-          {/* Conversational Chat Feed */}
-          <FlatList
-            data={chatHistory}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.chatFeed}
-            ListHeaderComponent={() => (
-              <View>
-                <BlurView intensity={25} tint="dark" style={styles.capabilitiesBox}>
-                  <LinearGradient
-                    colors={['rgba(0, 204, 255, 0.08)', 'rgba(255, 51, 153, 0.04)']}
-                    style={StyleSheet.absoluteFill}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                  />
-                  <View style={styles.capabilitiesHeader}>
-                    <MaterialCommunityIcons name="lightning-bolt" size={18} color="#FF3399" />
-                    <Text style={styles.capabilitiesTitle}>{i18n.t('forge_engine_capabilities')}</Text>
-                  </View>
-                  
-                  <View style={styles.capabilityItem}>
-                    <View style={[styles.capabilityBullet, { backgroundColor: '#00CCFF' }]} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.capabilityName}>{i18n.t('adaptive_controllers')}</Text>
-                      <Text style={styles.capabilityDesc}>{i18n.t('redesigns_layouts_dynamically_for_ultima')}</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.capabilityItem}>
-                    <View style={[styles.capabilityBullet, { backgroundColor: '#00FF99' }]} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.capabilityName}>{i18n.t('2d_game_synthesis')}</Text>
-                      <Text style={styles.capabilityDesc}>{i18n.t('instruct_the_ai_to_generate_high_fidelit')}</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.capabilityItem}>
-                    <View style={[styles.capabilityBullet, { backgroundColor: '#FF3399' }]} />
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={styles.capabilityName}>{i18n.t('3d_engine_pipeline')}</Text>
-                        <View style={styles.soonBadge}>
-                          <Text style={styles.soonText}>{i18n.t('coming_soon')}</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.capabilityDesc}>{i18n.t('3d_spatial_physics_rendering_and_advance')}</Text>
-                    </View>
-                  </View>
-                </BlurView>
-
-                {/* NEURAL GENOME & FBX COMPILER CARD */}
-                <BlurView intensity={25} tint="dark" style={styles.genomeCard}>
-                  <LinearGradient
-                    colors={['rgba(123, 47, 255, 0.12)', 'rgba(255, 51, 153, 0.08)']}
-                    style={StyleSheet.absoluteFill}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                  />
-                  
-                  <View style={styles.genomeHeader}>
-                    <MaterialCommunityIcons name="dna" size={18} color="#FF3399" />
-                    <Text style={styles.genomeTitle}>{i18n.t('neural_character_fbx_compiled_system')}</Text>
-                  </View>
-
-                  {customCharacterUri ? (
-                    <View style={styles.characterPreviewContainer}>
-                      <View style={[styles.avatarGlowRing, { borderColor: characterFormat === 'FBX' ? '#00FF99' : '#00CCFF' }]}>
-                        {characterFormat === 'IMAGE' ? (
-                          <Image source={{ uri: customCharacterUri }} style={styles.characterAvatarImage} />
-                        ) : (
-                          <View style={styles.fbxMeshPlaceholder}>
-                            <MaterialCommunityIcons name="cube-scan" size={32} color="#00FF99" />
-                          </View>
-                        )}
-                      </View>
-                      <View style={styles.characterMetaInfo}>
-                        <Text style={styles.characterMetaName}>{characterName.toUpperCase()}</Text>
-                        <Text style={styles.characterMetaFormat}>GENOME FORMAT: {characterFormat} ✅</Text>
-                        <TouchableOpacity style={styles.resetCharacterBtn} onPress={() => {
-                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                          setCustomCharacterUri(null);
-                          setCharacterFormat(null);
-                          setCharacterName('');
-                        }}>
-                          <Text style={styles.resetCharacterText}>{i18n.t('reset_custom_sprite')}</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  ) : (
-                    <View style={styles.uploadControlsRow}>
-                      {isUploading ? (
-                        <View style={styles.uploadingStateContainer}>
-                          <ActivityIndicator size="small" color="#00CCFF" />
-                          <Text style={styles.uploadingStateText}>{i18n.t('compiling_skeletal_geometry')}</Text>
-                        </View>
-                      ) : (
-                        <>
-                          <TouchableOpacity style={styles.uploadOptionBtn} onPress={handlePickCharacterImage}>
-                            <MaterialCommunityIcons name="image-plus" size={18} color="#00CCFF" />
-                            <Text style={styles.uploadOptionLabel}>{i18n.t('upload_photo')}</Text>
-                          </TouchableOpacity>
-
-                          <TouchableOpacity style={styles.uploadOptionBtn} onPress={handleSimulateFBXUpload}>
-                            <MaterialCommunityIcons name="file-cad" size={18} color="#00FF99" />
-                            <Text style={styles.uploadOptionLabel}>{i18n.t('upload_3d_fbx')}</Text>
-                          </TouchableOpacity>
-                        </>
-                      )}
-                    </View>
-                  )}
-                </BlurView>
-              </View>
-            )}
-            renderItem={({ item }) => (
-              <View
-                style={[
-                  styles.chatBubble,
-                  item.sender === 'user' ? styles.userBubble : styles.aiBubble,
-                ]}
-              >
-                {item.sender === 'ai' && (
-                  <View style={styles.aiLogoBox}>
-                    <MaterialCommunityIcons name="robot" size={14} color="#00CCFF" />
-                  </View>
-                )}
-                <View style={styles.bubbleContent}>
-                  <Text style={styles.bubbleText}>{item.text}</Text>
-                  <Text style={styles.bubbleTime}>
-                    {formatSmartTime(item.timestamp)}
-                  </Text>
+        <SafeAreaView style={styles.forgeShell} edges={['top', 'bottom']}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.forgeShell}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+          >
+            <View style={styles.forgeTopBar}>
+              <TouchableOpacity onPress={() => navigation.goBack()} style={styles.forgeIconBtn}>
+                <Ionicons name="chevron-back" size={22} color="#fff" />
+              </TouchableOpacity>
+              <View style={styles.forgeTitleBlock}>
+                <Text style={styles.forgeTitle}>{i18n.t('ai_game_forge')}</Text>
+                <View style={styles.forgeLiveRow}>
+                  <View style={styles.forgeLiveDot} />
+                  <Text style={styles.forgeLiveText}>GPT-5.5 FORGE ONLINE</Text>
                 </View>
               </View>
-            )}
-          />
-
-          {/* AI Idea Suggestion Bubbles */}
-          <View style={{ width: '100%', paddingHorizontal: 12, marginBottom: 8 }}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.suggestionsContainer}
-            >
-              {SUGGESTED_IDEAS.map((idea, index) => (
+              <View style={styles.forgeTopActions}>
+                {hasPlayableGame ? (
+                  <TouchableOpacity
+                    style={styles.forgePlayBtn}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                      setEngineState('playing');
+                      startGameLoop(gameState);
+                    }}
+                  >
+                    <MaterialCommunityIcons name="play" size={18} color="#000" />
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.forgeIconBtnPlaceholder} />
+                )}
                 <TouchableOpacity
-                  key={index}
-                  style={styles.suggestionBubble}
                   onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setPrompt(idea.promptText);
-                    if (activePromptInput.current) {
-                      activePromptInput.current.focus();
-                    }
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    setIsInfoModalVisible(true);
+                  }}
+                  style={styles.forgeIconBtn}
+                >
+                  <Ionicons name="information-circle-outline" size={22} color="#00CCFF" />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {customCharacterUri ? (
+              <View style={styles.linkedAssetStrip}>
+                <View style={[styles.linkedAssetThumb, { borderColor: characterFormat === 'FBX' ? '#00FF99' : '#00CCFF' }]}>
+                  {characterFormat === 'IMAGE' ? (
+                    <Image source={{ uri: customCharacterUri }} style={styles.linkedAssetImage} />
+                  ) : (
+                    <MaterialCommunityIcons name="cube-scan" size={20} color="#00FF99" />
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.linkedAssetTitle}>{characterName || 'Custom genome'}</Text>
+                  <Text style={styles.linkedAssetMeta}>{characterFormat} ready for next compile</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    setCustomCharacterUri(null);
+                    setCharacterFormat(null);
+                    setCharacterName('');
                   }}
                 >
-                  <Text style={styles.suggestionText}>{idea.label}</Text>
+                  <Ionicons name="close-circle" size={22} color="rgba(255,255,255,0.35)" />
                 </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
+              </View>
+            ) : null}
 
-          {/* Chat text input footer */}
-          <BlurView intensity={30} tint="dark" style={styles.chatFooter}>
-            <TextInput
-              ref={activePromptInput}
-              style={styles.promptInput}
-              placeholder="e.g. Neon dodging game with diamonds..."
-              placeholderTextColor="rgba(255,255,255,0.25)"
-              value={prompt}
-              onChangeText={setPrompt}
-              onSubmitEditing={() => submitPrompt()}
+            <FlatList
+              data={chatHistory}
+              keyExtractor={(item) => item.id}
+              style={styles.forgeChatList}
+              contentContainerStyle={styles.forgeChatFeed}
+              showsVerticalScrollIndicator={false}
+              onScrollBeginDrag={() => setShowAttachMenu(false)}
+              renderItem={renderChatMessage}
             />
-            <TouchableOpacity style={styles.sendBtn} onPress={() => submitPrompt()}>
-              <Ionicons name="send" size={20} color="#00CCFF" />
-            </TouchableOpacity>
-          </BlurView>
-        </KeyboardAvoidingView>
+
+            <View style={[styles.forgeBottomDock, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+              {showAttachMenu && (
+                <BlurView intensity={40} tint="dark" style={styles.attachMenu}>
+                  <TouchableOpacity
+                    style={styles.attachMenuItem}
+                    onPress={handlePickCharacterImage}
+                    disabled={isUploading}
+                  >
+                    <View style={[styles.attachMenuIcon, { backgroundColor: 'rgba(0,204,255,0.15)' }]}>
+                      <MaterialCommunityIcons name="image-plus" size={22} color="#00CCFF" />
+                    </View>
+                    <View>
+                      <Text style={styles.attachMenuLabel}>{i18n.t('upload_photo')}</Text>
+                      <Text style={styles.attachMenuHint}>Sprite / portrait for player</Text>
+                    </View>
+                  </TouchableOpacity>
+                  <View style={styles.attachMenuDivider} />
+                  <TouchableOpacity
+                    style={styles.attachMenuItem}
+                    onPress={handleSimulateFBXUpload}
+                    disabled={isUploading}
+                  >
+                    <View style={[styles.attachMenuIcon, { backgroundColor: 'rgba(0,255,153,0.12)' }]}>
+                      <MaterialCommunityIcons name="file-cad" size={22} color="#00FF99" />
+                    </View>
+                    <View>
+                      <Text style={styles.attachMenuLabel}>{i18n.t('upload_3d_fbx')}</Text>
+                      <Text style={styles.attachMenuHint}>Skeletal mesh genome</Text>
+                    </View>
+                  </TouchableOpacity>
+                </BlurView>
+              )}
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.suggestionsContainer}
+                style={styles.suggestionsScroll}
+              >
+                {SUGGESTED_IDEAS.map((idea, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={styles.suggestionBubble}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      setPrompt(idea.promptText);
+                      activePromptInput.current?.focus();
+                    }}
+                  >
+                    <Text style={styles.suggestionText}>{idea.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              <BlurView intensity={35} tint="dark" style={styles.composerBar}>
+                <TouchableOpacity
+                  style={[styles.plusBtn, showAttachMenu && styles.plusBtnActive]}
+                  onPress={toggleAttachMenu}
+                  disabled={isUploading}
+                >
+                  {isUploading ? (
+                    <ActivityIndicator size="small" color="#00CCFF" />
+                  ) : (
+                    <Ionicons name={showAttachMenu ? 'close' : 'add'} size={26} color={showAttachMenu ? '#FF3399' : '#00CCFF'} />
+                  )}
+                </TouchableOpacity>
+                <TextInput
+                  ref={activePromptInput}
+                  style={styles.composerInput}
+                  placeholder="Describe your dimension..."
+                  placeholderTextColor="rgba(255,255,255,0.28)"
+                  value={prompt}
+                  onChangeText={setPrompt}
+                  onSubmitEditing={() => submitPrompt()}
+                  multiline
+                  maxLength={500}
+                />
+                <TouchableOpacity
+                  style={[styles.sendBtn, !prompt.trim() && styles.sendBtnDisabled]}
+                  onPress={() => submitPrompt()}
+                  disabled={!prompt.trim()}
+                >
+                  <LinearGradient
+                    colors={prompt.trim() ? ['#00CCFF', '#7B2FFF'] : ['rgba(255,255,255,0.08)', 'rgba(255,255,255,0.04)']}
+                    style={styles.sendBtnGradient}
+                  >
+                    <Ionicons name="arrow-up" size={20} color={prompt.trim() ? '#fff' : 'rgba(255,255,255,0.25)'} />
+                  </LinearGradient>
+                </TouchableOpacity>
+              </BlurView>
+            </View>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      )}
+
+      {engineState === 'playing' && (
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerIcon}>
+            <Ionicons name="chevron-back" size={28} color="#fff" />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>{i18n.t('ai_game_forge')}</Text>
+          <TouchableOpacity
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              setIsInfoModalVisible(true);
+            }}
+            style={styles.headerIcon}
+          >
+            <Ionicons name="help-circle-outline" size={28} color="#00CCFF" />
+          </TouchableOpacity>
+        </View>
       )}
 
       {engineState === 'playing' && !isLandscape && (
@@ -1830,8 +1793,8 @@ const AIGameForgeScreen = ({ navigation }) => {
       )}
 
       {/* Synthesis screen overlay */}
-      {engineState === 'forging' && (
-        <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill}>
+      {isForging && (
+        <BlurView intensity={100} tint="dark" style={[StyleSheet.absoluteFill, styles.forgingLayer]}>
           <View style={styles.forgingOverlay}>
             <View style={styles.forgingCard}>
               <Text style={styles.forgingText}>{i18n.t('generating_now_standby')}</Text>
@@ -1883,27 +1846,26 @@ const AIGameForgeScreen = ({ navigation }) => {
               {/* Core Description */}
               <Text style={styles.modalDescription}>{i18n.t('the_game_forge_ai_is_a_powerful_real_tim')}</Text>
 
-              {/* Key Capabilities */}
-              {/* Tab Selector */}
               <View style={styles.modalTabRow}>
-                <TouchableOpacity
-                  style={[styles.modalTabBtn, activeModalTab === 'engine' && styles.modalTabBtnActive]}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setActiveModalTab('engine');
-                  }}
-                >
-                  <Text style={[styles.modalTabText, activeModalTab === 'engine' && styles.modalTabTextActive]}>{i18n.t('engine_specs')}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.modalTabBtn, activeModalTab === 'genres' && styles.modalTabBtnActive]}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setActiveModalTab('genres');
-                  }}
-                >
-                  <Text style={[styles.modalTabText, activeModalTab === 'genres' && styles.modalTabTextActive]}>{i18n.t('genres')}</Text>
-                </TouchableOpacity>
+                {(['engine', 'genres']).map((tab) => (
+                  <TouchableOpacity
+                    key={tab}
+                    style={[styles.modalTabBtn, activeModalTab === tab && styles.modalTabBtnActive]}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      setActiveModalTab(tab);
+                    }}
+                  >
+                    <MaterialCommunityIcons
+                      name={tab === 'engine' ? 'cog-outline' : 'gamepad-variant-outline'}
+                      size={16}
+                      color={activeModalTab === tab ? '#00CCFF' : 'rgba(255,255,255,0.4)'}
+                    />
+                    <Text style={[styles.modalTabText, activeModalTab === tab && styles.modalTabTextActive]}>
+                      {tab === 'engine' ? i18n.t('engine_specs') : i18n.t('genres')}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
               </View>
 
               {/* Scrollable Specs or Genres */}
@@ -2010,6 +1972,244 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#03030F',
   },
+  ambientOrb: {
+    position: 'absolute',
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+  },
+  forgeShell: {
+    flex: 1,
+  },
+  forgeTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.06)',
+  },
+  forgeIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  forgeIconBtnPlaceholder: {
+    width: 40,
+    height: 40,
+  },
+  forgeTitleBlock: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  forgeTitle: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 2.5,
+  },
+  forgeLiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  forgeLiveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#00FF99',
+  },
+  forgeLiveText: {
+    color: 'rgba(255,255,255,0.35)',
+    fontSize: 8,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  forgeTopActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  forgePlayBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#00FF99',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  linkedAssetStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    gap: 10,
+  },
+  linkedAssetThumb: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  linkedAssetImage: {
+    width: '100%',
+    height: '100%',
+  },
+  linkedAssetTitle: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  linkedAssetMeta: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 9,
+    marginTop: 2,
+    fontWeight: '600',
+  },
+  forgeChatList: {
+    flex: 1,
+  },
+  forgeChatFeed: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 16,
+    flexGrow: 1,
+  },
+  forgeBottomDock: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'rgba(3,3,15,0.85)',
+  },
+  attachMenu: {
+    borderRadius: 18,
+    overflow: 'hidden',
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  attachMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
+  },
+  attachMenuIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  attachMenuLabel: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  attachMenuHint: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+    marginTop: 2,
+    fontWeight: '500',
+  },
+  attachMenuDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    marginHorizontal: 14,
+  },
+  suggestionsScroll: {
+    maxHeight: 44,
+    marginBottom: 10,
+  },
+  composerBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    overflow: 'hidden',
+    minHeight: 52,
+  },
+  plusBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,204,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(0,204,255,0.25)',
+    marginRight: 8,
+  },
+  plusBtnActive: {
+    backgroundColor: 'rgba(255,51,153,0.12)',
+    borderColor: 'rgba(255,51,153,0.35)',
+  },
+  composerInput: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '500',
+    maxHeight: 100,
+    paddingVertical: Platform.OS === 'ios' ? 10 : 8,
+    paddingRight: 8,
+  },
+  sendBtnDisabled: {
+    opacity: 0.6,
+  },
+  sendBtnGradient: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  chatAttachmentImage: {
+    width: 140,
+    height: 140,
+    borderRadius: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(0,204,255,0.35)',
+  },
+  chatFbxAttachment: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,255,153,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(0,255,153,0.25)',
+    marginBottom: 8,
+  },
+  chatFbxLabel: {
+    color: '#00FF99',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2043,27 +2243,25 @@ const styles = StyleSheet.create({
   },
   chatBubble: {
     flexDirection: 'row',
-    marginBottom: 16,
-    maxWidth: '85%',
+    marginBottom: 14,
+    maxWidth: '88%',
   },
   userBubble: {
     alignSelf: 'flex-end',
-    backgroundColor: '#00CCFF22',
+    backgroundColor: 'rgba(0,204,255,0.14)',
     borderWidth: 1,
-    borderColor: '#00CCFF55',
-    borderTopLeftRadius: 18,
-    borderBottomLeftRadius: 18,
-    borderBottomRightRadius: 18,
+    borderColor: 'rgba(0,204,255,0.35)',
+    borderRadius: 20,
+    borderBottomRightRadius: 6,
     padding: 14,
   },
   aiBubble: {
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    borderTopRightRadius: 18,
-    borderBottomLeftRadius: 18,
-    borderBottomRightRadius: 18,
+    borderColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 20,
+    borderBottomLeftRadius: 6,
     padding: 14,
   },
   aiLogoBox: {
@@ -2083,8 +2281,8 @@ const styles = StyleSheet.create({
   },
   bubbleText: {
     color: '#fff',
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 21,
     fontWeight: '500',
   },
   bubbleTime: {
@@ -2114,12 +2312,12 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   sendBtn: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,204,255,0.08)',
+    borderRadius: 22,
+    overflow: 'hidden',
   },
   gameContainer: {
     flex: 1,
@@ -2309,6 +2507,9 @@ const styles = StyleSheet.create({
     fontSize: 8,
     fontWeight: '900',
     letterSpacing: 1,
+  },
+  forgingLayer: {
+    zIndex: 50,
   },
   forgingOverlay: {
     flex: 1,
@@ -2645,26 +2846,27 @@ const styles = StyleSheet.create({
   },
   modalTabRow: {
     flexDirection: 'row',
-    width: '100%',
-    height: 40,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderRadius: 10,
-    overflow: 'hidden',
+    gap: 8,
     marginBottom: 16,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    padding: 4,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   modalTabBtn: {
     flex: 1,
-    height: '100%',
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: 10,
     justifyContent: 'center',
     alignItems: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+    borderRadius: 10,
   },
   modalTabBtnActive: {
-    backgroundColor: 'rgba(0, 204, 255, 0.08)',
-    borderBottomColor: '#00CCFF',
+    backgroundColor: 'rgba(0, 204, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(0,204,255,0.35)',
   },
   modalTabText: {
     color: 'rgba(255, 255, 255, 0.4)',
@@ -2688,16 +2890,16 @@ const styles = StyleSheet.create({
   suggestionBubble: {
     paddingVertical: 8,
     paddingHorizontal: 14,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,204,255,0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(0,204,255,0.2)',
   },
   suggestionText: {
-    color: '#00CCFF',
-    fontSize: 10,
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
   },
   tiltIconBadge: {
     alignItems: 'center',

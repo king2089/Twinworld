@@ -1,6 +1,7 @@
 import i18n from '../i18n';
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
-import { View, StyleSheet, Dimensions, Text, TouchableOpacity, Image, Animated, Easing, ScrollView, ActivityIndicator, Platform, Alert, Share } from 'react-native';
+import { View, StyleSheet, Dimensions, Text, TouchableOpacity, Animated, Easing, ScrollView, ActivityIndicator, Platform, Alert, Share } from 'react-native';
+import { Image } from 'expo-image';
 import ReAnimated, { useSharedValue, withTiming, interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useAudioPlayer } from 'expo-audio';
@@ -27,6 +28,7 @@ import { NeuralBlur } from './NeuralBlur';
 import LikeParticleBurst from './LikeParticleBurst';
 import { supabase } from '../utils/supabase';
 import { useObserveLiveViewers } from '../hooks/useLivePresence';
+import { canAccessLiveFeatures } from '../utils/liveAccess';
 
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useWindowDimensions } from 'react-native';
@@ -98,18 +100,18 @@ const AudioVisualizer = ({ isActive, isMusic }) => {
     }
   }, [isActive]);
 
-const Bar = ({ scaleY }) => (
-    <Animated.View 
+  const Bar = ({ scaleY }) => (
+    <Animated.View
       style={[
-        styles.visualizerBar, 
-        { 
+        styles.visualizerBar,
+        {
           transform: [{ scaleY }],
-          backgroundColor: isMusic ? '#FF3399' : '#00CCFF', // Magenta for music, Cyan for original
+          backgroundColor: isMusic ? '#FF3399' : '#00CCFF',
           shadowColor: isMusic ? '#FF3399' : '#00CCFF',
           shadowOpacity: isMusic ? 0.8 : 0.4,
           shadowRadius: isMusic ? 6 : 4,
-        }
-      ]} 
+        },
+      ]}
     />
   );
 
@@ -197,6 +199,8 @@ const VideoItem = React.memo(({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { user, profile } = useAuthStore();
   const isLive = video.is_live;
+  const canAccessLive = canAccessLiveFeatures(user, profile);
+  const showLiveExperience = isLive && canAccessLive;
   const { 
     globalPause, 
     recordView, 
@@ -204,9 +208,10 @@ const VideoItem = React.memo(({
     likeVideo, 
     saveVideo, 
     unsaveVideo, 
-    shareVideo, 
-    followUser, 
-    checkFollowStatus 
+    shareVideo,
+    followUser,
+    checkFollowStatus,
+    synergizeVideo,
   } = useVideoStore();
 
   const renderCaption = (captionText) => {
@@ -266,6 +271,7 @@ const VideoItem = React.memo(({
   
   // Force full-screen video overlay layout on all platforms (including iPads)
   const useSidePanel = false; 
+  const finalContentFit = (isLandscape || isLargeScreen) ? 'contain' : 'cover'; 
   
   // Calculate optimal video dimensions
   const videoWidth = useSidePanel ? (containerHeight || windowHeight) * (9/16) : windowWidth;
@@ -273,9 +279,11 @@ const VideoItem = React.memo(({
   
   const { config } = useNeuralStore();
   
+  const isFocused = useIsFocused();
+
   // Neural Video Player: Optimized Lazy Loading
-  // Only set source if the item is active or preloading (adjacent) to minimize network saturation
-  const videoUri = (isActive || isPreloading) ? (video.video_url || video.uri || '') : '';
+  // Only set source if the item is active or preloading (adjacent) and screen is focused to minimize network saturation
+  const videoUri = (isFocused && (isActive || isPreloading)) ? (video.video_url || video.uri || '') : '';
   
   const player = useVideoPlayer(videoUri, (p) => {
     if (isLive) return; 
@@ -339,6 +347,7 @@ const VideoItem = React.memo(({
   const [isPaused, setIsPaused] = useState(false);
   const [liked, setLiked] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [synergized, setSynergized] = useState(false);
   const [likesCount, setLikesCount] = useState(video.likes || 0);
   const [bookmarksCount, setBookmarksCount] = useState(video.bookmarks || 0);
   const [sharesCount, setSharesCount] = useState(video.shares || 0);
@@ -351,7 +360,8 @@ const VideoItem = React.memo(({
     setSaved(video.saved || false);
     setSharesCount(video.shares || 0);
     setCommentsCount(video.comments || 0);
-  }, [video.likes, video.liked, video.bookmarks, video.saved, video.shares, video.comments]);
+    setSynergized(video.synergized || false);
+  }, [video.likes, video.liked, video.bookmarks, video.saved, video.shares, video.comments, video.synergized]);
 
   const [isUiVisible, setIsUiVisible] = useState(true);
   const [showComments, setShowComments] = useState(false);
@@ -369,7 +379,6 @@ const VideoItem = React.memo(({
   const { fetchWallet } = useWalletStore();
   const [showVaultAnim, setShowVaultAnim] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
-  const isFocused = useIsFocused();
 
   useEffect(() => {
     if (user) {
@@ -416,30 +425,47 @@ const VideoItem = React.memo(({
   
   const portalActive = useVideoStore(state => state.portalActive);
   const setPortalActive = useVideoStore(state => state.setPortalActive);
+  const removeLiveStream = useVideoStore(state => state.removeLiveStream);
 
   // Observer-only viewer count — feed cards watch the count but don't track themselves as viewers.
   // Actual presence tracking (joining) happens only in VideoCallScreen.
-  const { viewerCount: liveViewerCount, connected: liveConnected } = useObserveLiveViewers(
-    isLive && isActive ? video.id : null
+  const { viewerCount: liveViewerCount, connected: liveConnected, hostOnline } = useObserveLiveViewers(
+    showLiveExperience && isActive ? video.id : null
   );
 
+  // Ghost Stream Elimination
+  useEffect(() => {
+    if (showLiveExperience && isActive) {
+      const ghostTimer = setTimeout(() => {
+        if (!hostOnline) {
+          removeLiveStream(video.id);
+        }
+      }, 5000); // 5s grace period for presence sync
+      return () => clearTimeout(ghostTimer);
+    }
+  }, [showLiveExperience, isActive, hostOnline, video.id, removeLiveStream]);
+
   const handleJoinDimension = useCallback(async () => {
-    if (isJoining) return;
-    
+    if (isJoining || !canAccessLive) return;
+
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setIsJoining(true);
     setPortalActive(true);
     
     // Portal Handshake Delay for visual fidelity
     setTimeout(() => {
-      navigation.navigate('JoinLive', { 
-        liveRoomId: video.id,
-        userId: user?.id
-      });
+      if (video.user_id === user?.id) {
+        navigation.navigate('Camera', { initialMode: 'LIVE' });
+      } else {
+        navigation.navigate('JoinLive', { 
+          liveRoomId: video.id,
+          userId: user?.id
+        });
+      }
       setIsJoining(false);
       setPortalActive(false);
     }, 1200); 
-  }, [isJoining, video, navigation, setPortalActive, user]);
+  }, [isJoining, canAccessLive, video, navigation, setPortalActive, user]);
 
   const gazeIntensity = useSharedValue(0);
 
@@ -697,7 +723,7 @@ const VideoItem = React.memo(({
   };
 
   const handleTap = (e) => {
-    if (isLive) {
+    if (showLiveExperience) {
       handleJoinDimension();
       return;
     }
@@ -914,24 +940,21 @@ const VideoItem = React.memo(({
     }
   };
 
+
+
   const handleShare = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    
     const shareMessage = `Check out this vibe on Twin World! 🌌\n\n"${video.caption || 'AI Manifest'}"\n\nWatch here: https://twinmobile.tech/video/${video.id}`;
-    
     try {
       const result = await Share.share({
         message: shareMessage,
-        url: `https://twinmobile.tech/video/${video.id}`, // iOS only
-        title: 'Twin World Vibe'
+        url: `https://twinmobile.tech/video/${video.id}`,
+        title: 'Twin World Vibe',
       });
-
       if (result.action === Share.sharedAction) {
-        setSharesCount(prev => prev + 1);
-        shareVideo(video.id);
+        setSharesCount((prev) => prev + 1);
+        shareVideo(video.id, user?.id);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-
-        // Push notification handled by increment_shares RPC
       }
     } catch (error) {
       console.warn('[Neural Link] Share manifestation failed:', error.message);
@@ -996,7 +1019,7 @@ const VideoItem = React.memo(({
         )}
         
         <View style={[styles.videoWrapper, useSidePanel ? { width: videoWidth, alignSelf: 'center' } : { width: '100%' }]}>
-          {isLive ? (
+          {showLiveExperience ? (
             <View style={styles.livePlaceholder}>
               <Image 
                 source={{ uri: video.user?.avatar_url || DEFAULT_AVATAR }} 
@@ -1010,29 +1033,31 @@ const VideoItem = React.memo(({
                 </Text>
                 {liveConnected ? (
                   <>
-                    <View style={styles.liveBadgeRow}>
-                       <Animated.View style={[styles.liveIndicator, { transform: [{ scale: livePulseAnim }] }]} />
-                       <Text style={styles.liveViewerCount}>{formatNumber(liveViewerCount)} VIEWERS</Text>
+                    <View style={[styles.liveBadgeRow, { backgroundColor: 'rgba(255, 0, 51, 0.15)', borderColor: 'rgba(255, 0, 51, 0.4)' }]}>
+                       <Animated.View style={[styles.liveIndicator, { transform: [{ scale: livePulseAnim }], backgroundColor: '#FF0033' }]} />
+                       <Text style={[styles.liveViewerCount, { color: '#FF0033' }]}>{formatNumber(liveViewerCount)} VIEWERS</Text>
                     </View>
                     <TouchableOpacity 
                       onPress={handleJoinDimension}
                       disabled={isJoining}
-                      style={[styles.joinLiveBtn, { backgroundColor: isJoining ? 'rgba(255,255,255,0.1)' : vibe.primary }]}
+                      style={[styles.joinLiveBtn, { backgroundColor: isJoining ? 'rgba(255,255,255,0.1)' : '#FF0033', shadowColor: '#FF0033' }]}
                     >
                       {isJoining ? (
                         <ActivityIndicator color="#fff" size="small" />
                       ) : (
-                        <Text style={styles.joinBtnText}>{i18n.t('join_dimension')}</Text>
+                        <Text style={styles.joinBtnText}>
+                          {video.user_id === user?.id ? "RESUME LIVE" : i18n.t('join_dimension')}
+                        </Text>
                       )}
                     </TouchableOpacity>
                   </>
                 ) : (
                   <>
-                    <View style={styles.liveBadgeRow}>
+                    <View style={[styles.liveBadgeRow, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)' }]}>
                        <View style={[styles.liveIndicator, { backgroundColor: 'rgba(255,255,255,0.3)', shadowOpacity: 0 }]} />
                        <Text style={[styles.liveViewerCount, { color: 'rgba(255,255,255,0.4)' }]}>{i18n.t('offline')}</Text>
                     </View>
-                    <View style={[styles.joinLiveBtn, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1 }]}>
+                    <View style={[styles.joinLiveBtn, { backgroundColor: 'rgba(255,255,255,0.05)', borderColor: 'rgba(255,255,255,0.1)', borderWidth: 1, shadowOpacity: 0, elevation: 0 }]}>
                       <Text style={[styles.joinBtnText, { color: 'rgba(255,255,255,0.3)', letterSpacing: 1 }]}>{i18n.t('transmission_offline')}</Text>
                     </View>
                   </>
@@ -1046,7 +1071,8 @@ const VideoItem = React.memo(({
                   key={video.id}
                   player={player}
                   style={styles.video}
-                  contentFit="cover"
+                  contentFit={finalContentFit}
+                  nativeControls={false}
                   fullscreenOptions={{ enabled: false }}
                   allowsPictureInPicture={false}
                 />
@@ -1056,7 +1082,7 @@ const VideoItem = React.memo(({
                   <Image
                     source={{ uri: video.thumbnail_url || video.cover || DEFAULT_VIDEO_THUMB }}
                     style={StyleSheet.absoluteFill}
-                    resizeMode="cover"
+                    contentFit={finalContentFit}
                   />
                 )}
               </View>
@@ -1246,6 +1272,7 @@ const VideoItem = React.memo(({
                 <Ionicons name="share-social-outline" size={26} color="#fff" />
                 <Text style={styles.landscapeStatText}>{formatNumber(sharesCount)}</Text>
               </TouchableOpacity>
+
             </View>
 
             <View style={styles.landscapeDivider} />
@@ -1364,6 +1391,7 @@ const VideoItem = React.memo(({
                   </View>
                   <Text style={styles.pillarText}>{formatNumber(sharesCount)}</Text>
                 </TouchableOpacity>
+
 
                 <TouchableOpacity 
                   style={styles.pillarAction} 
@@ -1994,33 +2022,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(255,51,153,0.2)',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 20,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(255,51,153,0.4)',
   },
   liveIndicator: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#FF3399',
   },
   liveViewerCount: {
-    color: '#FF3399',
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 1,
   },
   joinLiveBtn: {
     paddingHorizontal: 30,
-    paddingVertical: 15,
-    borderRadius: 30,
+    paddingVertical: 14,
+    borderRadius: 12,
     marginTop: 10,
-    shadowColor: '#FF3399',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.4,
     shadowRadius: 10,
     elevation: 5,
   },
@@ -2029,6 +2052,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '900',
     letterSpacing: 2,
+    textAlign: 'center',
   },
   floatingVibeGiftBtn: {
     position: 'absolute',

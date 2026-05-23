@@ -50,6 +50,7 @@ import Animated, {
   runOnJS 
 } from 'react-native-reanimated';
 import { DEFAULT_AVATAR } from '../constants/media';
+import { buildPeerCallChannelName } from '../utils/callChannel';
 
 // Neural Dimension Protocol Active: v2.9.4-PROD
 
@@ -153,7 +154,18 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const VideoCallScreen = ({ route, navigation }) => {
   const { width, height } = useWindowDimensions();
   const sessionParams = route.params?.session || route.params;
-  const { otherUser, channelName: routeChannelName, mode, streamId, isLive, isHost, viewerCount: initialViewerCount, rtcToken, role } = sessionParams;
+  const {
+    otherUser,
+    channelName: routeChannelName,
+    mode,
+    streamId,
+    isLive,
+    isHost,
+    viewerCount: initialViewerCount,
+    rtcToken,
+    role,
+    signalingComplete,
+  } = sessionParams;
   const { user, profile } = useAuthStore();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -163,9 +175,9 @@ const VideoCallScreen = ({ route, navigation }) => {
   const [callStatus, setCallStatus] = useState('initiating'); // initiating, ringing, active, declined, timeout
   const [isAudioOnly, setIsAudioOnly] = useState(mode === 'audio');
 
-  const channelToUse = isLive 
+  const channelToUse = isLive
     ? (routeChannelName || `live_${streamId}`)
-    : (routeChannelName || (otherUser?.id ? (user?.id < otherUser.id ? `call_${user.id}_${otherUser.id}` : `call_${otherUser.id}_${user.id}`) : ''));
+    : (routeChannelName || buildPeerCallChannelName(user?.id, otherUser?.id));
 
   const { 
     isJoined, 
@@ -186,8 +198,18 @@ const VideoCallScreen = ({ route, navigation }) => {
     networkQuality,
     rtcStats,
     setSpatialPosition,
-    RtcSurfaceView 
-  } = useAgoraLive(channelToUse, user?.id);
+    RtcSurfaceView,
+    VideoSourceType,
+    localUid,
+    joinError,
+    connectionState,
+  } = useAgoraLive(channelToUse, user?.id, {
+    isPeerCall: !isLive,
+    audioOnly: isAudioOnly,
+  });
+
+  const REMOTE_VIDEO_SOURCE = VideoSourceType?.VideoSourceRemote ?? 9;
+  const LOCAL_VIDEO_SOURCE = VideoSourceType?.VideoSourceCamera ?? 0;
 
   const remoteUid = remoteUsers[0] || 0;
 
@@ -195,6 +217,10 @@ const VideoCallScreen = ({ route, navigation }) => {
   const [isFocusSwapped, setIsFocusSwapped] = useState(false); // Feature 3
   const [reactions, setReactions] = useState([]); // Feature 2
   const syncLevel = useSharedValue(0.95);
+  const pulseValue = useSharedValue(1);
+  const controlsY = useSharedValue(100);
+  const controlsOpacity = useSharedValue(0);
+  const auraOpacity = useSharedValue(0);
   const [syncPercent, setSyncPercent] = useState('95%'); 
   const [showGifts, setShowGifts] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -205,9 +231,7 @@ const VideoCallScreen = ({ route, navigation }) => {
   const { spendCoins, coins, fetchWallet } = useWalletStore();
   const chatChannelRef = useRef(null);
 
-  const [chatMessages, setChatMessages] = useState([
-    { id: 'welcome', sender_name: 'SYSTEM', text: 'Welcome to live chat! Keep it friendly.' }
-  ]);
+  const [chatMessages, setChatMessages] = useState([]);
   const [chatInputText, setChatInputText] = useState('');
   const [showChatInput, setShowChatInput] = useState(false);
 
@@ -262,17 +286,31 @@ const VideoCallScreen = ({ route, navigation }) => {
     transform: [{ translateY: withSpring(showGifts ? 0 : 450, { damping: 18 }) }]
   }));
 
+  const syncPercentColorStyle = useAnimatedStyle(() => ({
+    color: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF']),
+  }));
+
+  const syncFillStyle = useAnimatedStyle(() => ({
+    width: `${syncLevel.value * 100}%`,
+    backgroundColor: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF']),
+  }));
+
+  const avatarAuraStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: syncLevel.value }],
+  }));
+
+  const controlsContainerStyle = useAnimatedStyle(() => ({
+    opacity: controlsOpacity.value,
+    transform: [{ translateY: controlsY.value }],
+  }));
+
   // Presence-based viewer tracking — active only during live stream joins
   const { viewerCount: liveViewerCount, connected: presenceConnected, leave: presenceLeave } = useLivePresence(
     isLive ? streamId : null,
     user?.id ?? null
   );
 
-  const pulseValue = useSharedValue(1);
-  const controlsY = useSharedValue(100);
-  const controlsOpacity = useSharedValue(0);
   const { showEffects } = usePerformance();
-  const auraOpacity = useSharedValue(0);
 
   useEffect(() => {
     auraOpacity.value = withRepeat(withSequence(withTiming(0.3, { duration: 2000 }), withTiming(0.1, { duration: 2000 })), -1, true);
@@ -308,12 +346,17 @@ const VideoCallScreen = ({ route, navigation }) => {
       stopRingingSound();
     }
 
-    // Feature: Spatial Audio Resonance
-    if (remoteUid !== 0) {
-      const azimuth = isFocusSwapped ? 0 : 20; // Shift audio if in PIP
+    if (!isLive && remoteUsers.length > 0) {
+      agoraToggleAudio(false);
+      agoraToggleSpeaker(true);
+    }
+
+    // Spatial audio only for live streams (breaks 1:1 call routing on device speakers)
+    if (isLive && remoteUid !== 0) {
+      const azimuth = isFocusSwapped ? 0 : 20;
       setSpatialPosition(remoteUid, azimuth, 0, 1);
     }
-  }, [networkQuality, isFocusSwapped, remoteUid]);
+  }, [networkQuality, isFocusSwapped, remoteUid, isLive]);
 
   // Feature 1: Dual-Channel Signaling (Push + Realtime Fallback)
   const hasInitiated = useRef(false);
@@ -330,18 +373,16 @@ const VideoCallScreen = ({ route, navigation }) => {
     const startCallSignaling = async () => {
       console.log(`--- Manifesting Neural Link on Channel: ${channelToUse} (${isAudioOnly ? 'AUDIO' : 'VIDEO'}) ---`);
       if (isLive && sessionParams.role) {
-        initWithSession({
+        await initWithSession({
           rtcToken: sessionParams.rtcToken,
-          role: sessionParams.role
+          role: sessionParams.role,
         });
       } else {
-        init(isLive && !isHost ? 2 : 1, rtcToken); // Initialize Agora with secure token
+        await init(isLive && !isHost ? 2 : 1, rtcToken);
       }
-      
-      // Presence subscription is handled by useLivePresence hook above
 
       if (isAudioOnly) {
-        agoraToggleVideo(true); // Ensure video is muted for audio mode
+        agoraToggleVideo(true);
       }
       playStartupSound();
       
@@ -350,42 +391,44 @@ const VideoCallScreen = ({ route, navigation }) => {
         playRingingSound();
         setCallStatus('ringing');
         
-        try {
-          // A: Realtime Signaling (High-Speed)
-          if (otherUser?.id) {
-            await supabase.from('messages').insert({
-              sender_id: user.id,
-              receiver_id: otherUser.id,
-              content: `CALL_SIGNAL:${isAudioOnly ? 'audio' : 'video'}:INIT`,
-              metadata: {
-                type: 'call_init',
-                caller_name: user.username || profile?.username || 'Twin Node',
-                caller_avatar: profile?.avatar_url,
-                channel_name: channelToUse
-              }
-            });
-          }
+        if (!signalingComplete) {
+          try {
+            if (otherUser?.id) {
+              await supabase.from('messages').insert({
+                sender_id: user.id,
+                receiver_id: otherUser.id,
+                content: `CALL_SIGNAL:${isAudioOnly ? 'audio' : 'video'}:INIT`,
+                metadata: {
+                  type: 'call_init',
+                  call_type: isAudioOnly ? 'audio' : 'video',
+                  caller_name: user.username || profile?.username || 'Twin Node',
+                  caller_avatar: profile?.avatar_url,
+                  channel_name: channelToUse,
+                },
+              });
+            }
 
-          // B: Off-Screen Push Signaling (Reliability)
-          if (otherUser?.id) {
-            await notificationService.sendPushNotification(
-              otherUser.id,
-              `@${user.username || profile?.username || 'Someone'} is calling`,
-              'Neural handshake requested...',
-              { 
-                type: 'video_call', 
-                channelName: channelToUse, 
-                caller: { 
-                  id: user.id, 
-                  username: user.username || profile?.username, 
-                  avatar: profile?.avatar_url 
-                } 
-              },
-              user.id
-            );
+            if (otherUser?.id) {
+              await notificationService.sendPushNotification(
+                otherUser.id,
+                `@${user.username || profile?.username || 'Someone'} is calling`,
+                'Tap to answer',
+                {
+                  type: 'video_call',
+                  callType: isAudioOnly ? 'audio' : 'video',
+                  channelName: channelToUse,
+                  caller: {
+                    id: user.id,
+                    username: user.username || profile?.username,
+                    avatar: profile?.avatar_url,
+                  },
+                },
+                user.id
+              );
+            }
+          } catch (err) {
+            console.error('[VideoCall] Signaling Failure:', err);
           }
-        } catch (err) {
-          console.error('[VideoCall] Signaling Failure:', err);
         }
       } else if (isLive) {
         setCallStatus('active'); // For live stream, we are active immediately
@@ -419,8 +462,8 @@ const VideoCallScreen = ({ route, navigation }) => {
   useEffect(() => {
     if (!isLive || !streamId) return;
 
-    console.log(`[Supabase Chat Channel] Subscribing to vibe-gifts:${streamId}...`);
-    const chatChannel = supabase.channel(`vibe-gifts:${streamId}`, {
+    console.log(`[Supabase Chat Channel] Subscribing to live-chat:${streamId}...`);
+    const chatChannel = supabase.channel(`live-chat:${streamId}`, {
       config: {
         broadcast: { self: true, ack: false }
       }
@@ -428,22 +471,34 @@ const VideoCallScreen = ({ route, navigation }) => {
     chatChannelRef.current = chatChannel;
 
     chatChannel
-      .on('broadcast', { event: 'chat_message' }, ({ payload }) => {
-        console.log('[Supabase Broadcast] chat_message:', payload);
-        setChatMessages(prev => [...prev, payload]);
+      .on('broadcast', { event: 'comment' }, ({ payload }) => {
+        const msgId = payload.id ? String(payload.id) : `chat-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        setChatMessages(prev => {
+          if (prev.some(m => m.id === msgId)) return prev;
+          return [...prev, {
+            id: msgId,
+            sender_id: payload.user_id,
+            sender_name: payload.username,
+            text: payload.text,
+          }];
+        });
       })
-      .on('broadcast', { event: 'live_like' }, () => {
-        console.log('[Supabase Broadcast] live_like received');
+      .on('broadcast', { event: 'reaction' }, ({ payload }) => {
+        if (payload.user_id === user?.id) return;
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         const randomX = Math.random() * (SCREEN_WIDTH - 100) + 50;
-        setLikeBursts(prev => [...prev, { id: Date.now() + Math.random(), x: randomX, y: 350 }]);
+        const burstId = payload.id != null
+          ? String(payload.id)
+          : `burst-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+        setLikeBursts(prev => {
+          if (prev.some(b => String(b.id) === burstId)) return prev;
+          return [...prev, { id: burstId, x: randomX, y: 350 }];
+        });
       })
-      .subscribe((status) => {
-        console.log(`[Supabase Chat Channel Status] vibe-gifts:${streamId}:`, status);
-      });
+      .subscribe();
 
     return () => {
-      console.log(`[Supabase Chat Channel] Unsubscribing from vibe-gifts:${streamId}...`);
+      console.log(`[Supabase Chat Channel] Unsubscribing from live-chat:${streamId}...`);
       supabase.removeChannel(chatChannel);
       chatChannelRef.current = null;
     };
@@ -573,30 +628,38 @@ const VideoCallScreen = ({ route, navigation }) => {
 
   const handleSendChatMessage = async (text) => {
     if (!text.trim()) return;
-    const newMessage = {
-      id: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}_${Math.floor(Math.random() * 99999)}`,
-      sender_id: user?.id,
-      sender_name: user?.username || profile?.username || 'viewer',
-      text: text.trim()
+    
+    const payload = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      user_id: user?.id || 'anonymous',
+      username: user?.username || profile?.username || 'viewer',
+      text: text.trim(),
+      created_at: new Date().toISOString(),
     };
     
-    setChatMessages(prev => [...prev, newMessage]);
+    setChatMessages(prev => {
+      if (prev.some(m => m.id === payload.id)) return prev;
+      return [...prev, {
+        id: payload.id,
+        sender_id: payload.user_id,
+        sender_name: payload.username,
+        text: payload.text,
+      }];
+    });
     setChatInputText('');
     setShowChatInput(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
     if (streamId) {
       try {
-        const channelInstance = chatChannelRef.current || supabase.channel(`vibe-gifts:${streamId}`, {
-          config: { broadcast: { self: true, ack: false } }
-        });
-        chatChannelRef.current = channelInstance;
-
-        await channelInstance.send({
-          type: 'broadcast',
-          event: 'chat_message',
-          payload: newMessage
-        });
+        const channelInstance = chatChannelRef.current;
+        if (channelInstance) {
+          await channelInstance.send({
+            type: 'broadcast',
+            event: 'comment',
+            payload
+          });
+        }
       } catch (err) {
         console.warn('[VideoCallScreen] Broadcast failed:', err.message);
       }
@@ -659,21 +722,25 @@ const VideoCallScreen = ({ route, navigation }) => {
       // Double tap detected -> Trigger Like Burst
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       const { locationX, locationY } = e.nativeEvent;
-      const id = Date.now() + Math.random();
-      setLikeBursts(prev => [...prev, { id, x: locationX, y: locationY }]);
-      
-      // Send real-time socket broadcast for the like
-      if (streamId) {
-        const channelInstance = chatChannelRef.current || supabase.channel(`vibe-gifts:${streamId}`, {
-          config: { broadcast: { self: true, ack: false } }
-        });
-        chatChannelRef.current = channelInstance;
+      const burstId = `burst-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      setLikeBursts(prev => {
+        if (prev.some(b => b.id === burstId)) return prev;
+        return [...prev, { id: burstId, x: locationX, y: locationY }];
+      });
 
-        channelInstance.send({
-          type: 'broadcast',
-          event: 'live_like',
-          payload: { sender: user?.username || 'user' }
-        }).catch(()=>{});
+      if (streamId) {
+        const channelInstance = chatChannelRef.current;
+        if (channelInstance) {
+          channelInstance.send({
+            type: 'broadcast',
+            event: 'reaction',
+            payload: {
+              id: burstId,
+              emoji: 'heart',
+              user_id: user?.id,
+            },
+          }).catch(() => {});
+        }
       }
     }
     lastTap.current = now;
@@ -684,7 +751,51 @@ const VideoCallScreen = ({ route, navigation }) => {
     : { uri: otherUser?.avatar || otherUser?.avatar_url || DEFAULT_AVATAR };
 
   const renderRemoteView = () => {
-    if (isAudioOnly || !isJoined || remoteUid === 0 || isSimulation) {
+    const remoteConnected = remoteUid !== 0;
+    const showPlaceholder =
+      isSimulation ||
+      !isJoined ||
+      (!isAudioOnly && !remoteConnected);
+
+    if (showPlaceholder) {
+      if (isLive) {
+        return (
+          <View style={styles.livePlaceholderContainer}>
+            <Image 
+              source={remoteAvatar}
+              style={StyleSheet.absoluteFill} 
+              blurRadius={90} 
+            />
+            <LinearGradient
+              colors={['rgba(0,0,0,0.5)', 'rgba(5,5,15,0.95)']}
+              style={StyleSheet.absoluteFill}
+            />
+            
+            <View style={styles.livePlaceholderContent}>
+              <Animated.View style={[styles.livePulseRing, avatarAuraStyle]}>
+                <Image 
+                  source={remoteAvatar}
+                  style={styles.livePlaceholderAvatar} 
+                />
+              </Animated.View>
+              
+              <Text style={styles.livePlaceholderText}>JOINING LIVE...</Text>
+              <Text style={styles.livePlaceholderSubtext}>{otherUser?.username?.toUpperCase() ?? 'TWINWORLD'}</Text>
+              
+              {joinError ? (
+                <View style={styles.liveErrorPill}>
+                  <Text style={styles.liveErrorText}>Connection Failed: {joinError}</Text>
+                </View>
+              ) : (
+                <View style={{ marginTop: 30 }}>
+                  <ActivityIndicator size="large" color="#FF2D55" />
+                </View>
+              )}
+            </View>
+          </View>
+        );
+      }
+
       return (
         <View style={styles.blackoutContainer}>
           <Image 
@@ -698,7 +809,7 @@ const VideoCallScreen = ({ route, navigation }) => {
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.remotePlaceholder}>
-            <Animated.View style={[styles.avatarAura, useAnimatedStyle(() => ({ transform: [{ scale: syncLevel.value }] }))]}>
+            <Animated.View style={[styles.avatarAura, avatarAuraStyle]}>
               <Image 
                 source={remoteAvatar}
                 style={styles.connectingAvatar} 
@@ -707,23 +818,48 @@ const VideoCallScreen = ({ route, navigation }) => {
               />
             </Animated.View>
             <Text style={styles.waitingText}>
-              {isAudioOnly ? 'NEURAL AUDIO SYNC' :
+              {isSimulation ? 'SIMULATION MODE — NATIVE BUILD REQUIRED' :
+               isAudioOnly && remoteConnected ? 'VOICE CALL ACTIVE' :
+               isAudioOnly ? 'CONNECTING AUDIO' :
                callStatus === 'ringing' ? 'RINGING' : 
                callStatus === 'declined' ? 'CALL DECLINED' : 
-               callStatus === 'timeout' ? 'NODE UNAVAILABLE' : 
-               isLive ? 'ENTERING DIMENSION' :
-               'CONNECTING'} {otherUser?.username?.toUpperCase() ?? ''}...
+               callStatus === 'timeout' ? 'USER UNAVAILABLE' : 
+               'CONNECTING'} {otherUser?.username?.toUpperCase() ?? ''}
             </Text>
+            {joinError ? (
+              <Text style={styles.waitingSubtext}>{joinError}</Text>
+            ) : null}
             {(!isJoined || callStatus === 'initiating') && (
-              <ActivityIndicator size="small" color="#00CCFF" style={{ marginTop: 20 }} />
+              <ActivityIndicator size="large" color="#00CCFF" style={{ marginTop: 20 }} />
             )}
           </View>
         </View>
       );
     }
 
-    if (RtcSurfaceView) {
-      return <RtcSurfaceView canvas={{ uid: remoteUid }} style={StyleSheet.absoluteFill} />;
+    if (isAudioOnly && remoteConnected) {
+      return (
+        <View style={styles.blackoutContainer}>
+          <Image source={remoteAvatar} style={StyleSheet.absoluteFill} blurRadius={20} />
+          <LinearGradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0.85)']} style={StyleSheet.absoluteFill} />
+          <View style={styles.remotePlaceholder}>
+            <Animated.View style={[styles.avatarAura, avatarAuraStyle]}>
+              <Image source={remoteAvatar} style={styles.connectingAvatar} resizeMode="cover" />
+            </Animated.View>
+            <Text style={styles.waitingText}>VOICE LINK ACTIVE</Text>
+            <Text style={styles.waitingSubtext}>@{otherUser?.username || 'Twin Node'}</Text>
+          </View>
+        </View>
+      );
+    }
+
+    if (RtcSurfaceView && remoteConnected) {
+      return (
+        <RtcSurfaceView
+          canvas={{ uid: remoteUid }}
+          style={StyleSheet.absoluteFill}
+        />
+      );
     }
 
     return null;
@@ -745,7 +881,13 @@ const VideoCallScreen = ({ route, navigation }) => {
     }
 
     if (RtcSurfaceView) {
-      return <RtcSurfaceView canvas={{ uid: 0 }} style={StyleSheet.absoluteFill} zOrderMediaOverlay={true} />;
+      return (
+        <RtcSurfaceView
+          canvas={{ uid: localUid || 0, sourceType: LOCAL_VIDEO_SOURCE }}
+          style={StyleSheet.absoluteFill}
+          zOrderMediaOverlay={true}
+        />
+      );
     }
 
     return null;
@@ -830,7 +972,7 @@ const VideoCallScreen = ({ route, navigation }) => {
         {/* Like Particle Engine Render Layer */}
         {likeBursts.map(burst => (
           <LikeParticleBurst 
-            key={burst.id} 
+            key={String(burst.id)} 
             x={burst.x} 
             y={burst.y} 
             onComplete={() => setLikeBursts(prev => prev.filter(b => b.id !== burst.id))} 
@@ -881,17 +1023,12 @@ const VideoCallScreen = ({ route, navigation }) => {
           <View style={[styles.syncBarContainer, { top: insets.top + 10 }]}>
             <View style={styles.syncBarHeader}>
               <Text style={styles.syncLabel}>{i18n.t('neural_sync')}</Text>
-              <Animated.Text style={[styles.syncPercent, useAnimatedStyle(() => ({
-                color: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
-              }))]}>
+              <Animated.Text style={[styles.syncPercent, syncPercentColorStyle]}>
                 {syncPercent}
               </Animated.Text>
             </View>
             <View style={styles.syncTrack}>
-              <Animated.View style={[styles.syncFill, useAnimatedStyle(() => ({
-                width: `${syncLevel.value * 100}%`,
-                backgroundColor: interpolateColor(syncLevel.value, [0.9, 1], ['#FF3399', '#00CCFF'])
-              }))]} />
+              <Animated.View style={[styles.syncFill, syncFillStyle]} />
             </View>
           </View>
         )}
@@ -984,12 +1121,7 @@ const VideoCallScreen = ({ route, navigation }) => {
             onContentSizeChange={() => chatListRef.current?.scrollToEnd({ animated: true })}
           />
 
-          {/* Guidelines Box */}
-          <BlurView intensity={25} tint="dark" style={styles.guidelineBox}>
-            <Text style={styles.guidelineText}>
-              Welcome to live chat! Remember to guard your privacy and abide by our community guidelines. <Text style={styles.learnMoreText}>{i18n.t('learn_more')}</Text>
-            </Text>
-          </BlurView>
+
 
           {/* Say Hi Capsule Row */}
           <View style={styles.sayHiRow}>
@@ -1128,12 +1260,9 @@ const VideoCallScreen = ({ route, navigation }) => {
 
           {/* Controls Hub */}
           <Animated.View style={[
-            styles.controlsContainer, 
-            useAnimatedStyle(() => ({
-              bottom: insets.bottom + 20,
-              opacity: controlsOpacity.value,
-              transform: [{ translateY: controlsY.value }]
-            }))
+            styles.controlsContainer,
+            { bottom: insets.bottom + 20 },
+            controlsContainerStyle,
           ]}>
             <BlurView intensity={40} tint="dark" style={styles.controlsBlur}>
               <View style={styles.controlsRow}>
@@ -1299,6 +1428,75 @@ const styles = StyleSheet.create({
     marginTop: 30,
     textAlign: 'center',
   },
+  waitingSubtext: {
+    color: 'rgba(255,255,255,0.55)',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 8,
+    textAlign: 'center',
+    paddingHorizontal: 24,
+  },
+  
+  // High-Fidelity Live Stream Placeholder Styles
+  livePlaceholderContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#05050F',
+  },
+  livePlaceholderContent: {
+    alignItems: 'center',
+    zIndex: 10,
+    marginTop: -40,
+  },
+  livePlaceholderAvatar: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+  },
+  livePulseRing: {
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    padding: 10,
+    backgroundColor: 'rgba(255,45,85,0.15)',
+    borderWidth: 2,
+    borderColor: 'rgba(255,45,85,0.8)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 40,
+    shadowColor: '#FF2D55',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 30,
+  },
+  livePlaceholderText: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: 4,
+    marginBottom: 10,
+  },
+  livePlaceholderSubtext: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 2,
+  },
+  liveErrorPill: {
+    marginTop: 30,
+    backgroundColor: 'rgba(255,59,48,0.2)',
+    borderWidth: 1,
+    borderColor: '#FF3B30',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  liveErrorText: {
+    color: '#FF3B30',
+    fontSize: 12,
+    fontWeight: '800',
+  },
   header: {
     position: 'absolute',
     left: 20,
@@ -1457,13 +1655,17 @@ const styles = StyleSheet.create({
     zIndex: 60,
   },
   controlsBlur: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 40,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    borderRadius: 45,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: 'rgba(15,15,25,0.65)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.5,
+    shadowRadius: 20,
   },
   controlsRow: {
     flexDirection: 'row',
@@ -1471,10 +1673,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   controlBtn: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: 'rgba(255,255,255,0.12)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1550,13 +1752,13 @@ const styles = StyleSheet.create({
   liveBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 0, 85, 0.85)',
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    backgroundColor: '#FF2D55',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     shadowColor: '#FF2D55',
-    shadowRadius: 6,
-    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    shadowOpacity: 0.5,
   },
   liveRedDot: {
     width: 6,

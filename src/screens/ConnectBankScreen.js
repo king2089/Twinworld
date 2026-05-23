@@ -11,7 +11,8 @@ import {
   ActivityIndicator,
   Alert
 } from 'react-native';
-import { Linking } from 'react-native';
+
+import { openStripeConnectOnboarding } from '../services/stripeConnectService';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons, FontAwesome } from '@expo/vector-icons';
@@ -26,7 +27,7 @@ const { width } = Dimensions.get('window');
 const ConnectBankScreen = ({ navigation }) => {
   const { colors, isDark } = useTheme();
   const { user } = useAuthStore();
-  const { bankAccount, saveBankAccount, getStripeOnboardingUrl } = useCreatorStore();
+  const { bankAccount, saveBankAccount } = useCreatorStore();
   
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
@@ -74,14 +75,13 @@ const ConnectBankScreen = ({ navigation }) => {
   const handleStripeConnect = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setLoading(true);
-    
-    const result = await getStripeOnboardingUrl();
+
+    const result = await openStripeConnectOnboarding();
     setLoading(false);
-    
-    if (result.success && result.url) {
-      Linking.openURL(result.url);
-    } else {
-      Alert.alert('Stripe Handshake Error', result.error || 'Could not establish dimensional link with Stripe.');
+
+    if (result.cancelled) return;
+    if (!result.success && result.error) {
+      Alert.alert('Stripe Handshake Error', result.error);
     }
   };
 

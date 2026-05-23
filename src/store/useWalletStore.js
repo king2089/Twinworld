@@ -1,7 +1,64 @@
 import { create } from 'zustand';
+import * as Haptics from 'expo-haptics';
 import { supabase } from '../utils/supabase';
 import { twinAIService } from '../services/twinAIService';
+import {
+  validateApplicantLegalName,
+  runAICardUnderwriting,
+  buildUnderwritingAuditSteps,
+  parseRequestedLimit,
+} from '../utils/cardApplication';
 import { stakingService } from '../services/stakingService';
+import { mergeLedgerFeed } from '../utils/walletLedger';
+import {
+  PAYOUT_METHODS,
+  calculateWithdrawTotals,
+} from '../utils/withdrawPayout';
+import { executeCreatorPayout } from '../services/creatorPayoutService';
+
+/** One realtime channel per user — avoids ".on() after subscribe()" when multiple screens mount. */
+let walletSyncChannel = null;
+let walletSyncUserId = null;
+const walletSyncListeners = new Set();
+
+function notifyWalletSyncListeners() {
+  walletSyncListeners.forEach((cb) => {
+    try {
+      cb?.();
+    } catch (err) {
+      console.warn('[Wallet] sync listener error:', err?.message || err);
+    }
+  });
+}
+
+function teardownWalletSyncChannel() {
+  if (walletSyncChannel) {
+    supabase.removeChannel(walletSyncChannel);
+    walletSyncChannel = null;
+  }
+  walletSyncUserId = null;
+}
+
+function ensureWalletSyncChannel(userId) {
+  if (walletSyncChannel && walletSyncUserId === userId) return;
+
+  teardownWalletSyncChannel();
+  walletSyncUserId = userId;
+
+  const onChange = () => notifyWalletSyncListeners();
+  const filter = (col) => `${col}=eq.${userId}`;
+
+  walletSyncChannel = supabase
+    .channel(`wallet_sync:${userId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: filter('user_id') }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_transactions', filter: filter('user_id') }, onChange)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: filter('id') }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'blogger_stats', filter: filter('user_id') }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'gamer_stats', filter: filter('user_id') }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'creator_payouts', filter: filter('user_id') }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'twin_cards', filter: filter('user_id') }, onChange)
+    .subscribe();
+}
 
 export const useWalletStore = create((set, get) => ({
   coins: 0,
@@ -10,6 +67,7 @@ export const useWalletStore = create((set, get) => ({
   hubEarnings: 0,
   adManifestCount: 0,
   transactions: [],
+  ledgerFeed: [],
   neuralAssets: [], // Manifested for Phase 4
   loading: false,
   lastEarningTime: 0,
@@ -50,7 +108,7 @@ export const useWalletStore = create((set, get) => ({
         twinCard: cardRes.data || null,
         loading: false 
       });
-      get().fetchTransactions(userId);
+      await get().fetchLedgerFeed(userId);
       get().fetchStakes(userId);
       get().calculateSocialCredit();
     } catch (err) {
@@ -60,19 +118,58 @@ export const useWalletStore = create((set, get) => ({
   },
 
   fetchTransactions: async (userId) => {
+    await get().fetchLedgerFeed(userId);
+  },
+
+  fetchLedgerFeed: async (userId) => {
     if (!userId) return;
     try {
-      const { data, error } = await supabase
-        .from('transactions')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+      const [txRes, walletRes] = await Promise.all([
+        supabase
+          .from('transactions')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('wallet_transactions')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false }),
+      ]);
 
-      if (error) throw error;
-      set({ transactions: data || [] });
+      if (txRes.error) throw txRes.error;
+      if (walletRes.error) console.warn('[Wallet] wallet_transactions:', walletRes.error.message);
+
+      const transactions = txRes.data || [];
+      const walletTransactions = walletRes.data || [];
+      set({
+        transactions,
+        ledgerFeed: mergeLedgerFeed({ transactions, walletTransactions }),
+      });
     } catch (err) {
-      console.error('Fetch Transactions Error:', err.message);
+      console.error('Fetch Ledger Feed Error:', err.message);
     }
+  },
+
+  refreshWallet: async (userId) => {
+    if (!userId) return;
+    await get().fetchWallet(userId);
+  },
+
+  subscribeToWalletSync: (userId, onSync) => {
+    if (!userId) return { unsubscribe: () => {} };
+
+    if (onSync) walletSyncListeners.add(onSync);
+    ensureWalletSyncChannel(userId);
+
+    return {
+      unsubscribe: () => {
+        if (onSync) walletSyncListeners.delete(onSync);
+        if (walletSyncListeners.size === 0) {
+          teardownWalletSyncChannel();
+        }
+      },
+    };
   },
 
   purchaseCoins: async (userId, coinAmount, price) => {
@@ -188,21 +285,41 @@ export const useWalletStore = create((set, get) => ({
     }
   },
 
-  withdrawEarnings: async (userId, amount) => {
-    const currentEarnings = get().earnings;
-    if (currentEarnings < amount) throw new Error('Insufficient earnings');
+  withdrawEarnings: async (userId, amount, options = {}) => {
+    if (get().isWalletActionBlocked()) {
+      throw new Error('FRAUD_SENTRY: High-risk node — withdrawals paused. Retry in a few minutes.');
+    }
 
-    const { data, error } = await supabase.rpc('withdraw_blogger_earnings', {
-      p_user_id: userId,
-      p_amount: amount
+    const method = options.method === PAYOUT_METHODS.INSTANT
+      ? PAYOUT_METHODS.INSTANT
+      : PAYOUT_METHODS.STANDARD;
+    const totals = calculateWithdrawTotals(amount, method, userId);
+    const currentEarnings = get().earnings;
+
+    if (currentEarnings < totals.totalDebit) {
+      throw new Error(
+        totals.fee > 0
+          ? `Insufficient balance. Need $${totals.totalDebit.toFixed(2)} ($${totals.payoutAmount.toFixed(2)} + $${totals.fee.toFixed(2)} instant pay fee).`
+          : 'Insufficient earnings'
+      );
+    }
+
+    const payout = await executeCreatorPayout({
+      amount: totals.payoutAmount,
+      payoutMethod: totals.method,
+      fee: totals.fee,
     });
 
-    if (error) throw error;
-    if (!data) throw new Error('Withdrawal rejected by ledger handshake');
-
-    const newTotal = currentEarnings - amount;
+    const newTotal = currentEarnings - totals.totalDebit;
     set({ earnings: newTotal });
     get().fetchTransactions(userId);
+    return {
+      ...totals,
+      stripePayoutId: payout.stripe_payout_id,
+      stripeStatus: payout.stripe_status,
+      arrivalDate: payout.arrival_date,
+      message: payout.message,
+    };
   },
 
   addEarnings: async (userId, amount, description = 'Revenue Sharing', isStoryAI = false) => {
@@ -378,10 +495,11 @@ export const useWalletStore = create((set, get) => ({
     // 3. Staking Loyalty (+50 if active stakes)
     if (get().stakedAssets.length > 0) score += 100;
     
-    // 4. Fraud Penalty (Risk Level reduction)
-    score -= (get().riskLevel * 20);
+    // 4. Fraud Penalty (Risk Level reduction) — capped so new wallets can still apply
+    score -= Math.min(120, get().riskLevel * 12);
 
-    set({ socialCreditScore: Math.min(1000, Math.max(0, score)) });
+    // Floor: wallet holders always qualify for card underwriting tiering
+    set({ socialCreditScore: Math.min(1000, Math.max(500, score)) });
   },
 
   toggleAutoPilot: () => set(state => ({ autoPilotEnabled: !state.autoPilotEnabled })),
@@ -480,6 +598,9 @@ export const useWalletStore = create((set, get) => ({
   },
 
   claimHubEarnings: async (userId) => {
+    if (get().isWalletActionBlocked()) {
+      throw new Error('FRAUD_SENTRY: High-risk node — claims paused. Retry in a few minutes.');
+    }
     const hubBalance = get().hubEarnings;
     if (hubBalance <= 0) throw new Error('No Hub earnings available to claim');
 
@@ -508,7 +629,15 @@ export const useWalletStore = create((set, get) => ({
     }
   },
 
+  isWalletActionBlocked: () => {
+    const { riskLevel } = get();
+    return riskLevel >= 8;
+  },
+
   swapTwinCredits: async (userId, tcAmount, usdAmount) => {
+    if (get().isWalletActionBlocked()) {
+      throw new Error('FRAUD_SENTRY: High-risk node — conversions paused. Retry in a few minutes.');
+    }
     set({ loading: true });
     try {
       const { data, error } = await supabase.rpc('execute_tc_swap', {
@@ -520,13 +649,8 @@ export const useWalletStore = create((set, get) => ({
       if (error) throw error;
       if (!data) throw new Error('Conversion rejected by ledger handshake');
 
-      set({
-        coins: get().coins - tcAmount,
-        earnings: get().earnings + usdAmount,
-        loading: false
-      });
+      await get().fetchWallet(userId);
 
-      get().fetchTransactions(userId);
       return true;
     } catch (err) {
       set({ loading: false });
@@ -586,31 +710,90 @@ export const useWalletStore = create((set, get) => ({
     }
   },
 
-  applyForTwinCard: async (userId, cardHolder, limit) => {
+  applyForTwinCard: async (userId, application = {}, profile = null) => {
+    const {
+      legalName,
+      requestedLimit = '$5,000',
+      incomeRange = '$50k-$100k',
+      onAuditLog,
+      verifiedLegalName = '',
+    } = typeof application === 'string'
+      ? { legalName: application, requestedLimit: profile, verifiedLegalName: '' }
+      : application;
+
+    const nameCheck = validateApplicantLegalName(legalName, verifiedLegalName);
+    if (!nameCheck.ok) {
+      throw new Error(nameCheck.message);
+    }
+
+    const holderName = nameCheck.entered.toUpperCase();
+    get().calculateSocialCredit();
+    const socialCreditScore = get().socialCreditScore ?? 750;
+    const identityVerified = Boolean(verifiedLegalName) || nameCheck.needsProfileSave;
+
     set({ loading: true });
     try {
-      // Generate realistic card credentials
-      const cardNumber = '4532 ' + 
-        Math.floor(1000 + Math.random() * 9000) + ' ' + 
-        Math.floor(1000 + Math.random() * 9000) + ' ' + 
+      if (nameCheck.needsProfileSave) {
+        const { error: profileErr } = await supabase
+          .from('profiles')
+          .update({ full_name: nameCheck.entered, updated_at: new Date().toISOString() })
+          .eq('id', userId);
+        if (profileErr) throw profileErr;
+      }
+
+      const aiResult = await runAICardUnderwriting({
+        userId,
+        legalName: nameCheck.entered,
+        requestedLimit,
+        incomeRange,
+        socialCreditScore,
+        username: profile?.username,
+        identityVerified,
+      });
+
+      const auditSteps = buildUnderwritingAuditSteps(aiResult, nameCheck.entered);
+      for (const step of auditSteps) {
+        onAuditLog?.(step.text);
+        await new Promise((r) => setTimeout(r, step.delay));
+      }
+
+      if (!aiResult.approved) {
+        throw new Error(aiResult.reason || 'Application not approved by Twin AI Sentinel.');
+      }
+
+      const approvedLimit = aiResult.creditLimit || parseRequestedLimit(requestedLimit);
+      const cardNumber =
+        '4532 ' +
+        Math.floor(1000 + Math.random() * 9000) +
+        ' ' +
+        Math.floor(1000 + Math.random() * 9000) +
+        ' ' +
         Math.floor(1000 + Math.random() * 9000);
       const expirationDate = '12/' + (new Date().getFullYear() + 5 - 2000);
       const cvv = Math.floor(100 + Math.random() * 900).toString();
 
-      const { data, error } = await supabase.from('twin_cards').insert([{
-        user_id: userId,
-        card_number: cardNumber,
-        expiration_date: expirationDate,
-        cvv: cvv,
-        card_holder: cardHolder || 'NEURAL CITIZEN',
-        card_type: 'TWINWORLD CREDIT',
-        status: 'ACTIVE',
-        is_free: false
-      }]).select().maybeSingle();
+      const { data, error } = await supabase
+        .from('twin_cards')
+        .insert([
+          {
+            user_id: userId,
+            card_number: cardNumber,
+            expiration_date: expirationDate,
+            cvv,
+            card_holder: holderName,
+            card_type: 'TWINWORLD CREDIT',
+            status: 'ACTIVE',
+            is_free: false,
+            credit_limit: approvedLimit,
+            approved_at: new Date().toISOString(),
+          },
+        ])
+        .select()
+        .maybeSingle();
 
       if (error) throw error;
       set({ twinCard: data || null, loading: false });
-      return true;
+      return { twinCard: data, aiResult, approvedLimit };
     } catch (err) {
       set({ loading: false });
       console.error('Apply for Twin Card Error:', err.message);

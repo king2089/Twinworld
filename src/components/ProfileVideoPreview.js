@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, memo } from 'react';
 import { View, StyleSheet, Animated } from 'react-native';
+import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
+const AnimatedExpoImage = Animated.createAnimatedComponent(Image);
 import { useIsFocused } from '@react-navigation/native';
 import { supabase } from '../utils/supabase';
 
@@ -189,13 +191,14 @@ const ProfileVideoPreview = ({ videoUrl, thumbnailUrl, style, isVisible = true }
 
       {/* Static thumbnail layer */}
       {!!resolvedThumbnailUrl && (
-        <Animated.Image
+        <AnimatedExpoImage
           source={{ uri: resolvedThumbnailUrl }}
           style={[
             StyleSheet.absoluteFill,
             styles.thumbnail,
             { opacity: fadeAnim, zIndex: 1 },
           ]}
+          contentFit="cover"
           onLoad={() => setThumbnailLoaded(true)}
           onError={(e) => {
             console.log('[Diagnostic] Thumbnail load error:', e?.nativeEvent);

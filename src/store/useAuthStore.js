@@ -120,6 +120,7 @@ export const useAuthStore = create((set, get) => ({
         const neuralStore = useNeuralStore.getState();
         neuralStore.syncWithProfile(userProfile);
         await neuralStore.syncWithCloud(session.user.id);
+        await neuralStore.initializeHardwareParity();
       }
 
       // --- MANDATORY VERSION CHECK ---
@@ -320,20 +321,45 @@ export const useAuthStore = create((set, get) => ({
     try {
       const totalMem = Device.totalMemory;
       const memoryGB = totalMem ? totalMem / (1024 * 1024 * 1024) : null;
+      const model = Device.modelName || '';
+      const brand = Device.brand || '';
+      const isPicasso = /picasso/i.test(model) || /picasso/i.test(brand);
       
       let tier = 'high-end';
-      if (memoryGB) {
-        tier = memoryGB <= 4.1 ? 'low-end' : 'high-end';
+      if (isPicasso) {
+        tier = 'low-end';
+      } else if (memoryGB) {
+        const threshold = Platform.OS === 'android' ? 7.5 : 4.1;
+        tier = memoryGB <= threshold ? 'low-end' : 'high-end';
       } else {
         // Fallback for devices/simulators where Device.totalMemory is 0 or null
-        const model = Device.modelName || '';
         const isOlderIphone = /iPhone (6|7|8|X|XS|XR|11)/i.test(model);
         if (isOlderIphone || Platform.OS === 'android') {
           tier = 'low-end';
         }
       }
       
-      console.log(`[Smart RAM AI] Profiling Complete. RAM: ${memoryGB ? memoryGB.toFixed(2) + ' GB' : 'Unknown'}, Tier: ${tier.toUpperCase()}`);
+      console.log(`[Smart RAM AI] Profiling Complete. RAM: ${memoryGB ? memoryGB.toFixed(2) + ' GB' : 'Unknown'}, Tier: ${tier.toUpperCase()}${isPicasso ? ' (PicassoTab Force-Low)' : ''}`);
+      
+      const currentGB = memoryGB ? parseFloat(memoryGB.toFixed(2)) : null;
+      const isLowEnd = tier === 'low-end';
+      const matches = 
+        profile.smart_ram_ai_enabled === true &&
+        profile.detected_device_tier === tier &&
+        profile.device_memory_gb === currentGB &&
+        (!isLowEnd || (
+          profile.fidelity_mode === 'performance' &&
+          profile.rendering_quality === 'low' &&
+          profile.ray_tracing_enabled === false &&
+          profile.dynamic_body_reflections === false &&
+          profile.realistic_glow_enabled === false &&
+          profile.ui_depth_enabled === false
+        ));
+
+      if (matches) {
+        console.log('[Smart RAM AI] Profile already optimized for current device. Skipping cloud sync write.');
+        return;
+      }
       
       const patch = {
         smart_ram_ai_enabled: true,
@@ -383,7 +409,9 @@ export const useAuthStore = create((set, get) => ({
       'is_creator',
       'is_gamer',
       'is_blogger',
+      'is_fan',
       'blogger_mode_active',
+      'fan_mode_active',
       'dob',
       'preferred_resolution',
       'haptic_feedback_enabled',
@@ -400,10 +428,19 @@ export const useAuthStore = create((set, get) => ({
       'is_private_profile',
       'muted_words',
       'vibe_color',
+      'secondary_vibe_color',
+      'aura_particles_enabled',
+      'audio_reactive_aura',
+      'ghost_mode',
+      'owner_badge',
       'push_token',
       'notifications_enabled',
       'autoplay_enabled',
       'auto_scroll_enabled',
+      'pinned_track_id',
+      'pinned_track_name',
+      'pinned_track_artist',
+      'pinned_track_cover',
       'apple_music_connected',
       'apple_music_user_token',
       'vibe_resonance_enabled',
@@ -447,7 +484,12 @@ export const useAuthStore = create((set, get) => ({
     );
 
     if (Object.keys(safePatch).length === 0) {
-      console.warn('[updateProfile] Empty or invalid patch ignored');
+      const rejectedKeys = Object.keys(patch || {}).filter(
+        (k) => !allowed.includes(k) || patch[k] === undefined
+      );
+      if (__DEV__ && rejectedKeys.length > 0) {
+        console.warn('[updateProfile] Empty or invalid patch ignored', { rejectedKeys });
+      }
       return current;
     }
 

@@ -29,10 +29,11 @@ export const useFrameRateStabilizer = () => {
           dropCount.current++;
           if (dropCount.current > 3) { // Consistent lag detected
             console.warn(`[NeuralStabilizer] Performance Drift Detected: ${fps} FPS. Downscaling manifestation...`);
-            if (config.GRAPHICS.render_quality === 'high') {
-              updateConfig('GRAPHICS', { render_quality: 'medium', particle_limit: 300 });
-            } else if (config.GRAPHICS.render_quality === 'medium') {
-              updateConfig('GRAPHICS', { render_quality: 'low', blur_enabled: false });
+            const quality = config.GRAPHICS.rendering_quality || config.GRAPHICS.render_tier;
+            if (quality === 'high' || quality === 'ultra_4k') {
+              updateConfig('GRAPHICS', { rendering_quality: 'medium', render_tier: 'medium', particle_limit: 300 });
+            } else if (quality === 'medium') {
+              updateConfig('GRAPHICS', { rendering_quality: 'low', render_tier: 'low', blur_enabled: false });
             }
             dropCount.current = 0;
           }
@@ -49,7 +50,7 @@ export const useFrameRateStabilizer = () => {
 
     animationFrame = requestAnimationFrame(monitor);
     return () => cancelAnimationFrame(animationFrame);
-  }, [targetFps, config.GRAPHICS.render_quality]);
+  }, [targetFps, config.GRAPHICS.rendering_quality, config.GRAPHICS.render_tier]);
 };
 
 export default useFrameRateStabilizer;

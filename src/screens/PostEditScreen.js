@@ -41,6 +41,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 const { width, height } = Dimensions.get('window');
+const isLandscape = width > height;
+const isLargeScreen = width > 600;
+const finalContentFit = (isLandscape || isLargeScreen) ? 'contain' : 'cover';
 
 /**
  * PostEditScreen v2.0: Next-Gen Neural Manifestation
@@ -236,7 +239,8 @@ const PostEditScreen = ({ navigation, route }) => {
       <VideoView
         player={videoPlayer}
         style={StyleSheet.absoluteFill}
-        contentFit="cover"
+        contentFit={finalContentFit}
+        nativeControls={false}
       />
 
       <LinearGradient

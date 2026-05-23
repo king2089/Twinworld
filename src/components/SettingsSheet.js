@@ -629,8 +629,9 @@ const SettingsSheet = ({
 
               <SettingItem index={5} icon="cube-outline" label="Spatial 3D UI" action={() => {
                 const newState = !config.THREE_D_UI?.spatial_interaction_active;
-                updateConfig('THREE_D_UI', { spatial_interaction_active: newState });
-                updateProfile({ spatial_ui_enabled: newState });
+                updateConfig('THREE_D_UI', { spatial_interaction_active: newState, trigger_profile_enabled: newState });
+                updateConfig('GRAPHICS', { spatial_ui_enabled: newState });
+                updateProfile({ spatial_ui_enabled: newState, three_d_ui_active: newState });
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
                 Alert.alert("SPATIAL PROTOCOL", "3D Interaction Layer has been manifested in your profile.");
               }} colors={colors} rightElement={

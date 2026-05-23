@@ -2,6 +2,58 @@ import { formatSmartTime } from '../utils/timeFormatter';
 import { create } from 'zustand';
 import { supabase } from '../utils/supabase';
 import { twinAIService } from '../services/twinAIService';
+import {
+  formatCallSignalPreview,
+  parseCallSignal,
+  shouldCallSignalAffectUnread,
+} from '../utils/callChannel';
+
+const typingOutbound = new Map();
+const typingClearTimers = {};
+const typingStopTimers = {};
+const messageSubscriberSets = new Map();
+
+let messageChannel = null;
+let messageChannelUserId = null;
+let typingListenerChannel = null;
+let typingListenerUserId = null;
+let presenceChannel = null;
+
+function ensureTypingOutbound(receiverId) {
+  if (!typingOutbound.has(receiverId)) {
+    const channel = supabase.channel(`typing:${receiverId}`, {
+      config: { broadcast: { self: false } },
+    });
+    const entry = { channel, subscribed: false };
+    channel.subscribe((status) => {
+      if (status === 'SUBSCRIBED') entry.subscribed = true;
+    });
+    typingOutbound.set(receiverId, entry);
+  }
+  return typingOutbound.get(receiverId);
+}
+
+function broadcastTyping(userId, receiverId, isTyping) {
+  const { channel, subscribed } = ensureTypingOutbound(receiverId);
+  const payload = {
+    type: 'broadcast',
+    event: 'typing',
+    payload: { userId, isTyping },
+  };
+  const send = () => channel.send(payload);
+  if (subscribed) send();
+  else channel.subscribe((status) => {
+    if (status === 'SUBSCRIBED') send();
+  });
+
+  const stopKey = `${userId}:${receiverId}`;
+  clearTimeout(typingStopTimers[stopKey]);
+  if (isTyping) {
+    typingStopTimers[stopKey] = setTimeout(() => {
+      broadcastTyping(userId, receiverId, false);
+    }, 3000);
+  }
+}
 
 export const useChatStore = create((set, get) => ({
   chats: [],
@@ -11,6 +63,76 @@ export const useChatStore = create((set, get) => ({
   typingStates: {},
   presence: {},
   lastTypingSent: 0,
+  activeThreadId: null,
+
+  upsertChatFromMessage: (userId, msg) => {
+    const otherUserId = msg.sender_id === userId ? msg.receiver_id : msg.sender_id;
+    const isFromMe = msg.sender_id === userId;
+    const signal = parseCallSignal(msg.content);
+    const callPreview = formatCallSignalPreview(msg.content);
+    const preview = msg.is_revoked
+      ? '[Neural Manifestation Revoked]'
+      : (callPreview || msg.content);
+    const time = formatSmartTime(msg.created_at);
+    const { activeThreadId } = get();
+    const viewingThread = activeThreadId === otherUserId;
+    const isCall = !!signal;
+
+    set((state) => {
+      const existing = state.chats.find((c) => c.id === otherUserId);
+      const unread = isCall || shouldCallSignalAffectUnread(msg.content)
+        ? false
+        : viewingThread
+          ? false
+          : !isFromMe && msg.receiver_id === userId && !msg.is_read;
+
+      const entry = {
+        id: otherUserId,
+        user: existing?.user || 'Twin Node',
+        avatar: existing?.avatar || `https://i.pravatar.cc/150?u=${otherUserId}`,
+        lastMessage: preview,
+        time,
+        unread,
+        isMedia: !!msg.media_url,
+        isCall,
+        callType: signal?.callType,
+        callAction: signal?.action,
+        callDirection: signal ? (isFromMe ? 'outgoing' : 'incoming') : existing?.callDirection,
+      };
+      const rest = state.chats.filter((c) => c.id !== otherUserId);
+      return { chats: [entry, ...rest] };
+    });
+  },
+
+  handleRealtimeMessage: (userId, msg) => {
+    get().upsertChatFromMessage(userId, msg);
+
+    const partnerId = msg.sender_id === userId ? msg.receiver_id : msg.sender_id;
+    const { activeThreadId, messages } = get();
+
+    if (activeThreadId === partnerId) {
+      if (!messages.some((m) => m.id === msg.id)) {
+        set({ messages: [...messages, msg] });
+      }
+      if (msg.receiver_id === userId) {
+        get().markAsRead(userId, msg.sender_id);
+      }
+    }
+  },
+
+  applyMessageUpdate: (userId, msg) => {
+    const partnerId = msg.sender_id === userId ? msg.receiver_id : msg.sender_id;
+    const { activeThreadId } = get();
+
+    if (activeThreadId === partnerId) {
+      set((state) => ({
+        messages: state.messages.map((m) => (m.id === msg.id ? { ...m, ...msg } : m)),
+      }));
+    }
+    get().upsertChatFromMessage(userId, msg);
+  },
+
+  clearActiveThread: () => set({ activeThreadId: null }),
 
   // 1. Fetch conversations
   fetchChats: async (userId) => {
@@ -34,14 +156,23 @@ export const useChatStore = create((set, get) => ({
         const otherUserId = msg.sender_id === userId ? msg.receiver_id : msg.sender_id;
         
         if (!chatMap[otherUserId]) {
+          const signal = parseCallSignal(msg.content);
+          const callPreview = formatCallSignalPreview(msg.content);
+          const isFromMe = msg.sender_id === userId;
           chatMap[otherUserId] = {
             id: otherUserId,
             user: otherUser?.username || 'Twin Node',
             avatar: otherUser?.avatar_url || `https://i.pravatar.cc/150?u=${otherUserId}`,
-            lastMessage: msg.is_revoked ? '[Neural Manifestation Revoked]' : msg.content,
+            lastMessage: msg.is_revoked
+              ? '[Neural Manifestation Revoked]'
+              : (callPreview || msg.content),
             time: formatSmartTime(msg.created_at),
-            unread: !msg.is_read && msg.receiver_id === userId,
-            isMedia: !!msg.media_url
+            unread: signal ? false : !msg.is_read && msg.receiver_id === userId,
+            isMedia: !!msg.media_url,
+            isCall: !!signal,
+            callType: signal?.callType,
+            callAction: signal?.action,
+            callDirection: signal ? (isFromMe ? 'outgoing' : 'incoming') : undefined,
           };
         }
       });
@@ -59,11 +190,11 @@ export const useChatStore = create((set, get) => ({
     const isAI = otherId.includes('support') || otherId.includes('ai');
     
     if (!isUUID || isAI) {
-      set({ messages: [], loading: false });
+      set({ messages: [], loading: false, activeThreadId: null });
       return;
     }
 
-    set({ loading: true });
+    set({ activeThreadId: otherId, loading: true });
     try {
       const { data, error } = await supabase
         .from('messages')
@@ -72,10 +203,14 @@ export const useChatStore = create((set, get) => ({
         .order('created_at', { ascending: true });
 
       if (error) throw error;
-      set({ messages: data, loading: false });
+      set({ messages: data, loading: false, activeThreadId: otherId });
       
-      // Auto-mark as read when opening thread
       get().markAsRead(userId, otherId);
+      set((state) => ({
+        chats: state.chats.map((c) =>
+          c.id === otherId ? { ...c, unread: false } : c
+        ),
+      }));
     } catch (err) {
       console.error('Error fetching messages:', err.message);
       set({ loading: false });
@@ -133,8 +268,10 @@ export const useChatStore = create((set, get) => ({
         .select();
 
       if (error) throw error;
-      set({ messages: [...get().messages, data[0]], sending: false });
-      return data[0];
+      const sent = data[0];
+      set({ messages: [...get().messages, sent], sending: false });
+      get().upsertChatFromMessage(senderId, sent);
+      return sent;
     } catch (err) {
       set({ sending: false });
       throw err;
@@ -172,80 +309,169 @@ export const useChatStore = create((set, get) => ({
     }
   },
 
-  // 6. Feature: Intelligent Typing Debounce
-  setTypingState: async (userId, receiverId, isTyping) => {
+  // 6. Typing indicators (persistent broadcast channels)
+  setTypingState: (userId, receiverId, isTyping) => {
     const now = Date.now();
-    // Only send typing signals every 2 seconds to avoid network noise
-    if (isTyping && now - get().lastTypingSent < 2000) return;
-    
+    if (isTyping && now - get().lastTypingSent < 1500) return;
     set({ lastTypingSent: now });
-    const channel = supabase.channel(`typing_${receiverId}`);
-    channel.subscribe(async (status) => {
-      if (status === 'SUBSCRIBED') {
-        await channel.send({
-          type: 'broadcast',
-          event: 'typing',
-          payload: { userId, isTyping }
-        });
-        setTimeout(() => supabase.removeChannel(channel), 3000);
-      }
-    });
+    broadcastTyping(userId, receiverId, isTyping);
   },
 
   subscribeToTyping: (userId, onTypingChange) => {
-    return supabase
-      .channel(`typing_${userId}`)
+    if (typingListenerChannel && typingListenerUserId === userId) {
+      return { unsubscribe: () => {} };
+    }
+    if (typingListenerChannel) {
+      supabase.removeChannel(typingListenerChannel);
+      typingListenerChannel = null;
+    }
+
+    typingListenerUserId = userId;
+    typingListenerChannel = supabase
+      .channel(`typing:${userId}`)
       .on('broadcast', { event: 'typing' }, (payload) => {
-        const { userId: senderId, isTyping } = payload.payload;
+        const { userId: senderId, isTyping } = payload.payload || {};
+        if (!senderId) return;
+
         set((state) => ({
-          typingStates: { ...state.typingStates, [senderId]: isTyping }
+          typingStates: { ...state.typingStates, [senderId]: isTyping },
         }));
-        if (onTypingChange) onTypingChange(senderId, isTyping);
+
+        if (isTyping) {
+          clearTimeout(typingClearTimers[senderId]);
+          typingClearTimers[senderId] = setTimeout(() => {
+            set((state) => ({
+              typingStates: { ...state.typingStates, [senderId]: false },
+            }));
+          }, 4000);
+        } else {
+          clearTimeout(typingClearTimers[senderId]);
+        }
+
+        onTypingChange?.(senderId, isTyping);
       })
       .subscribe();
+
+    return {
+      unsubscribe: () => {
+        if (typingListenerChannel) {
+          supabase.removeChannel(typingListenerChannel);
+          typingListenerChannel = null;
+          typingListenerUserId = null;
+        }
+      },
+    };
   },
 
-  // 7. Feature: Presence Synchronization
+  // 7. Presence — map user_id -> online
   subscribeToPresence: (userId) => {
-    const channel = supabase.channel('online-nodes');
-    channel
-      .on('presence', { event: 'sync' }, () => {
-        const state = channel.presenceState();
-        set({ presence: state });
-      })
-      .on('presence', { event: 'join' }, ({ key, newPresences }) => {
-        console.log('Node Joined:', key, newPresences);
-      })
+    if (presenceChannel) return presenceChannel;
+
+    presenceChannel = supabase.channel('online-nodes');
+    const syncPresence = () => {
+      const state = presenceChannel.presenceState();
+      const online = {};
+      Object.values(state).forEach((presences) => {
+        (presences || []).forEach((p) => {
+          if (p.user_id) online[p.user_id] = true;
+        });
+      });
+      set({ presence: online });
+    };
+
+    presenceChannel
+      .on('presence', { event: 'sync' }, syncPresence)
+      .on('presence', { event: 'join' }, syncPresence)
+      .on('presence', { event: 'leave' }, syncPresence)
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          await channel.track({
+          await presenceChannel.track({
             user_id: userId,
             online_at: new Date().toISOString(),
           });
+          syncPresence();
         }
       });
-    return channel;
+
+    return presenceChannel;
   },
 
-  subscribeToMessages: (userId, onNewMessage) => {
-    const channelId = `messages:${userId}`;
-    
-    // Neural Guard: Remove existing channel to prevent duplicate subscription errors
-    const existing = supabase.getChannels().find(c => c.topic === `realtime:${channelId}`);
-    if (existing) supabase.removeChannel(existing);
+  subscribeToMessages: (userId, callbackOrOptions = {}) => {
+    const opts = typeof callbackOrOptions === 'function'
+      ? { onNewMessage: callbackOrOptions }
+      : callbackOrOptions;
 
-    return supabase
-      .channel(channelId)
-      .on('postgres_changes', { 
-        event: 'INSERT', 
-        schema: 'public', 
-        table: 'messages',
-        filter: `receiver_id=eq.${userId}`
-      }, (payload) => {
-        onNewMessage(payload.new);
-        get().markAsRead(userId, payload.new.sender_id);
-      })
-      .subscribe();
+    const handler = (msg) => {
+      get().handleRealtimeMessage(userId, msg);
+      opts.onNewMessage?.(msg);
+    };
+
+    if (!messageSubscriberSets.has(userId)) {
+      messageSubscriberSets.set(userId, new Set());
+    }
+    messageSubscriberSets.get(userId).add(handler);
+
+    if (messageChannelUserId !== userId) {
+      if (messageChannel) {
+        supabase.removeChannel(messageChannel);
+        messageChannel = null;
+      }
+      messageChannelUserId = userId;
+      messageChannel = supabase.channel(`messages:${userId}`);
+
+      const dispatch = (payload) => {
+        const msg = payload.new;
+        messageSubscriberSets.get(userId)?.forEach((fn) => fn(msg));
+      };
+
+      const dispatchUpdate = (payload) => {
+        const msg = payload.new;
+        get().applyMessageUpdate(userId, msg);
+        messageSubscriberSets.get(userId)?.forEach((fn) => fn(msg));
+      };
+
+      messageChannel
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `receiver_id=eq.${userId}`,
+        }, dispatch)
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `sender_id=eq.${userId}`,
+        }, dispatch)
+        .on('postgres_changes', {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages',
+          filter: `receiver_id=eq.${userId}`,
+        }, dispatchUpdate)
+        .on('postgres_changes', {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages',
+          filter: `sender_id=eq.${userId}`,
+        }, dispatchUpdate)
+        .subscribe();
+    }
+
+    return {
+      unsubscribe: () => {
+        const subs = messageSubscriberSets.get(userId);
+        subs?.delete(handler);
+        if (subs?.size === 0) {
+          messageSubscriberSets.delete(userId);
+          if (messageChannel && messageChannelUserId === userId) {
+            supabase.removeChannel(messageChannel);
+            messageChannel = null;
+            messageChannelUserId = null;
+          }
+        }
+      },
+    };
   },
 
   addReaction: async (messageId, reaction) => {

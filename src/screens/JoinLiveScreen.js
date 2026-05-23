@@ -15,6 +15,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '../utils/supabase';
+import { useAuthStore } from '../store/useAuthStore';
+import { canAccessLiveFeatures } from '../utils/liveAccess';
 import io from 'socket.io-client';
 import Animated, {
   useSharedValue,
@@ -30,6 +32,8 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export default function JoinLiveScreen({ route, navigation }) {
   const { liveRoomId, userId } = route.params;
+  const user = useAuthStore(state => state?.user);
+  const profile = useAuthStore(state => state?.profile);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -41,6 +45,10 @@ export default function JoinLiveScreen({ route, navigation }) {
   const contentOpacity = useSharedValue(0);
 
   useEffect(() => {
+    if (!canAccessLiveFeatures(user, profile)) {
+      navigation.goBack();
+      return;
+    }
     // Start calibration loop
     auraScale.value = withRepeat(
       withSequence(

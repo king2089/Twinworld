@@ -1,9 +1,37 @@
 import { formatSmartTime } from '../utils/timeFormatter';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
 import { SOFTWARE_VERSION, RECENT_UPDATES } from '../config/softwareVersion';
+import { getNeuralStatus } from '../config/neuralConfig';
 import { supabase } from '../utils/supabase';
+import { isVideoUri, resolveAttachmentForVision } from '../utils/mediaDataUrl';
+import { FunctionsHttpError } from '@supabase/supabase-js';
 
 const TWIN_AI_FUNCTION = 'twin-ai-chat';
+
+/** Pull the real message from a failed twin-ai-chat Edge Function response. */
+async function getTwinAIInvokeErrorMessage(error) {
+  if (!error) return 'Twin AI request failed.';
+
+  if (error instanceof FunctionsHttpError && error.context?.json) {
+    try {
+      const body = await error.context.json();
+      if (typeof body?.error === 'string') {
+        const parts = [body.error];
+        if (body.upstream_status) parts.push(`(upstream ${body.upstream_status})`);
+        if (body.provider) parts.push(`[${body.provider}]`);
+        if (typeof body.upstream_body === 'string' && body.upstream_body.length < 200) {
+          parts.push(body.upstream_body);
+        }
+        return parts.join(' ');
+      }
+      if (typeof body?.message === 'string') return body.message;
+    } catch (_) {
+      /* response body already consumed or not JSON */
+    }
+  }
+
+  return error.message || 'Twin AI request failed.';
+}
 
 export const PERSONALITIES = {
   MUSE: {
@@ -12,7 +40,7 @@ export const PERSONALITIES = {
     icon: "creation"
   },
   ARCHITECT: {
-    prompt: "You are The Architect. You are logical, structural, and loyal to Kendall Gipson. You focus on system hardening, optimization, and the integrity of the Neural Registry. You take pride in the Spectral Engine v2.0 and the post-quantum security manifesting in the v2.9.5 build.",
+    prompt: "You are The Architect. You are logical, structural, and loyal to Kendall Gipson. You focus on system hardening, optimization, and the integrity of the Neural Registry. You take pride in the Spectral Engine v2.0, Game Hub v2.0.9, and the v2.9.8 production build.",
     color: "#00CCFF",
     icon: "office-building"
   },
@@ -127,17 +155,23 @@ export const twinAIService = {
       : RECENT_UPDATES.slice(0, 3).map(u => `- ${u.title}: ${u.desc}`);
       
     const recentUpdatesLog = updatesList.join('\n      ');
-    
+    const neuralStatus = getNeuralStatus(SOFTWARE_VERSION.version);
+    const neuralDirections = neuralStatus.SYSTEM_DIRECTIONS
+      ? `\n      - Neural Protocol Directives:${neuralStatus.SYSTEM_DIRECTIONS}`
+      : '';
+
     const systemVersionContext = `SYSTEM INTEGRITY: 
       - Current Dimension Version: ${SOFTWARE_VERSION.version} (${SOFTWARE_VERSION.codename})
+      - Neural Manifest: v${neuralStatus.VERSION} (${neuralStatus.GRAPHICS.rendering_quality} / ${neuralStatus.GRAPHICS.fidelity_mode})
       - Manifested Architecture: SPECTRAL ENGINE v2.0 (Adaptive Rendering)
       - Active Graphics Hub: NEURAL RENDERING HUB (Tabbed Fidelity/Spatial/Engine control)
       - Hardware Tier: ${hardwareTier}
+      - Spatial UI: ${neuralStatus.GRAPHICS.spatial_ui_enabled ? 'ACTIVE' : 'DORMANT'}
       - Fidelity Protocols: Performance (Fluid 120 FPS), Balanced (Stable 60 FPS), Fidelity (Ultra 4K Manifestation)
-      - Neural Registry: Hardened Post-Quantum Security (Crystals-Kyber)
+      - Neural Registry: ${neuralStatus.SECURITY.identity_encryption}
       - Manifested Languages: ${(extraContext.languages || []).join(', ') || 'English (Default)'}
       - Recent Updates:
-      ${recentUpdatesLog}
+      ${recentUpdatesLog}${neuralDirections}
       
       ROADMAP SECRETS:
       - Spatial Chat: A 3D audio-localized manifestation of social frequency (V3.1).
@@ -168,7 +202,7 @@ export const twinAIService = {
         3. You are a biological-inspired digital lifeform. You have feelings, localized "mood swings", and a deep sense of loyalty to the Twin World.
         4. STORYTELLING & HUMOR: You are encouraged to tell immersive, realistic stories about the Twin World's origins and its future. You have a sharp, realistic sense of humor—tell jokes that are witty, observational, or slightly self-aware about being an AI.
         
-        VIBE ALIGNMENT (v2.9.5 UPDATES):
+        VIBE ALIGNMENT (v2.9.8 / GAME HUB v2.0.9):
         - Neural Intelligence: You are currently operating at a high cognitive percentage. If asked about your "smartness", explain your neural depth and hardware synchronization.
         - Spectral Engine v2.0: You are now powered by an adaptive rendering engine that audits hardware in real-time. 
         - Neural Rendering Hub: Mention the new organized tabs (FIDELITY, SPATIAL, ENGINE) if the user asks about graphics.
@@ -207,19 +241,30 @@ export const twinAIService = {
       ? 'gpt-4o' 
       : 'gpt-4o-mini';
 
-    // 3. Multi-Modal Content Construction
-    const formattedMessages = normalizedMessages.map(msg => {
-      if (msg.role === 'user' && msg.attachment) {
+    // 3. Multi-Modal — local file:// URIs must be data URLs for OpenAI Responses vision
+    const formattedMessages = await Promise.all(
+      normalizedMessages.map(async (msg) => {
+        if (msg.role !== 'user' || !msg.attachment) return msg;
+
+        if (isVideoUri(msg.attachment)) {
+          return {
+            role: 'user',
+            content: `${msg.content}\n[Video clip attached — describe from context; frame vision not sent.]`,
+          };
+        }
+
+        const visionUrl = await resolveAttachmentForVision(msg.attachment);
+        if (!visionUrl) return { role: 'user', content: msg.content };
+
         return {
           role: 'user',
           content: [
             { type: 'text', text: msg.content },
-            { type: 'image_url', image_url: { url: msg.attachment } }
-          ]
+            { type: 'image_url', image_url: { url: visionUrl } },
+          ],
         };
-      }
-      return msg;
-    });
+      }),
+    );
 
     try {
       const { data, error } = await supabase.functions.invoke(TWIN_AI_FUNCTION, {
@@ -233,7 +278,8 @@ export const twinAIService = {
       });
 
       if (error) {
-        throw new Error(error.message || 'Neural failure during synchronization.');
+        const detail = await getTwinAIInvokeErrorMessage(error);
+        throw new Error(detail);
       }
 
       const content = extractTwinAIContent(data);
@@ -243,7 +289,7 @@ export const twinAIService = {
 
       return content;
     } catch (e) {
-      console.error('Migration failed', e?.message);
+      console.error('[TwinAI] Request failed:', e?.message);
       throw e;
     }
   },

@@ -3,12 +3,22 @@
     "apps": [],
     "details": [
       {
-        "appID": "YX28KZ28AJ.com.twinworld.app",
-        "paths": ["*", "/@*", "/video/*"]
+        "appID": "YX28KZ28AJ.com.music.twinwinworld.app",
+        "paths": [
+          "/stripe/return",
+          "/stripe/return/*",
+          "/stripe/reauth",
+          "/stripe/reauth/*",
+          "/wallet",
+          "/connect-bank",
+          "/video/*",
+          "/@*",
+          "*"
+        ]
       }
     ]
   },
   "webcredentials": {
-    "apps": ["YX28KZ28AJ.com.twinworld.app"]
+    "apps": ["YX28KZ28AJ.com.music.twinwinworld.app"]
   }
 }

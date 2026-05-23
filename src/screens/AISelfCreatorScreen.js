@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   TextInput,
   FlatList,
+  ScrollView,
   ActivityIndicator,
   Alert,
   Platform,
@@ -20,7 +21,14 @@ import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WebView } from 'react-native-webview';
 
+import * as ImagePicker from 'expo-image-picker';
+import RpmAvatarCreatorModal from '../components/RpmAvatarCreatorModal';
 import { heygenService } from '../services/heygenService';
+import { neuralTrainingService } from '../services/neuralTrainingService';
+import { RPM_SERVICE_AVAILABLE, RPM_SHUTDOWN_MESSAGE } from '../config/rpmConfig';
+import { rpmPortraitUrl } from '../services/readyPlayerMeService';
+import { openaiVisionService } from '../services/openaiVisionService';
+import { supabase } from '../utils/supabase';
 import { useTheme } from '../hooks/useTheme';
 import { useAuthStore } from '../store/useAuthStore';
 
@@ -32,11 +40,40 @@ const DEFAULT_TASKS = [
   { id: '5', title: 'Generate daily AI short-form content script', priority: 'LOW', completed: false, category: 'movie' },
 ];
 
+async function uploadTrainingImages(userId, uris) {
+  const paths = [];
+  for (let i = 0; i < uris.length; i += 1) {
+    const uri = uris[i];
+    const ext = (uri.split('.').pop() || 'jpg').split('?')[0];
+    const path = `${userId}/${Date.now()}_${i}.${ext}`;
+    const fileRes = await fetch(uri);
+    const arrayBuffer = await fileRes.arrayBuffer();
+    const { error } = await supabase.storage
+      .from('training_data')
+      .upload(path, arrayBuffer, { contentType: `image/${ext}`, upsert: true });
+    if (!error) paths.push(path);
+  }
+  return paths;
+}
+
 export default function AISelfCreatorScreen({ navigation }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { vibe } = useTheme();
+  const user = useAuthStore(state => state?.user);
   const authProfile = useAuthStore(state => state?.profile);
+
+  const [screenMode, setScreenMode] = useState('identity'); // 'identity' | 'tasks'
+
+  // Identity manifest
+  const [twinName, setTwinName] = useState('');
+  const [triggerWord, setTriggerWord] = useState('');
+  const [trainingPhotoUris, setTrainingPhotoUris] = useState([]);
+  const [rpmAvatar, setRpmAvatar] = useState(null);
+  const [showRpmCreator, setShowRpmCreator] = useState(false);
+  const [visionHint, setVisionHint] = useState('');
+  const [visionLoading, setVisionLoading] = useState(false);
+  const [manifesting, setManifesting] = useState(false);
 
   // Todo States
   const [tasks, setTasks] = useState([]);
@@ -131,16 +168,109 @@ export default function AISelfCreatorScreen({ navigation }) {
   };
 
   // Summon HeyGen Live Portal
+  const pickTrainingPhotos = async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission Required', 'Photo access is needed for identity training.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: 3,
+      quality: 0.7,
+    });
+    if (!result.canceled && result.assets?.length) {
+      const uris = result.assets.map((a) => a.uri).slice(0, 3);
+      setTrainingPhotoUris(uris);
+      setVisionHint('');
+      setVisionLoading(true);
+      openaiVisionService
+        .analyzeTrainingImage({ imageUri: uris[0] })
+        .then(({ analysis }) => {
+          setVisionHint(analysis?.summary || analysis?.heygen_style_hint || '');
+        })
+        .catch(() => setVisionHint(''))
+        .finally(() => setVisionLoading(false));
+    }
+  };
+
+  const handleManifestIdentity = async () => {
+    if (!user?.id) {
+      Alert.alert('Sign In Required', 'Log in to manifest a neural identity.');
+      return;
+    }
+    if (!twinName.trim() || !triggerWord.trim()) {
+      Alert.alert('Missing Fields', 'Enter a twin name and trigger word.');
+      return;
+    }
+
+    setManifesting(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    try {
+      let trainingImages = [];
+      if (trainingPhotoUris.length > 0) {
+        trainingImages = await uploadTrainingImages(user.id, trainingPhotoUris);
+      }
+
+      const portraitUrl = rpmAvatar?.avatarId
+        ? rpmPortraitUrl(rpmAvatar.avatarId)
+        : authProfile?.avatar_url || null;
+
+      await neuralTrainingService.createAndTrainIdentity(
+        user.id,
+        {
+          name: twinName.trim(),
+          triggerWord: triggerWord.trim(),
+          avatarUrl: portraitUrl,
+          trainingImages,
+          rpmAvatar,
+        }
+      );
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(
+        'Training Started',
+        `"${twinName.trim()}" is fine-tuning now. Open Creator Studio to watch the neural console.`,
+        [{ text: 'Open Studio', onPress: () => navigation.navigate('CreatorStudio') }, { text: 'OK', onPress: () => navigation.goBack() }]
+      );
+      setTwinName('');
+      setTriggerWord('');
+      setTrainingPhotoUris([]);
+      setRpmAvatar(null);
+    } catch (err) {
+      Alert.alert('Manifest Failed', err.message || 'Could not start training.');
+    } finally {
+      setManifesting(false);
+    }
+  };
+
   const handleSummonTwin = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setSummonLoading(true);
     try {
-      const token = await heygenService.fetchAccessToken();
-      if (!token) {
-        throw new Error('Could not manifest HeyGen connection token. Please check API Key authority.');
+      const { data: self } = await supabase
+        .from('ai_selves')
+        .select('id, status, config, model_id')
+        .eq('user_id', user?.id)
+        .eq('status', 'ready')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!self) {
+        Alert.alert('Twin Not Ready', 'Complete photo manifest training before summoning the live portal.');
+        return;
       }
-      
-      const html = heygenService.generateStreamingHTML(token);
+
+      const cfg = self.config || {};
+      const avatarId = cfg.heygen_look_id || cfg.avatar_id || self.model_id;
+      const token = await heygenService.fetchAccessToken(avatarId, { selfId: self.id });
+      if (!token) {
+        throw new Error('Could not manifest HeyGen connection token. Ensure HEYGEN_API_KEY is set on Supabase.');
+      }
+
+      const html = heygenService.generateStreamingHTML(token, avatarId);
       setHeygenHTML(html);
       setShowSummonModal(true);
     } catch (err) {
@@ -247,10 +377,114 @@ export default function AISelfCreatorScreen({ navigation }) {
         >
           <Ionicons name="chevron-back" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{i18n.t('neural_task_forge')}</Text>
+        <Text style={styles.headerTitle}>
+          {screenMode === 'identity' ? 'MANIFEST TWIN' : i18n.t('neural_task_forge')}
+        </Text>
         <View style={{ width: 44 }} />
       </View>
 
+      <View style={styles.modeTabs}>
+        {['identity', 'tasks'].map((mode) => (
+          <TouchableOpacity
+            key={mode}
+            style={[styles.modeTab, screenMode === mode && { borderBottomColor: vibe.primary }]}
+            onPress={() => {
+              Haptics.selectionAsync();
+              setScreenMode(mode);
+            }}
+          >
+            <Text style={[styles.modeTabText, screenMode === mode && { color: '#fff', opacity: 1 }]}>
+              {mode === 'identity' ? 'IDENTITY' : 'TASKS'}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {screenMode === 'identity' ? (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 40 }]}
+        >
+          <BlurView intensity={25} tint="dark" style={styles.addTaskCard}>
+            <Text style={styles.sectionLabel}>NEURAL IDENTITY MANIFEST</Text>
+            <Text style={styles.identityHint}>
+              Name your twin, set a trigger word, and optionally add up to 3 reference photos. Training runs automatically in Creator Studio.
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Twin name (e.g. Nova)"
+              placeholderTextColor="rgba(255,255,255,0.3)"
+              value={twinName}
+              onChangeText={setTwinName}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="Trigger word (e.g. @nova)"
+              placeholderTextColor="rgba(255,255,255,0.3)"
+              value={triggerWord}
+              onChangeText={setTriggerWord}
+              autoCapitalize="none"
+            />
+            <TouchableOpacity style={styles.photoPickBtn} onPress={pickTrainingPhotos}>
+              <MaterialCommunityIcons name="image-multiple" size={18} color={vibe.primary} />
+              <Text style={[styles.photoPickText, { color: vibe.primary }]}>
+                {trainingPhotoUris.length > 0
+                  ? `${trainingPhotoUris.length} photo(s) selected`
+                  : 'Add training photos (optional)'}
+              </Text>
+            </TouchableOpacity>
+            {visionLoading ? (
+              <Text style={styles.identityHint}>Analyzing likeness with GPT vision…</Text>
+            ) : null}
+            {visionHint ? (
+              <Text style={styles.identityHint}>Vision: {visionHint}</Text>
+            ) : null}
+            {RPM_SERVICE_AVAILABLE ? (
+              <TouchableOpacity
+                style={[styles.photoPickBtn, { marginTop: 10 }]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setShowRpmCreator(true);
+                }}
+              >
+                <MaterialCommunityIcons name="human-greeting-variant" size={18} color={vibe.secondary} />
+                <Text style={[styles.photoPickText, { color: vibe.secondary }]}>
+                  {rpmAvatar?.avatarId
+                    ? `3D avatar linked (${rpmAvatar.avatarId.slice(0, 8)}…)`
+                    : 'Design 3D avatar (Ready Player Me)'}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={[styles.photoPickBtn, { marginTop: 10, opacity: 0.55 }]}
+                onPress={() => {
+                  Alert.alert('Ready Player Me unavailable', RPM_SHUTDOWN_MESSAGE);
+                }}
+              >
+                <MaterialCommunityIcons name="human-greeting-variant" size={18} color="rgba(255,255,255,0.35)" />
+                <Text style={[styles.photoPickText, { color: 'rgba(255,255,255,0.35)' }]}>
+                  3D avatar studio (RPM discontinued)
+                </Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={[styles.summonBtn, { marginTop: 16, opacity: manifesting ? 0.6 : 1 }]}
+              onPress={handleManifestIdentity}
+              disabled={manifesting}
+            >
+              <LinearGradient colors={[vibe.primary, vibe.secondary]} style={styles.summonBtnGradient}>
+                {manifesting ? (
+                  <ActivityIndicator color="#000" size="small" />
+                ) : (
+                  <Text style={styles.summonBtnText}>START NEURAL TRAINING</Text>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+          </BlurView>
+
+          <NeuralBlurHero loading={summonLoading} onPress={handleSummonTwin} vibe={vibe} />
+        </ScrollView>
+      ) : (
       <FlatList
         data={filteredTasks}
         renderItem={renderTaskItem}
@@ -259,7 +493,6 @@ export default function AISelfCreatorScreen({ navigation }) {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
         ListHeaderComponent={
           <>
-            {/* HeyGen Live Calibrator Hero Card */}
             <NeuralBlurHero 
               loading={summonLoading} 
               onPress={handleSummonTwin} 
@@ -363,6 +596,18 @@ export default function AISelfCreatorScreen({ navigation }) {
           </View>
         }
       />
+      )}
+
+      {RPM_SERVICE_AVAILABLE ? (
+        <RpmAvatarCreatorModal
+          visible={showRpmCreator}
+          onClose={() => setShowRpmCreator(false)}
+          onAvatarExported={(payload) => {
+            setRpmAvatar(payload);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          }}
+        />
+      ) : null}
 
       {/* WebRTC Live Avatar Modal Overlay */}
       {showSummonModal && heygenHTML && (
@@ -472,6 +717,43 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 20
+  },
+  modeTabs: {
+    flexDirection: 'row',
+    marginHorizontal: 20,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.06)',
+  },
+  modeTab: {
+    flex: 1,
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+    alignItems: 'center',
+  },
+  modeTabText: {
+    color: 'rgba(255,255,255,0.35)',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  identityHint: {
+    color: 'rgba(255,255,255,0.45)',
+    fontSize: 11,
+    lineHeight: 16,
+    marginBottom: 14,
+  },
+  photoPickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 12,
+  },
+  photoPickText: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   heroCard: {
     borderRadius: 24,

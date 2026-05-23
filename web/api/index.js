@@ -53,6 +53,16 @@ export default async function handler(req, res) {
         schemeUrl = `twinworld://video/${video.id}${refId ? `?ref=${refId}` : ''}`;
         metaData = { type: 'video', id: video.id, refId };
       }
+    } else if (path === '/stripe/return' || path.startsWith('/stripe/return')) {
+      title = "Stripe Connected | Twin World";
+      description = "Returning to Twin World to activate payouts.";
+      schemeUrl = "twinworld://stripe/return?status=success";
+      metaData = { type: 'stripe', id: 'return', immediateRedirect: true };
+    } else if (path === '/stripe/reauth' || path.startsWith('/stripe/reauth')) {
+      title = "Continue Stripe Setup | Twin World";
+      description = "Opening Twin World to finish bank connection.";
+      schemeUrl = "twinworld://stripe/reauth";
+      metaData = { type: 'stripe', id: 'reauth', immediateRedirect: true };
     } else if (path === '/privacy') {
       title = "Privacy Protocol | Twin World";
       description = "Neural data protection and manifestation safety standards.";
@@ -233,7 +243,7 @@ export default async function handler(req, res) {
             <img src="https://twinmobile.tech/logo.png" alt="Twin World" class="logo">
         </div>
         <h1>TWIN WORLD</h1>
-        <div class="status-audit" id="status-text">${referrerName ? `Referral by @${referrerName} Verified` : 'Initializing Secure Link...'}</div>
+        <div class="status-audit" id="status-text">${metaData.type === 'stripe' ? 'Stripe handshake complete — opening app...' : referrerName ? `Referral by @${referrerName} Verified` : 'Initializing Secure Link...'}</div>
         
         <a href="${schemeUrl}" id="open-btn" class="btn-main">Enter Dimension</a>
         <button id="share-btn" class="btn-secondary">Share Neural Link</button>
@@ -348,10 +358,19 @@ export default async function handler(req, res) {
             \`;
         }
 
-        setTimeout(() => {
-            if (meta.type !== 'legal') runAudit();
+        if (meta.immediateRedirect && isMobile) {
+            statusText.innerText = "Opening Twin World...";
+            window.location.href = schemeUrl;
+            setTimeout(() => {
+                document.getElementById('fallback-msg').style.display = 'block';
+            }, 2000);
             logTelemetry();
-        }, 800);
+        } else {
+            setTimeout(() => {
+                if (meta.type !== 'legal') runAudit();
+                logTelemetry();
+            }, 800);
+        }
     </script>
 </body>
 </html>

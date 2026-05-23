@@ -44,6 +44,7 @@ import { useGoLive } from '../hooks/useGoLive';
 import { useLiveComments } from '../hooks/useLiveComments';
 import { agoraService, RtcSurfaceView } from '../services/agoraService';
 import { LiveHUD } from '../components/LiveHUD';
+import { canAccessLiveFeatures } from '../utils/liveAccess';
 import * as ExpoAudio from 'expo-audio';
 const { useAudioPlayer } = ExpoAudio;
 import { supabase } from '../utils/supabase';
@@ -102,9 +103,11 @@ const CameraScreen = ({ navigation, route }) => {
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [zoom, setZoom] = useState(0);
-  const isAuthorized = profile?.username?.toLowerCase() === 'kendall' || profile?.username?.toLowerCase() === 'hoodtv' || user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
-  const modes = isAuthorized ? ['STORY 2.0', 'CREATE', 'LIVE'] : ['STORY 2.0', 'CREATE'];
-  const initialMode = isAuthorized ? (route.params?.initialMode || 'CREATE') : 'CREATE';
+  const canAccessLive = canAccessLiveFeatures(user, profile);
+  const modes = canAccessLive ? ['STORY 2.0', 'CREATE', 'LIVE'] : ['STORY 2.0', 'CREATE'];
+  const requestedMode = route.params?.initialMode;
+  const initialMode =
+    canAccessLive && requestedMode === 'LIVE' ? 'LIVE' : requestedMode === 'STORY 2.0' ? 'STORY 2.0' : 'CREATE';
   const [cameraMode, setCameraMode] = useState(initialMode); // 'STORY 2.0', 'CREATE', 'LIVE'
   const [videoDuration, setVideoDuration] = useState('60s'); // '10m', '60s', '15s'
   const [activeFilter, setActiveFilter] = useState('NONE');
@@ -192,6 +195,13 @@ const CameraScreen = ({ navigation, route }) => {
     if (!micPermission) requestMicPermission();
     interfaceOpacity.value = withTiming(1, { duration: 1000 });
   }, []);
+
+  useEffect(() => {
+    if (!canAccessLive && (cameraMode === 'LIVE' || isLive)) {
+      setCameraMode('CREATE');
+      if (isLive) stopLive().catch(() => {});
+    }
+  }, [canAccessLive, cameraMode, isLive, stopLive]);
 
   const orbStyle = useAnimatedStyle(() => ({
     transform: [{ scale: orbScale.value * (isRecording ? neuralPulse.value : 1) }],
@@ -335,6 +345,7 @@ const CameraScreen = ({ navigation, route }) => {
   };
 
   const startLiveBroadcasting = async () => {
+    if (!canAccessLive) return;
     if (isLive) return;
     triggerHaptic('success');
     try {
@@ -395,9 +406,9 @@ const CameraScreen = ({ navigation, route }) => {
 
   const FILTERS = [
     { id: 'NONE', icon: 'circle-outline', color: '#666' },
-    { id: 'NEO KYOTO', icon: 'torii', color: '#FF3399', isAI: true },
+    { id: 'NEO KYOTO', icon: 'gate', color: '#FF3399', isAI: true },
     { id: 'CYBER EYE', icon: 'eye-plus-outline', color: '#00CCFF', isAI: true },
-    { id: 'AURA NEXUS', icon: 'hubspot', color: '#00FFCC', isAI: true },
+    { id: 'AURA NEXUS', icon: 'orbit', color: '#00FFCC', isAI: true },
     { id: 'VIBE PULSE', icon: 'heart-pulse', color: vibe.primary, isAI: true },
     { id: 'SPECTRAL', icon: 'ghost', color: '#7B2FFF', isAI: true },
     { id: 'BIO OPTIC', icon: 'leaf', color: '#10B981' },
@@ -408,16 +419,24 @@ const CameraScreen = ({ navigation, route }) => {
     <View style={styles.container}>
       <StatusBar hidden />
       
-      <CameraView 
-        ref={cameraRef}
-        style={StyleSheet.absoluteFill} 
-        onCameraReady={() => setIsCameraReady(true)}
-        facing={cameraType}
-        flash={flash}
-        enableTorch={flash === 'on' && isRecording}
-        mode={videoDuration === 'PHOTO' ? 'picture' : 'video'}
-        zoom={zoom}
-      />
+      {isLive ? (
+        <RtcSurfaceView 
+          canvas={{ uid: 0 }} 
+          style={StyleSheet.absoluteFill} 
+          zOrderMediaOverlay={false} 
+        />
+      ) : (
+        <CameraView 
+          ref={cameraRef}
+          style={StyleSheet.absoluteFill} 
+          onCameraReady={() => setIsCameraReady(true)}
+          facing={cameraType}
+          flash={flash}
+          enableTorch={flash === 'on' && isRecording}
+          mode={videoDuration === 'PHOTO' ? 'picture' : 'video'}
+          zoom={zoom}
+        />
+      )}
 
       {/* Sentient Enhancement Overlay */}
       {isEnhanced && (

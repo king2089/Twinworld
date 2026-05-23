@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, interpolate, Extrapolate } from 'react-native-reanimated';
 import { 
   View, 
@@ -8,7 +8,6 @@ import {
   ScrollView, 
   TextInput, 
   Image, 
-  FlatList, 
   TouchableOpacity, 
   Dimensions, 
   StatusBar,
@@ -18,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { FlashList } from '@shopify/flash-list';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -29,7 +29,10 @@ import { formatNumber } from '../data/mockData';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../hooks/useTheme';
 import { supabase } from '../utils/supabase';
+import { canAccessLiveFeatures } from '../utils/liveAccess';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
+import { useMainTabBarInset } from '../hooks/useMainTabBarInset';
+import { useTabBarStore } from '../store/useTabBarStore';
 
 import { useAuthStore } from '../store/useAuthStore';
 
@@ -50,12 +53,21 @@ const TrendingPreviewCard = ({ video, navigation, isMini = false }) => {
   const { vibe } = useTheme();
   const source = video?.uri || video?.video_url || video?.url || null;
   const hoverValue = useSharedValue(0);
+  const isFocused = useIsFocused();
   
-  const player = useVideoPlayer(source, (p) => {
+  const player = useVideoPlayer(isFocused ? source : null, (p) => {
     p.loop = true;
     p.muted = true;
-    if (source) p.play();
+    if (isFocused && source) p.play();
   });
+
+  useEffect(() => {
+    if (isFocused && player && source) {
+      player.play();
+    } else if (!isFocused && player) {
+      player.pause();
+    }
+  }, [isFocused, player, source]);
 
   const animatedStyle = useAnimatedStyle(() => {
     return {
@@ -130,7 +142,8 @@ const TrendingPreviewCard = ({ video, navigation, isMini = false }) => {
 };
 
 const DiscoverThumbnail = ({ video, navigation }) => {
-  const player = useVideoPlayer(video?.uri, (p) => {
+  const isFocused = useIsFocused();
+  const player = useVideoPlayer(isFocused ? video?.uri : null, (p) => {
     p.muted = true;
     p.pause();
   });
@@ -172,11 +185,12 @@ const DiscoverGridItem = ({ video, index = 0, navigation }) => {
   const isFallbackThumb = video?.thumbnail_url?.includes('1618005182384') || video?.thumbnail?.includes('1618005182384');
   const thumb = isFallbackThumb ? null : (video?.thumbnail_url || video?.thumbnail || null);
   
+  const isFocused = useIsFocused();
   // Cap the native video players strictly to the top 6 elements visible in the viewport.
   // Beyond index 6, fallback to a gorgeous static premium gradient to avoid ExoPlayer Out of Memory (OOM) crashes.
   const shouldLoad = index < 6;
 
-  const player = useVideoPlayer(shouldLoad ? source : null, (p) => {
+  const player = useVideoPlayer(isFocused && shouldLoad ? source : null, (p) => {
     p.muted = true;
     p.pause();
   });
@@ -240,10 +254,12 @@ const DiscoverGridItem = ({ video, index = 0, navigation }) => {
 
 const DiscoveryFeed = ({ navigation }) => {
   const insets = useSafeAreaInsets();
+  const tabBarPad = useMainTabBarInset();
+  const setHiddenByScroll = useTabBarStore((s) => s.setHiddenByScroll);
   const { colors, vibe } = useTheme();
   const user = useAuthStore(state => state?.user);
   const profile = useAuthStore(state => state?.profile);
-  const isAuthorized = profile?.username?.toLowerCase() === 'kendall' || profile?.username?.toLowerCase() === 'hoodtv' || user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
+  const canAccessLive = canAccessLiveFeatures(user, profile);
   const { discoverVideos, fetchDiscoverVideos, discoverLoading, risingCreators, fetchRisingCreators } = useVideoStore();
   const [liveCreators, setLiveCreators] = useState([]);
   const [loadingLive, setLoadingLive] = useState(false);
@@ -313,7 +329,7 @@ const DiscoveryFeed = ({ navigation }) => {
   useEffect(() => {
     fetchDiscoverVideos();
     fetchRisingCreators();
-    fetchLiveCreators();
+    if (canAccessLive) fetchLiveCreators();
 
     // Establish real-time background listener to stream new videos and update hashtags in real-time
     const channel = supabase
@@ -363,11 +379,12 @@ const DiscoveryFeed = ({ navigation }) => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([
-      fetchDiscoverVideos(activeCategory.name), 
+    const tasks = [
+      fetchDiscoverVideos(activeCategory.name),
       fetchRisingCreators(activeCategory.name),
-      fetchLiveCreators()
-    ]);
+    ];
+    if (canAccessLive) tasks.push(fetchLiveCreators());
+    await Promise.all(tasks);
     setRefreshing(false);
   };
 
@@ -451,7 +468,7 @@ const DiscoveryFeed = ({ navigation }) => {
         <>
           {searchQuery.length > 1 && (
             <View style={styles.searchTabs}>
-              {(isAuthorized ? ['TOP', 'USERS', 'VIBES', 'LIVE'] : ['TOP', 'USERS', 'VIBES']).map(tab => (
+              {(canAccessLive ? ['TOP', 'USERS', 'VIBES', 'LIVE'] : ['TOP', 'USERS', 'VIBES']).map(tab => (
                 <TouchableOpacity 
                   key={tab} 
                   style={[styles.searchTab, searchTab === tab && styles.searchTabActive]}
@@ -513,7 +530,9 @@ const DiscoveryFeed = ({ navigation }) => {
 
       <ScrollView 
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 120 }}
+        contentContainerStyle={{ paddingBottom: tabBarPad }}
+        onScrollBeginDrag={() => setHiddenByScroll(true)}
+        onMomentumScrollEnd={() => setHiddenByScroll(false)}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={vibe.primary} />
         }
@@ -575,7 +594,7 @@ const DiscoveryFeed = ({ navigation }) => {
                   </View>
                 )}
 
-                {(searchTab === 'TOP' || searchTab === 'LIVE') && liveResults.length > 0 && (
+                {canAccessLive && (searchTab === 'TOP' || searchTab === 'LIVE') && liveResults.length > 0 && (
                   <View style={styles.resultSection}>
                     <Text style={styles.sectionTitle}>LIVE TRANSMISSIONS</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.liveList}>
@@ -617,7 +636,7 @@ const DiscoveryFeed = ({ navigation }) => {
         ) : (
           <>
             {/* Live Now Section */}
-            {isAuthorized && liveCreators.length > 0 && (
+            {canAccessLive && liveCreators.length > 0 && (
               <View style={styles.liveSection}>
                 <View style={styles.sectionHeader}>
                   <View style={styles.liveIndicator}>
@@ -729,9 +748,10 @@ const DiscoveryFeed = ({ navigation }) => {
                   </View>
                 </View>
 
-                <FlatList
+                <FlashList
                   horizontal
                   data={item.videos}
+                  estimatedItemSize={120}
                   keyExtractor={(v, idx) => `tag-${index}-${v.id || idx}`}
                   renderItem={({ item: v }) => <DiscoverThumbnail video={v} navigation={navigation} />}
                   showsHorizontalScrollIndicator={false}

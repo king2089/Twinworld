@@ -40,6 +40,7 @@ import { twinAIService } from '../services/twinAIService';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import { heygenService } from '../services/heygenService';
+import { neuralTrainingService, buildCustomAiSelfFromRow } from '../services/neuralTrainingService';
 import ProfileVideoPreview from '../components/ProfileVideoPreview';
 
 let WebView = null;
@@ -150,12 +151,17 @@ const StudioScreen = ({ navigation }) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setSummonLoading(true);
     try {
-      const token = await heygenService.fetchAccessToken(avatarId);
+      const cfg = selectedSelf?.config || {};
+      const resolvedAvatarId =
+        cfg.heygen_look_id || cfg.avatar_id || selectedSelf?.model_id || avatarId;
+      const token = await heygenService.fetchAccessToken(resolvedAvatarId, {
+        selfId: selectedSelf?.id,
+      });
       if (!token) {
-        throw new Error('Could not manifest HeyGen connection token. Please check API Key authority.');
+        throw new Error('Could not manifest HeyGen connection token. Ensure HEYGEN_API_KEY is set on Supabase.');
       }
       
-      const html = heygenService.generateStreamingHTML(token, avatarId);
+      const html = heygenService.generateStreamingHTML(token, resolvedAvatarId);
       setHeygenHTML(html);
       setShowSummonModal(true);
     } catch (err) {
@@ -232,19 +238,28 @@ const StudioScreen = ({ navigation }) => {
     setIsChatSending(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
+    if (selectedSelf?.status !== 'ready') {
+      Alert.alert('Training In Progress', 'Wait until neural fine-tuning completes before chatting with this twin.');
+      setIsChatSending(false);
+      return;
+    }
+
     try {
       const reply = await twinAIService.getChatCompletion(
         updatedMessages, 
         'default', 
         { 
           userId: user?.id,
-          customAiSelf: {
-            name: selectedSelf.name,
-            voice_profile: voiceProfile,
-            hype_rate: hypeRate,
-            chill_rate: chillRate,
-            brainwave_sync: brainwaveSync
-          }
+          customAiSelf: buildCustomAiSelfFromRow({
+            ...selectedSelf,
+            config: {
+              ...(selectedSelf.config || {}),
+              voice_profile: voiceProfile,
+              hype_rate: hypeRate,
+              chill_rate: chillRate,
+              brainwave_sync: brainwaveSync,
+            },
+          }),
         }
       );
 
@@ -453,7 +468,22 @@ const StudioScreen = ({ navigation }) => {
         .eq('user_id', user.id)
         .order('created_at', { ascending: false });
       
-      if (!error && data) setAiSelves(data);
+      if (!error && data) {
+        setAiSelves(data);
+        data
+          .filter((s) => s.status === 'training')
+          .forEach((self) => {
+            neuralTrainingService.resumeStaleTraining(self, ({ progress, logs, status }) => {
+              setAiSelves((prev) =>
+                prev.map((row) =>
+                  row.id === self.id
+                    ? { ...row, training_progress: progress, logs, status: status || row.status }
+                    : row
+                )
+              );
+            });
+          });
+      }
     } catch (err) {
       console.error('[Studio Hub] Manifest fetch failed:', err);
     } finally {
@@ -466,18 +496,25 @@ const StudioScreen = ({ navigation }) => {
     transform: [{ translateY: interpolate(scrollY.value, [0, 50], [0, -10], Extrapolate.CLAMP) }]
   }));
 
-  // Real-time training manifests polling loop
+  // Realtime ai_selves sync (training console + status badges)
   useEffect(() => {
-    let intervalId;
-    if (isFocused && aiSelves.some(s => s.status === 'training')) {
-      intervalId = setInterval(() => {
-        fetchStudioManifest();
-      }, 3000);
-    }
+    if (!user?.id || !isFocused) return;
+
+    const channel = supabase
+      .channel(`studio_ai_selves_${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'ai_selves', filter: `user_id=eq.${user.id}` },
+        () => {
+          fetchStudioManifest();
+        }
+      )
+      .subscribe();
+
     return () => {
-      if (intervalId) clearInterval(intervalId);
+      supabase.removeChannel(channel);
     };
-  }, [aiSelves, isFocused]);
+  }, [user?.id, isFocused]);
 
   const InsightCard = ({ label, value, icon, color }) => (
     <View style={styles.insightCard}>
@@ -733,6 +770,7 @@ const StudioScreen = ({ navigation }) => {
 
             {aiSelves.map((self) => {
               const isTraining = self.status === 'training';
+              const isFailed = self.status === 'failed';
               const progressVal = self.training_progress || 10;
               return (
                 <TouchableOpacity 
@@ -745,6 +783,26 @@ const StudioScreen = ({ navigation }) => {
                         'Training in Progress 🧠',
                         `LLaMA-3-Vibe fine-tuning for "${self.name}" is currently compiling. Monitor details in the logs console.`
                       );
+                    } else if (isFailed) {
+                      Alert.alert(
+                        'Training Failed',
+                        self.training_error || 'Neural fine-tuning did not complete. Create a new twin or retry from Manifest.',
+                        [
+                          { text: 'Dismiss', style: 'cancel' },
+                          {
+                            text: 'Retry',
+                            onPress: async () => {
+                              await supabase
+                                .from('ai_selves')
+                                .update({ status: 'training', training_progress: 10, training_error: null })
+                                .eq('id', self.id)
+                                .eq('user_id', user?.id);
+                              neuralTrainingService.initiateIdentityTraining(self.id, self.name, user?.id);
+                              fetchStudioManifest();
+                            },
+                          },
+                        ]
+                      );
                     } else {
                       setSelectedSelf(self);
                       const cfg = self.config || {};
@@ -752,7 +810,9 @@ const StudioScreen = ({ navigation }) => {
                       setHypeRate(cfg.hype_rate !== undefined ? cfg.hype_rate : (self.hype_rate !== undefined ? self.hype_rate : 50));
                       setChillRate(cfg.chill_rate !== undefined ? cfg.chill_rate : (self.chill_rate !== undefined ? self.chill_rate : 50));
                       setBrainwaveSync(cfg.brainwave_sync !== undefined ? cfg.brainwave_sync : (self.brainwave_sync !== undefined ? self.brainwave_sync : 80));
-                      setAvatarId(cfg.avatar_id || self.avatar_id || 'Benjamin_Setting_Sitting_Front');
+                      setAvatarId(
+                        cfg.heygen_look_id || cfg.avatar_id || self.model_id || self.avatar_id || 'Benjamin_Setting_Sitting_Front'
+                      );
                       setChatMessages([
                         { role: 'assistant', content: `Neural sync established. I am "${self.name}". Calibrated at ${cfg.hype_rate || self.hype_rate || 50}% Hype and ${cfg.chill_rate || self.chill_rate || 50}% Chill. What frequencies shall we explore today?` }
                       ]);
@@ -762,10 +822,11 @@ const StudioScreen = ({ navigation }) => {
                 >
                   <View style={[
                     styles.selfAvatarContainer, 
-                    isTraining && { borderColor: '#FFE600', borderWidth: 2.5 }
+                    isTraining && { borderColor: '#FFE600', borderWidth: 2.5 },
+                    isFailed && { borderColor: '#FF3B30', borderWidth: 2.5 },
                   ]}>
                     <Image source={require('../../assets/twinai.webp')} style={styles.selfAvatar} />
-                    <View style={[styles.selfStatus, { backgroundColor: isTraining ? '#FFE600' : '#00FFCC' }]} />
+                    <View style={[styles.selfStatus, { backgroundColor: isTraining ? '#FFE600' : isFailed ? '#FF3B30' : '#00FFCC' }]} />
                     
                     {isTraining && (
                       <View style={styles.selfTrainingBadge}>
@@ -784,24 +845,9 @@ const StudioScreen = ({ navigation }) => {
             const activeSelf = aiSelves.find(s => s.status === 'training');
             const progress = activeSelf?.training_progress || 10;
             const customLogs = activeSelf?.logs;
-
-            const simulatedLogs = [
-              `[SYSTEM] Synapse initialization active... OK`,
-              `[SYSTEM] Connecting LLaMA-3-Vibe fine-tuning gate... OK`,
-              `[GATEWAY] Initializing deep weights synchronization... OK`,
-              `[MODEL] Preparing base weights fine-tuning gateway... OK`,
-              `[DATA] Loaded 1,420 sentient feedback dialogue nodes... OK`,
-            ];
-
-            if (progress >= 20) simulatedLogs.push(`[TRAINING] Epoch 1/3: Initializing feedback gradient maps...`);
-            if (progress >= 35) simulatedLogs.push(`[TRAINING] Loss value: 0.8427 | Convergence index: 0.963`);
-            if (progress >= 50) simulatedLogs.push(`[TRAINING] Epoch 2/3: Refining vocal resonances and pitch registers...`);
-            if (progress >= 65) simulatedLogs.push(`[TRAINING] Loss value: 0.3591 | Convergence index: 0.991`);
-            if (progress >= 80) simulatedLogs.push(`[TRAINING] Epoch 3/3: Calibrating emotional and context alignment profiles...`);
-            if (progress >= 90) simulatedLogs.push(`[TRAINING] Loss value: 0.0846 | Convergence index: 0.999`);
-            if (progress >= 95) simulatedLogs.push(`[COMPILING] Consolidating neural model shard structures...`);
-
-            const logsToRender = (Array.isArray(customLogs) && customLogs.length > 0) ? customLogs : simulatedLogs;
+            const logsToRender = Array.isArray(customLogs) && customLogs.length > 0
+              ? customLogs
+              : [`[SYSTEM] Awaiting neural training logs from Twin Cloud...`];
 
             return (
               <BlurView intensity={25} tint="dark" style={styles.trainingConsoleCard}>

@@ -23,6 +23,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
 import { appleMusicService } from '../services/appleMusicService';
 import { NeuralBlur } from '../components/NeuralBlur';
+import { BlurView } from 'expo-blur';
 
 const { width, height } = Dimensions.get('window');
 
@@ -139,6 +140,7 @@ const OnboardingScreen = ({ navigation }) => {
   const [isCreator, setIsCreator] = useState(false);
   const [creatorType, setCreatorType] = useState('');
   const [isBlogger, setIsBlogger] = useState(false);
+  const [isFan, setIsFan] = useState(false);
   const [languages, setLanguages] = useState([]);
   const stepAnim = useSharedValue(0);
   const [loading, setLoading] = useState(false);
@@ -146,9 +148,9 @@ const OnboardingScreen = ({ navigation }) => {
 
   const MONETIZATION_INFO = {
     radio: {
-      title: "Radio Payouts",
-      body: "Artists receive 0.05 TW-Tokens per unique frequency play. Earnings are siphoned directly to your Neural Wallet every 24 hours.",
-      icon: "radio",
+      title: "Live Streams & Host Chat",
+      body: "Go live with zero latency. Seamlessly connect with your viewers using the new Real-Time Host Chat and Glassmorphic Red Pill UI.",
+      icon: "videocam",
       color: "#FF3399",
       family: "Ionicons"
     },
@@ -160,11 +162,11 @@ const OnboardingScreen = ({ navigation }) => {
       family: "MaterialCommunityIcons"
     },
     synergy: {
-      title: "Blogger Synergy",
-      body: "Synergy nodes allow bloggers to claim up to 15% of an artist's payout share by driving unique traffic frequencies.",
-      icon: "sync",
+      title: "Neural Lenses & AI",
+      body: "Utilize Spectral, Noir, and Bio Optic filters to transform your reality. Access the Twin AI Cast for hyper-realistic manifestations.",
+      icon: "face-recognition",
       color: "#00CCFF",
-      family: "Ionicons"
+      family: "MaterialCommunityIcons"
     },
     market: {
       title: "Asset Market",
@@ -174,9 +176,9 @@ const OnboardingScreen = ({ navigation }) => {
       family: "MaterialCommunityIcons"
     },
     analytics: {
-      title: "Neural Analytics",
-      body: "Access deep-frequency data on your audience reach and synergistic engagement directly from your profile dashboard.",
-      icon: "stats-chart",
+      title: "Energy Decay",
+      body: "Launch Story 2.0 clips governed by Energy Decay physics. Keep your audience returning to recharge and sustain your frequency.",
+      icon: "flash",
       color: "#00FFCC",
       family: "Ionicons"
     },
@@ -253,6 +255,8 @@ const OnboardingScreen = ({ navigation }) => {
         creator_account_type: creatorType || null,
         is_blogger: isBlogger,
         blogger_mode_active: isBlogger,
+        is_fan: isFan,
+        fan_mode_active: isFan,
         is_gamer: false,
         gamer_mode_active: false,
         languages: languages,
@@ -394,7 +398,7 @@ const OnboardingScreen = ({ navigation }) => {
           onPress={() => {
             const next = !isArtist;
             setIsArtist(next);
-            if (next) { setIsCreator(false); setIsBlogger(false); }
+            if (next) { setIsCreator(false); setIsBlogger(false); setIsFan(false); }
           }}
         >
           <View style={[styles.miniSwitchKnob, isArtist && { transform: [{ translateX: 18 }] }]} />
@@ -407,7 +411,7 @@ const OnboardingScreen = ({ navigation }) => {
           onPress={() => {
             const next = !isCreator;
             setIsCreator(next);
-            if (next) { setIsArtist(false); setIsBlogger(false); }
+            if (next) { setIsArtist(false); setIsBlogger(false); setIsFan(false); }
           }}
         >
           <View style={[styles.miniSwitchKnob, isCreator && { transform: [{ translateX: 18 }] }]} />
@@ -420,13 +424,30 @@ const OnboardingScreen = ({ navigation }) => {
           onPress={() => {
             const next = !isBlogger;
             setIsBlogger(next);
-            if (next) { setIsArtist(false); setIsCreator(false); }
+            if (next) { setIsArtist(false); setIsCreator(false); setIsFan(false); }
           }}
         >
           <View style={[styles.miniSwitchKnob, isBlogger && { transform: [{ translateX: 18 }] }]} />
         </TouchableOpacity>
       </View>
-      <TouchableOpacity style={styles.nextButton} onPress={() => setStep(6)}>
+      <View style={styles.artistToggleContainer}>
+        <Text style={styles.artistToggleLabel}>Enable Fan Mode</Text>
+        <TouchableOpacity 
+          style={[styles.miniSwitch, isFan && { backgroundColor: '#7B2FFF' }]} 
+          onPress={() => {
+            const next = !isFan;
+            setIsFan(next);
+            if (next) { setIsArtist(false); setIsCreator(false); setIsBlogger(false); }
+          }}
+        >
+          <View style={[styles.miniSwitchKnob, isFan && { transform: [{ translateX: 18 }] }]} />
+        </TouchableOpacity>
+      </View>
+      <TouchableOpacity 
+        style={[styles.nextButton, !(isArtist || isCreator || isBlogger || isFan) && { opacity: 0.5 }]} 
+        onPress={() => setStep(6)}
+        disabled={!(isArtist || isCreator || isBlogger || isFan)}
+      >
         <Text style={styles.nextButtonText}>{i18n.t('finalize_identity')}</Text>
         <Ionicons name="arrow-forward" size={20} color="#000" />
       </TouchableOpacity>
@@ -439,9 +460,9 @@ const OnboardingScreen = ({ navigation }) => {
       <Text style={styles.subtitle}>{i18n.t('collaboration_synergy_briefing')}</Text>
       <View style={styles.creatorInfoCard}>
         <View style={styles.uiBriefInfo}>
-          <View style={styles.infoRow}><Ionicons name="musical-notes" size={20} color="#FF3399" /><Text style={styles.infoText}>{i18n.t('artists_broadcast_to_global_radio_freque')}</Text></View>
-          <View style={styles.infoRow}><Ionicons name="newspaper" size={20} color="#FFCC00" /><Text style={styles.infoText}>{i18n.t('bloggers_shared_views_and_payouts_with_a')}</Text></View>
-          <View style={styles.infoRow}><Ionicons name="flash" size={20} color="#00CCFF" /><Text style={styles.infoText}>{i18n.t('creators_access_high_resolution_neural_a')}</Text></View>
+          <View style={styles.infoRow}><Ionicons name="videocam" size={20} color="#FF3399" /><Text style={styles.infoText}>Host high-fidelity live streams with real-time chat & glassmorphic aesthetics.</Text></View>
+          <View style={styles.infoRow}><MaterialCommunityIcons name="face-recognition" size={20} color="#FFCC00" /><Text style={styles.infoText}>Access next-gen Neural Lenses and AI Cast technology for your camera.</Text></View>
+          <View style={styles.infoRow}><Ionicons name="flash" size={20} color="#00CCFF" /><Text style={styles.infoText}>Engage in Story 2.0 with Energy Decay loops for maximum monetization.</Text></View>
         </View>
       </View>
       <Text style={styles.agreementText}>{i18n.t('by_entering_you_agree_to_the_twin_world_')}</Text>
@@ -463,11 +484,11 @@ const OnboardingScreen = ({ navigation }) => {
           
           <TutorialCard index={0} colors={['rgba(255, 51, 153, 0.1)', 'rgba(123, 47, 255, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.radio); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
             <View style={styles.tutorialIconNode}>
-              <Ionicons name="radio" size={32} color="#FF3399" />
+              <Ionicons name="videocam" size={32} color="#FF3399" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>{i18n.t('radio_payouts')}</Text>
-              <Text style={styles.tutorialBody}>{i18n.t('artists_earn_revenue_on_every_unique_fre')}</Text>
+              <Text style={styles.tutorialTitle}>Live & Host Chat</Text>
+              <Text style={styles.tutorialBody}>Go live with zero latency and real-time unified chat...</Text>
             </View>
           </TutorialCard>
 
@@ -483,11 +504,11 @@ const OnboardingScreen = ({ navigation }) => {
 
           <TutorialCard index={2} colors={['rgba(123, 47, 255, 0.1)', 'rgba(0, 204, 255, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.synergy); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
             <View style={styles.tutorialIconNode}>
-              <Ionicons name="sync" size={32} color="#00CCFF" />
+              <MaterialCommunityIcons name="face-recognition" size={32} color="#00CCFF" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>{i18n.t('blogger_synergy')}</Text>
-              <Text style={styles.tutorialBody}>{i18n.t('curate_the_world_s_best_content_share_vi')}</Text>
+              <Text style={styles.tutorialTitle}>Neural Lenses & AI</Text>
+              <Text style={styles.tutorialBody}>Transform your reality with AI Cast and neural effects...</Text>
             </View>
           </TutorialCard>
 
@@ -503,11 +524,11 @@ const OnboardingScreen = ({ navigation }) => {
 
           <TutorialCard index={4} colors={['rgba(0, 255, 204, 0.1)', 'rgba(0, 204, 255, 0.1)']} onPress={() => { setSelectedInfo(MONETIZATION_INFO.analytics); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
             <View style={styles.tutorialIconNode}>
-              <Ionicons name="stats-chart" size={32} color="#00FFCC" />
+              <Ionicons name="flash" size={32} color="#00FFCC" />
             </View>
             <View style={styles.tutorialTextNode}>
-              <Text style={styles.tutorialTitle}>{i18n.t('neural_analytics')}</Text>
-              <Text style={styles.tutorialBody}>{i18n.t('monitor_your_audience_reach_and_synergis')}</Text>
+              <Text style={styles.tutorialTitle}>Energy Decay</Text>
+              <Text style={styles.tutorialBody}>Launch Story 2.0 clips governed by Energy Decay physics...</Text>
             </View>
           </TutorialCard>
 

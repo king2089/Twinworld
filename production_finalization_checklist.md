@@ -27,4 +27,11 @@
 - [x] **Stream Registration**: Automatic Supabase registry logic integrated into `CameraScreen`.
 - [x] **Connection Cleanup**: Robust engine release and session disposal on unmount.
 
+# 💳 Phase 5.6: Wallet Screen Hardening
+- [x] **Unified ledger feed**: `transactions` + `wallet_transactions` + `creator_payouts` merged via `walletLedger.js`.
+- [x] **Realtime sync**: `subscribeToWalletSync` on profiles, stats, payouts, and both ledger tables.
+- [x] **Navigation**: Buy TC (`CoinStore`) + Full History (`WalletHistory`) from wallet header and quick links.
+- [x] **Risk gating**: Sentinel lock on swap / withdraw / hub claim when `riskScore` or `riskLevel` is high.
+- [x] **Virtual card**: DEMO badge on simulated Twin Card (not a real issuer).
+
 # 🏁 Final Manifestation Status: READY FOR STORE

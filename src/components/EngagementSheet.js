@@ -262,11 +262,15 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
         // Handle Copy Link specifically if needed, but Share.share is fine too
       }
       
-      await Share.share({
+      const result = await Share.share({
         message: `Check this out on Twin World: ${shareUrl}`,
         url: shareUrl,
         title: 'Twin World'
       });
+      if (result.action === Share.sharedAction) {
+        const { shareVideo } = useVideoStore.getState();
+        shareVideo(videoId, user?.id);
+      }
       onClose();
     } catch (error) {
       console.error('Share failed:', error);
@@ -314,7 +318,15 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
         setComments(prev => prev.map(c => c.id === optimisticComment.id ? savedComment : c));
         if (onCommentAdded) onCommentAdded();
         
-        // Push notification handled by database trigger: trg_on_video_comment_notify
+        // 🚀 Neural Push Notification for Comments
+        if (videoOwnerId && videoOwnerId !== user.id) {
+          notificationService.sendPushNotification(
+            videoOwnerId,
+            'New Synergy Comment',
+            `@${user.user_metadata?.username || user.email?.split('@')[0] || 'someone'} commented on your vibe`,
+            { type: 'comment', videoId, actorId: user.id }
+          ).catch(e => console.log('[Neural Link] Comment Push Error:', e));
+        }
       } else {
         setComments(prev => prev.filter(c => c.id !== optimisticComment.id));
         Alert.alert('Error', 'Failed to synchronize vibration.');

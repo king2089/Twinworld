@@ -94,28 +94,31 @@ const IncomingCallModal = () => {
   const handleAccept = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const callData = { ...incomingCall };
+    const isAudio = callData.call_type === 'audio';
     
     // Smooth exit before navigation
     slideY.value = withTiming(-200, { duration: 300 });
     opacity.value = withTiming(0, { duration: 200 });
     
     setTimeout(async () => {
-      await acceptCall(user, callData.sender_id);
+      await acceptCall(user, callData.sender_id, callData.call_type);
       clearCall();
-      navigation.navigate('VideoCall', { 
+      navigation.navigate('VideoCall', {
         otherUser: {
           id: callData.sender_id,
           username: callData.caller_name,
-          avatar: callData.caller_avatar
+          avatar: callData.caller_avatar,
         },
-        channelName: callData.channel_name
+        channelName: callData.channel_name,
+        mode: isAudio ? 'audio' : 'video',
+        signalingComplete: true,
       });
     }, 300);
   };
 
   const handleDecline = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    declineCall(user, incomingCall.sender_id);
+    declineCall(user, incomingCall.sender_id, incomingCall.call_type);
     clearCall();
   };
 
@@ -146,7 +149,9 @@ const IncomingCallModal = () => {
               <Text style={styles.badgeText}>{i18n.t('neural_link')}</Text>
             </View>
             <Text style={styles.name} numberOfLines={1}>@{incomingCall.caller_name}</Text>
-            <Text style={styles.status}>{i18n.t('is_calling')}</Text>
+            <Text style={styles.status}>
+              {incomingCall.call_type === 'audio' ? 'Voice call' : i18n.t('is_calling')}
+            </Text>
           </View>
 
           <View style={styles.actions}>
@@ -159,7 +164,11 @@ const IncomingCallModal = () => {
                 colors={['#00CCFF', '#0066FF']}
                 style={StyleSheet.absoluteFill}
               />
-              <Ionicons name="videocam" size={24} color="#fff" />
+              <Ionicons
+                name={incomingCall.call_type === 'audio' ? 'call' : 'videocam'}
+                size={24}
+                color="#fff"
+              />
             </TouchableOpacity>
           </View>
         </View>

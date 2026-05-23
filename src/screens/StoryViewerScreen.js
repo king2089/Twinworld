@@ -65,6 +65,9 @@ const getTimeAgo = (dateString) => {
 
 const StoryViewerScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
+  const isLandscape = width > height;
+  const isLargeScreen = width > 600;
+  const finalContentFit = (isLandscape || isLargeScreen) ? 'contain' : 'cover';
   const { stories, initialStoryId } = route.params;
   const user = useAuthStore(state => state?.user);
   const addEarnings = useWalletStore(state => state?.addEarnings);
@@ -359,7 +362,8 @@ const StoryViewerScreen = ({ navigation, route }) => {
           <VideoView
             player={player}
             style={styles.videoPlayer}
-            contentFit="cover"
+            contentFit={finalContentFit}
+            nativeControls={false}
           />
 
           <LinearGradient colors={['rgba(0,0,0,0.6)', 'transparent']} style={styles.topGradient} pointerEvents="none" />

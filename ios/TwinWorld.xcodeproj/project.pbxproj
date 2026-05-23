@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 70;
+	objectVersion = 56;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -18,6 +18,9 @@
 		ADA68A4B2FBECE650090B880 /* twinworldExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ADA68A362FBECE620090B880 /* twinworldExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
+		TWUP0012B43000100000001 /* TwinUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = TWUP0112B43000100000001 /* TwinUpload.swift */; };
+		TWUP0022B43000100000002 /* TwinUpload.m in Sources */ = {isa = PBXBuildFile; fileRef = TWUP0122B43000100000002 /* TwinUpload.m */; };
+		TWUP0032B43000100000003 /* UploadActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = TWUP0132B43000100000003 /* UploadActivityAttributes.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -62,10 +65,13 @@
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = TwinWorld/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* TwinWorld-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "TwinWorld-Bridging-Header.h"; path = "TwinWorld/TwinWorld-Bridging-Header.h"; sourceTree = "<group>"; };
+		TWUP0112B43000100000001 /* TwinUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TwinUpload.swift; path = TwinWorld/TwinUpload.swift; sourceTree = "<group>"; };
+		TWUP0122B43000100000002 /* TwinUpload.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = TwinUpload.m; path = TwinWorld/TwinUpload.m; sourceTree = "<group>"; };
+		TWUP0132B43000100000003 /* UploadActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UploadActivityAttributes.swift; path = TwinWorld/UploadActivityAttributes.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		ADA68A4F2FBECE650090B880 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		ADA68A4F2FBECE650090B880 /* Exceptions for "UploadActivityWidget" folder in "twinworldExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -75,7 +81,18 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		ADA68A3B2FBECE630090B880 /* twinworld */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (ADA68A4F2FBECE650090B880 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = twinworld; sourceTree = "<group>"; };
+		ADA68A3B2FBECE630090B880 /* UploadActivityWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				ADA68A4F2FBECE650090B880 /* Exceptions for "UploadActivityWidget" folder in "twinworldExtension" target */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = UploadActivityWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -118,6 +135,9 @@
 				AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */,
 				55028A3BC2354590A4B272D2 /* noop-file.swift */,
 				641DF132991C415B014A1CDB /* PrivacyInfo.xcprivacy */,
+				TWUP0112B43000100000001 /* TwinUpload.swift */,
+				TWUP0122B43000100000002 /* TwinUpload.m */,
+				TWUP0132B43000100000003 /* UploadActivityAttributes.swift */,
 			);
 			name = TwinWorld;
 			sourceTree = "<group>";
@@ -145,7 +165,7 @@
 			children = (
 				13B07FAE1A68108700A75B9A /* TwinWorld */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
-				ADA68A3B2FBECE630090B880 /* twinworld */,
+				ADA68A3B2FBECE630090B880 /* UploadActivityWidget */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				D0C911010D4B518389EDD944 /* Pods */,
@@ -231,11 +251,9 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				ADA68A3B2FBECE630090B880 /* twinworld */,
+				ADA68A3B2FBECE630090B880 /* UploadActivityWidget */,
 			);
 			name = twinworldExtension;
-			packageProductDependencies = (
-			);
 			productName = twinworldExtension;
 			productReference = ADA68A362FBECE620090B880 /* twinworldExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -375,6 +393,7 @@
 				"${PODS_CONFIGURATION_BUILD_DIR}/ReachabilitySwift/ReachabilitySwift.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/React-Core/React-Core_privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/React-cxxreact/React-cxxreact_privacy.bundle",
+				"${PODS_CONFIGURATION_BUILD_DIR}/SDWebImage/SDWebImage.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/Stripe/StripeBundle.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/StripeCore/StripeCoreBundle.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/StripeFinancialConnections/StripeFinancialConnectionsBundle.bundle",
@@ -385,6 +404,7 @@
 				"${PODS_CONFIGURATION_BUILD_DIR}/StripeUICore/StripeUICoreBundle.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/expo-dev-launcher/EXDevLauncher.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/expo-dev-menu/EXDevMenu.bundle",
+				"${PODS_CONFIGURATION_BUILD_DIR}/react-native-maps/ReactNativeMapsPrivacy.bundle",
 			);
 			name = "[CP] Copy Pods Resources";
 			outputPaths = (
@@ -419,6 +439,7 @@
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ReachabilitySwift.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/React-Core_privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/React-cxxreact_privacy.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/SDWebImage.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StripeBundle.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StripeCoreBundle.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StripeFinancialConnectionsBundle.bundle",
@@ -429,6 +450,7 @@
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/StripeUICoreBundle.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/EXDevLauncher.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/EXDevMenu.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ReactNativeMapsPrivacy.bundle",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -539,6 +561,9 @@
 				F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */,
 				0DDD2C13A9EF48D5B2CC42FF /* noop-file.swift in Sources */,
 				95FA0F551E53EE2D843022F1 /* ExpoModulesProvider.swift in Sources */,
+				TWUP0012B43000100000001 /* TwinUpload.swift in Sources */,
+				TWUP0022B43000100000002 /* TwinUpload.m in Sources */,
+				TWUP0032B43000100000003 /* UploadActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -793,10 +818,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = twinworld/Info.plist;
+				INFOPLIST_FILE = UploadActivityWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = twinworld;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -806,6 +831,7 @@
 				MARKETING_VERSION = 1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
 				PRODUCT_BUNDLE_IDENTIFIER = com.music.twinwinworld.app.twinworld;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -841,10 +867,10 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = twinworld/Info.plist;
+				INFOPLIST_FILE = UploadActivityWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = twinworld;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -853,6 +879,7 @@
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MARKETING_VERSION = 1.0;
 				MTL_FAST_MATH = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = com.music.twinwinworld.app.twinworld;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

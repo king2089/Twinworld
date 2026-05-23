@@ -1,6 +1,7 @@
 import i18n from '../i18n';
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, FlatList, Dimensions, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Dimensions, Platform } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import { Ionicons } from '@expo/vector-icons';
 import { formatNumber } from '../data/mockData';
 import { NeuralBlur } from './NeuralBlur';
@@ -93,8 +94,9 @@ export function LiveHUD({
 
       {/* ─── CHAT FEED ─── */}
       <View style={styles.commentsBox}>
-        <FlatList
+        <FlashList
           data={comments}
+          estimatedItemSize={40}
           keyExtractor={(i) => i.id}
           inverted
           showsVerticalScrollIndicator={false}

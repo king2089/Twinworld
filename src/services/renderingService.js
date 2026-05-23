@@ -1,5 +1,6 @@
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
+import { normalizeGraphicsConfig } from '../config/neuralConfig';
 
 /**
  * SPECTRAL ENGINE v2.0 - Hardware Intelligence Manifest
@@ -22,6 +23,9 @@ class SpectralEngineV2 {
       }
 
       const deviceName = Device.modelName || 'Unknown manifestation';
+      const model = Device.modelName || '';
+      const brand = Device.brand || '';
+      const isPicasso = /picasso/i.test(model) || /picasso/i.test(brand);
       
       // If memory detection fails, default to balanced parity
       if (!totalMemory) {
@@ -31,18 +35,19 @@ class SpectralEngineV2 {
 
       // Hardware Tiers based on RAM Manifest (3GB - 12GB Spectrum)
       const GIGABYTE = 1024 * 1024 * 1024;
-      const isLowEnd = totalMemory <= 3.5 * GIGABYTE; // 3GB - 3.5GB Tier
-      const isHighEnd = totalMemory >= 8 * GIGABYTE; // 8GB+ Tier
-      const isUltraEnd = totalMemory >= 11.5 * GIGABYTE; // 12GB Tier Max
+      const ramLimit = Platform.OS === 'android' ? 7.5 : 3.5;
+      const isLowEnd = isPicasso || totalMemory <= ramLimit * GIGABYTE;
+      const isHighEnd = !isPicasso && totalMemory >= (Platform.OS === 'android' ? 10.0 : 8.0) * GIGABYTE;
+      const isUltraEnd = !isPicasso && totalMemory >= 11.5 * GIGABYTE; // 12GB Tier Max
 
-      console.log(`[SpectralEngine] v2.0 Audit: ${deviceName} (${(totalMemory / GIGABYTE).toFixed(2)}GB RAM)`);
+      console.log(`[SpectralEngine] v2.0 Audit: ${deviceName} (${(totalMemory / GIGABYTE).toFixed(2)}GB RAM)${isPicasso ? ' [PicassoTab Override]' : ''}`);
 
       let preset = 'balanced';
       if (isUltraEnd) {
         console.log('[SpectralEngine] 12GB Ultra Manifest Detected. Unlocking Fidelity Peak.');
         preset = 'fidelity';
       } else if (isLowEnd) {
-        console.log('[SpectralEngine] 3GB Baseline Detected. Engaging Neural Memory Guard.');
+        console.log(`[SpectralEngine] ${isPicasso ? 'PicassoTab' : 'Low-End'} Hardware Detected. Engaging Neural Memory Guard.`);
         preset = 'performance';
       }
 
@@ -56,11 +61,11 @@ class SpectralEngineV2 {
         config.ui_depth_enabled = false;
       }
 
-      return {
+      return normalizeGraphicsConfig({
         ...config,
         is_hardware_accelerated: true,
-        audit_timestamp: new Date().toISOString()
-      };
+        audit_timestamp: new Date().toISOString(),
+      });
     } catch (error) {
       console.warn('[SpectralEngine] Hardware audit drifted:', error);
       return this.getPreset('balanced');
@@ -72,37 +77,39 @@ class SpectralEngineV2 {
    * @param {'performance' | 'balanced' | 'fidelity'} tier 
    */
   getPreset(tier = 'balanced') {
+    let preset;
     switch (tier) {
       case 'performance':
-        return {
+        preset = {
           fidelity_mode: 'performance',
           rendering_quality: 'low',
-          fps_limit: 60, // Capped for stability on low-end
+          fps_limit: 60,
           ray_tracing_enabled: false,
           realistic_glow_enabled: false,
           ui_depth_enabled: false,
           spatial_ui_enabled: false,
           light_up_moments: false,
           particle_limit: 150,
-          dynamic_body_reflections: false
+          dynamic_body_reflections: false,
         };
+        break;
       case 'fidelity':
-        return {
+        preset = {
           fidelity_mode: 'fidelity',
           rendering_quality: 'ultra_4k',
-          fps_limit: 60, // Prioritize resolution and effects over high frame rate
+          fps_limit: 60,
           ray_tracing_enabled: true,
-          dynamic_shadows_enabled: true, // New Shadow Manifest
           realistic_glow_enabled: true,
           ui_depth_enabled: true,
           spatial_ui_enabled: true,
           light_up_moments: true,
-          particle_limit: 2500,
-          dynamic_body_reflections: true
+          particle_limit: 750,
+          dynamic_body_reflections: true,
         };
+        break;
       case 'balanced':
       default:
-        return {
+        preset = {
           fidelity_mode: 'balanced',
           rendering_quality: 'medium',
           fps_limit: 60,
@@ -111,24 +118,11 @@ class SpectralEngineV2 {
           ui_depth_enabled: true,
           spatial_ui_enabled: true,
           light_up_moments: false,
-          particle_limit: 750,
+          particle_limit: 500,
           dynamic_body_reflections: false,
-          fidelity: { 
-            fps: 60, 
-            quality: 'high', 
-            rayTracing: true, 
-            shadowDepth: 'VOLUMETRIC', 
-            glowType: 'NEURAL_PULSE_V2' 
-          },
-          ultra: { 
-            fps: 120, 
-            quality: 'ultra_4k', 
-            rayTracing: true, 
-            shadowDepth: 'SPECTRAL', 
-            glowType: 'QUANTUM_GLOW' 
-          }
         };
     }
+    return normalizeGraphicsConfig(preset);
   }
 
   /**
@@ -150,7 +144,25 @@ class SpectralEngineV2 {
       { id: 'vibe_gold', hex: '#FFD700', label: 'VIBE GOLD' },
       { id: 'quantum_green', hex: '#00FFCC', label: 'QUANTUM GREEN' },
       { id: 'spectral_violet', hex: '#7B2FFF', label: 'SPECTRAL VIOLET' },
-      { id: 'void_white', hex: '#FFFFFF', label: 'VOID WHITE' }
+      { id: 'void_white', hex: '#FFFFFF', label: 'VOID WHITE' },
+      { id: 'bismuth_glow', hex: '#E8A0BF', label: 'BISMUTH GLOW' },
+      { id: 'liquid_magma', hex: '#FF2A00', label: 'LIQUID MAGMA' },
+      { id: 'chromatic_anomaly', hex: '#CCFF00', label: 'CHROMATIC ANOMALY' },
+      { id: 'abyss_indigo', hex: '#1F004D', label: 'ABYSS INDIGO' },
+      { id: 'neon_lime', hex: '#39FF14', label: 'NEON LIME' },
+      { id: 'cyber_yellow', hex: '#FFD300', label: 'CYBER YELLOW' },
+      { id: 'hot_pink', hex: '#FF69B4', label: 'HOT PINK' },
+      { id: 'deep_ocean', hex: '#00BFFF', label: 'DEEP OCEAN' },
+      { id: 'blood_red', hex: '#8A0303', label: 'BLOOD RED' },
+      { id: 'plasma_orange', hex: '#FF4500', label: 'PLASMA' },
+      { id: 'toxic_green', hex: '#00FF00', label: 'TOXIC' },
+      { id: 'dark_matter', hex: '#1A1A1A', label: 'DARK MATTER' },
+      { id: 'synthwave_cyan', hex: '#00FFFF', label: 'SYNTHWAVE CYAN' },
+      { id: 'radium_green', hex: '#7FFF00', label: 'RADIUM GREEN' },
+      { id: 'supernova_pink', hex: '#FF1493', label: 'SUPERNOVA PINK' },
+      { id: 'frostbite_blue', hex: '#E0FFFF', label: 'FROSTBITE BLUE' },
+      { id: 'molten_gold', hex: '#FFB300', label: 'MOLTEN GOLD' },
+      { id: 'dark_ethereal', hex: '#2B00FF', label: 'DARK ETHEREAL' }
     ];
   }
 }

@@ -18,6 +18,7 @@ export function useGoLive({ userId }) {
   const [channelName, setChannelName] = useState(null);
   const [startedAt, setStartedAt] = useState(null);
   const [liveSeconds, setLiveSeconds] = useState(0);
+  const [hostChannel, setHostChannel] = useState(null);
 
   // Real-time pulse for the live timer
   useEffect(() => {
@@ -62,6 +63,18 @@ export function useGoLive({ userId }) {
       setChannelName(data.channel_name);
       setStartedAt(Date.now());
       setIsLive(true);
+
+      // 📡 Host Presence Tracking
+      const ch = supabase.channel(`live:${data.id}`, {
+        config: { presence: { key: `host-${userId}` } }
+      });
+      ch.subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await ch.track({ isHost: true, joined_at: new Date().toISOString() });
+        }
+      });
+      setHostChannel(ch);
+
       return data.id;
     } catch (err) {
       console.error('[useGoLive] Start Failure:', err.message);
@@ -101,7 +114,14 @@ export function useGoLive({ userId }) {
 
     setLiveStreamId(null);
     setChannelName(null);
-  }, [isLive, liveStreamId]);
+
+    // Stop Presence heartbeat
+    if (hostChannel) {
+      try { await hostChannel.untrack(); } catch (_) {}
+      await supabase.removeChannel(hostChannel);
+      setHostChannel(null);
+    }
+  }, [isLive, liveStreamId, hostChannel]);
 
   return {
     isPreparing,

@@ -59,5 +59,41 @@ target 'TwinWorld' do
       :mac_catalyst_enabled => false,
       :ccache_enabled => ccache_enabled?(podfile_properties),
     )
+
+    # ─── Fix: Hermes script when REACT_NATIVE_PATH is unset in Xcode ─────────
+    # Empty REACT_NATIVE_PATH makes `. "$REACT_NATIVE_PATH/scripts/..."` → `/scripts/...`
+    rn_path = File.expand_path('../node_modules/react-native', Pod::Config.instance.installation_root)
+    rn_version = JSON.parse(File.read(File.join(rn_path, 'package.json')))['version']
+    installer.pods_project.targets.each do |target|
+      next unless target.name == 'hermes-engine'
+      target.build_phases.each do |phase|
+        next unless phase.respond_to?(:shell_script) && phase.shell_script.to_s.include?('with-environment.sh')
+        phase.shell_script = <<~SCRIPT
+          set -e
+          export REACT_NATIVE_PATH="#{rn_path}"
+          . "${REACT_NATIVE_PATH}/scripts/xcode/with-environment.sh"
+
+          CONFIG="Release"
+          if echo $GCC_PREPROCESSOR_DEFINITIONS | grep -q "DEBUG=1"; then
+            CONFIG="Debug"
+          fi
+
+          "${NODE_BINARY}" "${REACT_NATIVE_PATH}/sdks/hermes-engine/utils/replace_hermes_version.js" -c "${CONFIG}" -r "#{rn_version}" -p "${PODS_ROOT}"
+        SCRIPT
+      end
+    end
+    installer.pods_project.save
+
+    # ─── Fix: Deployment target mismatch for all pods ───────────────────────
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |build_config|
+        build_config.build_settings['COMPILER_INDEX_STORE_ENABLE'] = 'NO'
+
+        current = build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        if current.to_f < 15.1
+          build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+        end
+      end
+    end
   end
 end

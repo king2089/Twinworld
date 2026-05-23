@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../store/useAuthStore';
 import { useCreatorStore } from '../store/useCreatorStore';
 import { supabase } from '../utils/supabase';
+import { executeCreatorPayout } from '../services/creatorPayoutService';
 import { useTheme } from '../hooks/useTheme';
 
 const BloggerDashboardScreen = ({ navigation }) => {
@@ -78,20 +79,20 @@ const BloggerDashboardScreen = ({ navigation }) => {
       setIsWithdrawing(true);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
 
-      const { data, error } = await supabase.rpc('withdraw_blogger_earnings', {
-        p_user_id: user.id,
-        p_amount: parseFloat(stats.balance)
+      const amount = parseFloat(stats.balance);
+      const payout = await executeCreatorPayout({
+        amount,
+        payoutMethod: 'standard',
+        fee: 0,
       });
 
-      if (error) throw error;
-
-      if (data) {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Alert.alert('Cashout Successful', `Successfully cashed out $${stats.balance.toFixed(2)} settled balance to Twin World Express Gateway!`);
-        setStats(prev => ({ ...prev, balance: 0 }));
-      } else {
-        throw new Error('Transaction failed in secure ledger handshake.');
-      }
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(
+        'Bank payout submitted',
+        payout?.message ||
+          `$${amount.toFixed(2)} is processing via Stripe. Funds typically arrive in 1–3 business days.`
+      );
+      setStats(prev => ({ ...prev, balance: 0 }));
     } catch (err) {
       console.warn('[BloggerDashboard] Payout failed:', err.message);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);

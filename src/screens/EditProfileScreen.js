@@ -229,6 +229,15 @@ const EditProfileScreen = ({ navigation }) => {
   const [isCreator, setIsCreator] = useState(false);
   const [isGamer, setIsGamer] = useState(false);
   const [isBlogger, setIsBlogger] = useState(false);
+  const [followerCount, setFollowerCount] = useState(0);
+  const [pinnedTrackName, setPinnedTrackName] = useState('');
+  const [pinnedTrackArtist, setPinnedTrackArtist] = useState('');
+
+  const FOLLOWER_THRESHOLDS = {
+    ai_tools: { label: 'AI Tools', req: 1000 },
+    feature_me: { label: 'Feature Me AI', req: 5000 },
+    portal_3: { label: 'Portal 3.0', req: 10000 }
+  };
 
   useEffect(() => {
     fetchProfile();
@@ -249,6 +258,9 @@ const EditProfileScreen = ({ navigation }) => {
         setIsCreator(data.is_creator || false);
         setIsGamer(data.is_gamer || false);
         setIsBlogger(data.is_blogger || data.blogger_mode_active || false);
+        setFollowerCount(data.follower_count || 0);
+        setPinnedTrackName(data.pinned_track_name || '');
+        setPinnedTrackArtist(data.pinned_track_artist || '');
       }
     } catch (e) {
       console.error('Profile fetch failed:', e);
@@ -299,6 +311,7 @@ const EditProfileScreen = ({ navigation }) => {
         avatarUrl = pub.publicUrl;
       }
 
+      const isFanVal = !isArtist && !isCreator && !isGamer && !isBlogger;
       const profileData = {
         id: user.id,
         username,
@@ -315,6 +328,10 @@ const EditProfileScreen = ({ navigation }) => {
         gamer_mode_active: isGamer,
         is_blogger: isBlogger,
         blogger_mode_active: isBlogger,
+        is_fan: isFanVal,
+        fan_mode_active: isFanVal,
+        pinned_track_name: pinnedTrackName,
+        pinned_track_artist: pinnedTrackArtist,
         updated_at: new Date(),
       };
 
@@ -448,6 +465,26 @@ const EditProfileScreen = ({ navigation }) => {
             ))}
           </View>
 
+          <Text style={[styles.sectionLabel, { color: '#FBBF24', marginTop: 10 }]}>COMMAND CENTER TRIGGERS</Text>
+          <BlurView intensity={20} tint="light" style={[styles.glassCard, { marginBottom: 20 }]}>
+            <Text style={{ color: '#fff', fontSize: 12, fontWeight: '900', marginBottom: 12 }}>Current Followers: {followerCount.toLocaleString()}</Text>
+            {Object.entries(FOLLOWER_THRESHOLDS).map(([key, item]) => {
+              const progress = Math.min(100, (followerCount / item.req) * 100);
+              const isUnlocked = followerCount >= item.req;
+              return (
+                <View key={key} style={{ marginBottom: 12 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                    <Text style={{ color: isUnlocked ? '#10B981' : 'rgba(255,255,255,0.7)', fontSize: 10, fontWeight: '800' }}>{item.label}</Text>
+                    <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 9, fontWeight: '800' }}>{item.req.toLocaleString()} req.</Text>
+                  </View>
+                  <View style={{ width: '100%', height: 6, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 3, overflow: 'hidden' }}>
+                    <View style={{ width: `${progress}%`, height: '100%', backgroundColor: isUnlocked ? '#10B981' : '#FBBF24' }} />
+                  </View>
+                </View>
+              );
+            })}
+          </BlurView>
+
           <Text style={[styles.sectionLabel, { color: '#00CCFF' }]}>{i18n.t('transmission_bio')}</Text>
           <BlurView intensity={20} tint="light" style={styles.glassCard}>
             <TextInput 
@@ -458,6 +495,31 @@ const EditProfileScreen = ({ navigation }) => {
               placeholderTextColor="rgba(255,255,255,0.3)" 
               multiline 
             />
+          </BlurView>
+
+          <Text style={[styles.sectionLabel, { color: '#00FF99', marginTop: 10 }]}>VIBE TRACK (PINNED)</Text>
+          <BlurView intensity={20} tint="light" style={styles.glassCard}>
+            <View style={styles.inputRow}>
+              <Ionicons name="musical-notes-outline" size={18} color="#00FF99" />
+              <TextInput 
+                style={[styles.input, { color: '#00FF99' }]} 
+                value={pinnedTrackName} 
+                onChangeText={setPinnedTrackName} 
+                placeholder="Track Name" 
+                placeholderTextColor="rgba(255,255,255,0.3)" 
+              />
+            </View>
+            <View style={styles.divider} />
+            <View style={styles.inputRow}>
+              <Ionicons name="person-outline" size={18} color="#00FF99" />
+              <TextInput 
+                style={[styles.input, { color: '#00FF99' }]} 
+                value={pinnedTrackArtist} 
+                onChangeText={setPinnedTrackArtist} 
+                placeholder="Artist" 
+                placeholderTextColor="rgba(255,255,255,0.3)" 
+              />
+            </View>
           </BlurView>
 
           <Text style={[styles.sectionLabel, { color: '#FF3399' }]}>{i18n.t('aura_frequency')}</Text>

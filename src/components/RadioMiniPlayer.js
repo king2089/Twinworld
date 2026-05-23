@@ -21,8 +21,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { useRadioStore } from '../store/useRadioStore';
 
-// Tab bar height is 70px (as defined in AppNavigator tabBarWrapperV2)
-const TAB_BAR_HEIGHT = 70;
+import {
+  getMainTabBarBottom,
+  MAIN_TAB_BAR_HEIGHT,
+} from '../constants/mainTabBar';
+
+const TAB_BAR_HEIGHT = MAIN_TAB_BAR_HEIGHT;
 // Mini-player height
 const PLAYER_HEIGHT = 62;
 // Gap between tab bar and player
@@ -95,7 +99,7 @@ const RadioMiniPlayer = ({ navigation }) => {
   if (!activeTrack) return null;
 
   // Position: sit just above the tab bar, accounting for safe area bottom
-  const bottomPosition = insets.bottom + TAB_BAR_HEIGHT + PLAYER_GAP;
+  const bottomPosition = getMainTabBarBottom(insets) + TAB_BAR_HEIGHT + PLAYER_GAP;
 
   return (
     <Animated.View

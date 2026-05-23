@@ -1,11 +1,12 @@
 import i18n from '../i18n';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { 
   View, 
   Text, 
   StyleSheet, 
   Dimensions, 
   TouchableOpacity, 
+  TouchableWithoutFeedback,
   ScrollView, 
   Animated, 
   StatusBar,
@@ -13,7 +14,9 @@ import {
   Platform,
   Alert,
   Modal,
-  TextInput
+  TextInput,
+  KeyboardAvoidingView,
+  Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -27,13 +30,54 @@ import { useCreatorStore } from '../store/useCreatorStore';
 import { usePerformance } from '../hooks/usePerformance';
 import { useAudioPlayer } from 'expo-audio';
 import { twinAIService } from '../services/twinAIService';
-import { supabase } from '../utils/supabase';
 import { useWalletStore } from '../store/useWalletStore';
-import Svg, { Path, LinearGradient as SvgGradient, Stop, Defs } from 'react-native-svg';
-import VirtualDebitCard from '../components/VirtualDebitCard';
+import { normalizePayoutRow } from '../utils/walletLedger';
+import PayoutPortalCard from '../components/PayoutPortalCard';
+import { getPayoutPortalStatus } from '../utils/payoutPortalStatus';
+import { isStripeCashOutReady } from '../utils/stripePayoutReady';
+import {
+  PAYOUT_METHODS,
+  calculateWithdrawTotals,
+  isInstantPayFree,
+  INSTANT_PAY_FEE_USD,
+} from '../utils/withdrawPayout';
 import StakingModal from '../components/StakingModal';
+import { supabase } from '../utils/supabase';
+import {
+  openStripeConnectOnboarding,
+  refreshStripeConnectStatus,
+  getStripePayoutBlockReason,
+} from '../services/stripeConnectService';
+import { SYSTEM_SETTINGS } from '../config/systemSettings';
 
 const { width } = Dimensions.get('window');
+const COIN_PRESET_CHIP_WIDTH = 92;
+
+const WalletFormModal = ({ visible, onClose, children }) => (
+  <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <KeyboardAvoidingView
+      style={styles.modalKeyboardRoot}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+    >
+      <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+        <View style={styles.modalOverlayScroll}>
+          <ScrollView
+            contentContainerStyle={styles.modalScrollContent}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            showsVerticalScrollIndicator
+            bounces={false}
+          >
+            <TouchableWithoutFeedback accessible={false}>
+              <View style={styles.swapContent}>{children}</View>
+            </TouchableWithoutFeedback>
+          </ScrollView>
+        </View>
+      </TouchableWithoutFeedback>
+    </KeyboardAvoidingView>
+  </Modal>
+);
 
 const WalletScreen = ({ navigation }) => {
   const { vibe } = useTheme();
@@ -52,20 +96,19 @@ const WalletScreen = ({ navigation }) => {
   const coins = useWalletStore(state => state?.coins ?? 0);
   const earnings = useWalletStore(state => state?.earnings ?? 0);
   const hubEarnings = useWalletStore(state => state?.hubEarnings ?? 0);
-  const twinCard = useWalletStore(state => state?.twinCard);
-  
   const fetchWallet = useWalletStore(state => state?.fetchWallet);
-  const transactions = useWalletStore(state => state?.transactions ?? []);
+  const refreshWallet = useWalletStore(state => state?.refreshWallet);
+  const subscribeToWalletSync = useWalletStore(state => state?.subscribeToWalletSync);
+  const ledgerFeed = useWalletStore(state => state?.ledgerFeed ?? []);
+  const riskLevel = useWalletStore(state => state?.riskLevel ?? 0);
   const stakedAssets = useWalletStore(state => state?.stakedAssets ?? []);
   const socialCreditScore = useWalletStore(state => state?.socialCreditScore ?? 750);
   
   const swapTwinCredits = useWalletStore(state => state?.swapTwinCredits);
-  const withdrawTwinCredits = useWalletStore(state => state?.withdrawTwinCredits);
   const boostTwinCredits = useWalletStore(state => state?.boostTwinCredits);
   const withdrawEarnings = useWalletStore(state => state?.withdrawEarnings);
   const claimHubEarnings = useWalletStore(state => state?.claimHubEarnings);
-  const applyForTwinCard = useWalletStore(state => state?.applyForTwinCard);
-  const toggleCardFreezeState = useWalletStore(state => state?.toggleCardFreezeState);
+  const syncProfileData = useAuthStore(state => state?.syncProfileData);
   
   const walletLoading = useWalletStore(state => state?.loading ?? false);
   const loading = creatorLoading || walletLoading;
@@ -100,7 +143,10 @@ const WalletScreen = ({ navigation }) => {
   
   const [withdrawModalVisible, setWithdrawModalVisible] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawMethod, setWithdrawMethod] = useState(PAYOUT_METHODS.STANDARD);
   const [stakingVisible, setStakingVisible] = useState(false);
+  const [activeSwapPreset, setActiveSwapPreset] = useState(0);
+  const swapPresetScrollRef = useRef(null);
 
   useEffect(() => {
     Animated.parallel([
@@ -109,32 +155,42 @@ const WalletScreen = ({ navigation }) => {
     ]).start();
   }, []);
 
+  const payoutPortal = useMemo(() => getPayoutPortalStatus(profile), [profile]);
+  const isOwner = useMemo(() => {
+    return profile?.username?.toLowerCase() === 'kendall' ||
+           user?.id === SYSTEM_SETTINGS?.OWNER_ID ||
+           user?.id === '6c845bf5-cccf-4f3e-a155-8b8c60cab073';
+  }, [profile?.username, user?.id]);
+  const ownerInstantPayFree = isInstantPayFree(user?.id) || isOwner;
+  const withdrawTotals = useMemo(() => {
+    const amt = parseFloat(withdrawAmount);
+    if (isNaN(amt) || amt <= 0) return null;
+    return calculateWithdrawTotals(amt, withdrawMethod, user?.id);
+  }, [withdrawAmount, withdrawMethod, user?.id]);
+
+  const syncWalletData = useCallback(async () => {
+    if (!user?.id) return;
+    await Promise.all([
+      fetchWallet(user.id),
+      fetchMonetizationData(user.id),
+      refreshStripeConnectStatus(user.id),
+    ]);
+  }, [user?.id]);
+
   useEffect(() => {
     if (!user?.id) return;
-    fetchWallet(user.id);
-    fetchMonetizationData(user.id);
-    
-    // Postgres sync listener for wallet updates
-    const channelName = `wallet_sync_v2:${user.id}:${Math.random().toString(36).substring(2, 10)}`;
-    const channel = supabase
-      .channel(channelName)
-      .on('postgres_changes', { 
-        event: '*', 
-        schema: 'public', 
-        table: 'wallet_transactions',
-        filter: `user_id=eq.${user.id}`
-      }, () => {
-        fetchWallet(user.id);
-        fetchMonetizationData(user.id);
-        triggerBalanceToast();
-      })
-      .subscribe();
+    syncWalletData();
+
+    const sub = subscribeToWalletSync(user.id, async () => {
+      await syncWalletData();
+      triggerBalanceToast();
+    });
 
     return () => {
-      supabase.removeChannel(channel);
+      sub?.unsubscribe?.();
       if (typingTimer.current) clearInterval(typingTimer.current);
     };
-  }, [user?.id]);
+  }, [user?.id, syncWalletData]);
 
   const typeText = (text) => {
     if (typingTimer.current) clearInterval(typingTimer.current);
@@ -186,9 +242,40 @@ const WalletScreen = ({ navigation }) => {
     return null;
   };
 
+  const isActionBlocked = riskScore > 7 || riskLevel >= 8;
+
+  const swapPresets = useMemo(() => {
+    if (!coins || coins < 500) {
+      return [{ label: 'MIN', value: 500 }];
+    }
+    const unique = new Map();
+    [
+      { label: '500', value: 500 },
+      { label: '25%', value: Math.max(500, Math.floor(coins * 0.25)) },
+      { label: '50%', value: Math.max(500, Math.floor(coins / 2)) },
+      { label: '75%', value: Math.max(500, Math.floor(coins * 0.75)) },
+      { label: 'MAX', value: coins },
+    ].forEach((p) => unique.set(p.value, p));
+    return Array.from(unique.values());
+  }, [coins]);
+
+  const selectSwapPreset = (index, value) => {
+    setActiveSwapPreset(index);
+    setCustomSwapAmount(String(value));
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    swapPresetScrollRef.current?.scrollTo({
+      x: index * COIN_PRESET_CHIP_WIDTH,
+      animated: true,
+    });
+  };
+
   const handleSwap = async () => {
     const amt = parseInt(customSwapAmount, 10);
     if (isNaN(amt) || amt < 500 || amt > coins) return;
+    if (isActionBlocked) {
+      Alert.alert('SENTINEL LOCK', 'This node is under elevated risk review. Try again shortly.');
+      return;
+    }
 
     setSwapModalVisible(false);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
@@ -214,10 +301,14 @@ const WalletScreen = ({ navigation }) => {
 
       const usdValue = amt * 0.01;
       await swapTwinCredits(user.id, amt, usdValue);
+      await fetchWallet(user.id);
       setVerifying(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       if (successPlayer && flags.dimensional_hum) successPlayer.play();
-      Alert.alert("SWAP COMPLETE", `Successfully converted ${amt.toLocaleString()} TC into $${usdValue.toFixed(2)} USD.`);
+      Alert.alert(
+        'SWAP COMPLETE',
+        `Converted ${amt.toLocaleString()} TC into $${usdValue.toFixed(2)} USD in your wallet. Check settled earnings above.`
+      );
       triggerBalanceToast();
     } catch (err) {
       setVerifying(false);
@@ -226,15 +317,106 @@ const WalletScreen = ({ navigation }) => {
     }
   };
 
+  const alertStripePayoutRequired = (syncResult) => {
+    const latestProfile = useAuthStore.getState().profile;
+    const block = getStripePayoutBlockReason(latestProfile, syncResult);
+    const messages = {
+      not_linked: 'Link Stripe Connect to enable cash outs to your bank.',
+      onboarding_incomplete: 'Finish bank and identity steps in Stripe, then tap Sync payout status.',
+      requirements_due: 'Stripe still needs more information before payouts can go live. Open Stripe to complete the form.',
+      pending_verification: 'Stripe is verifying your details. This can take a few minutes — tap Sync payout status to refresh.',
+      stripe_review: 'Stripe received your info and is enabling payouts. Tap Sync payout status in a moment.',
+    };
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    Alert.alert('STRIPE PAYOUT REQUIRED', messages[block] || messages.onboarding_incomplete, [
+      { text: 'CANCEL', style: 'cancel' },
+      {
+        text: 'SYNC STATUS',
+        onPress: async () => {
+          const data = await refreshStripeConnectStatus(user?.id);
+          const latest = useAuthStore.getState().profile;
+          if (isStripeCashOutReady(latest) || data?.stripe_details_submitted || data?.payouts_enabled) {
+            Alert.alert('Ready to cash out', 'Your payout status is updated. Try Withdraw again.');
+            setWithdrawModalVisible(true);
+          } else {
+            alertStripePayoutRequired(data);
+          }
+        },
+      },
+      {
+        text: 'OPEN STRIPE',
+        onPress: async () => {
+          await openStripeConnectOnboarding();
+        },
+      },
+    ]);
+  };
+
+  const openWithdrawFlow = async () => {
+    if (isActionBlocked) {
+      Alert.alert('SENTINEL LOCK', 'Withdrawals are paused while your node is under risk review.');
+      return;
+    }
+    setVerifying(true);
+    const syncResult = await refreshStripeConnectStatus(user?.id);
+    setVerifying(false);
+    const latestProfile = useAuthStore.getState().profile;
+    const canCashOut =
+      isStripeCashOutReady(latestProfile) ||
+      syncResult?.stripe_details_submitted ||
+      syncResult?.payouts_enabled;
+    if (!canCashOut) {
+      setWithdrawModalVisible(false);
+      alertStripePayoutRequired(syncResult);
+      return;
+    }
+    setWithdrawModalVisible(true);
+  };
+
+  const handleSyncPayoutStatus = async () => {
+    if (!user?.id) return;
+    setVerifying(true);
+    const data = await refreshStripeConnectStatus(user.id);
+    setVerifying(false);
+    const latest = useAuthStore.getState().profile;
+    if (isStripeCashOutReady(latest)) {
+      Alert.alert(
+        latest?.payouts_enabled ? 'Payouts active' : 'Ready to cash out',
+        latest?.payouts_enabled
+          ? 'Stripe payouts are fully enabled.'
+          : 'Onboarding is complete. You can use Withdraw and Instant Pay now.'
+      );
+    } else {
+      Alert.alert(
+        'Still pending on Stripe',
+        data?.currently_due?.length
+          ? 'Stripe still needs more info. Tap Complete Stripe setup to finish the form.'
+          : 'Open Stripe and finish bank verification, then sync again.'
+      );
+    }
+  };
+
   // 2. Withdrawal Actions
   const handleWithdraw = async () => {
-    if (twinCard && twinCard.status === 'FROZEN') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("TRANSMISSION LOCKED", "Your virtual card is frozen. Please unfreeze it to cash out.");
+    if (isActionBlocked) {
+      Alert.alert('SENTINEL LOCK', 'Withdrawals are paused while your node is under risk review.');
+      return;
+    }
+    setVerifying(true);
+    const syncResult = await refreshStripeConnectStatus(user?.id);
+    setVerifying(false);
+    const latestProfile = useAuthStore.getState().profile;
+    const canCashOut =
+      isStripeCashOutReady(latestProfile) ||
+      syncResult?.stripe_details_submitted ||
+      syncResult?.payouts_enabled;
+    if (!canCashOut) {
+      setWithdrawModalVisible(false);
+      alertStripePayoutRequired(syncResult);
       return;
     }
 
-    if (!bankAccount) {
+    if (!bankAccount && !profile?.stripe_connect_id) {
       setWithdrawModalVisible(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert(
@@ -255,9 +437,15 @@ const WalletScreen = ({ navigation }) => {
       return;
     }
 
-    if (amt > earnings) {
+    const totals = calculateWithdrawTotals(amt, withdrawMethod, user.id);
+    if (totals.totalDebit > earnings) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("INSUFFICIENT BALANCE", `Available cash: $${earnings.toFixed(2)}.`);
+      const feeNote =
+        totals.fee > 0 ? ` (includes $${totals.fee.toFixed(2)} instant pay fee)` : '';
+      Alert.alert(
+        'INSUFFICIENT BALANCE',
+        `Available: $${earnings.toFixed(2)}. Total needed: $${totals.totalDebit.toFixed(2)}${feeNote}.`
+      );
       return;
     }
 
@@ -271,7 +459,7 @@ const WalletScreen = ({ navigation }) => {
 
       if (hasHardware && isEnrolled) {
         const auth = await LocalAuthentication.authenticateAsync({
-          promptMessage: `AUTHORIZE WITHDRAWAL OF $${amt.toFixed(2)}`,
+          promptMessage: `AUTHORIZE $${totals.totalDebit.toFixed(2)} CASH OUT`,
           fallbackLabel: 'USE PASSCODE',
           disableDeviceFallback: false,
         });
@@ -283,12 +471,24 @@ const WalletScreen = ({ navigation }) => {
         }
       }
 
-      await withdrawEarnings(user.id, amt);
+      const result = await withdrawEarnings(user.id, amt, { method: withdrawMethod });
       setVerifying(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       if (successPlayer && flags.dimensional_hum) successPlayer.play();
-      Alert.alert("WITHDRAWAL INITIATED", `Successfully initiated withdrawal of $${amt.toFixed(2)} to linked bank account.`);
+      const feeNote =
+        result?.fee > 0 ? ` App fee: $${result.fee.toFixed(2)}.` : result?.feeWaived ? ' App fee waived.' : '';
+      const successTitle =
+        withdrawMethod === PAYOUT_METHODS.INSTANT
+          ? 'INSTANT PAY SUBMITTED'
+          : 'BANK PAYOUT SUBMITTED';
+      const successBody =
+        result?.message ||
+        (withdrawMethod === PAYOUT_METHODS.INSTANT
+          ? `$${amt.toFixed(2)} is processing via Stripe Instant Pay.${feeNote} Bank deposits usually arrive within minutes when supported.`
+          : `$${amt.toFixed(2)} is processing via Stripe.${feeNote} Standard payouts typically arrive in 1–3 business days.`);
+      Alert.alert(successTitle, successBody);
       setWithdrawAmount('');
+      setWithdrawMethod(PAYOUT_METHODS.STANDARD);
       triggerBalanceToast();
     } catch (err) {
       setVerifying(false);
@@ -333,12 +533,10 @@ const WalletScreen = ({ navigation }) => {
 
   // 4. Claim Hub Instant Pay
   const handleClaimHubInstantPay = async () => {
-    if (twinCard && twinCard.status === 'FROZEN') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("TRANSMISSION LOCKED", "Your card is frozen. Please unfreeze it to sweep earnings.");
+    if (isActionBlocked) {
+      Alert.alert('SENTINEL LOCK', 'Claims are paused while your node is under risk review.');
       return;
     }
-
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setVerifying(true);
 
@@ -372,59 +570,48 @@ const WalletScreen = ({ navigation }) => {
     }
   };
 
-  // Map and unify transaction feeds
-  const combinedFeed = [
-    ...transactions.map(tx => ({
-      id: tx.id,
-      type: tx.type,
-      amount: tx.amount,
-      description: tx.description || 'Ledger Synced',
-      created_at: tx.created_at,
-      isUSD: false
-    })),
-    ...payoutHistory.map(py => ({
-      id: py.id,
-      type: 'WITHDRAWAL',
-      amount: py.amount,
-      description: `Direct payout to destination`,
-      created_at: py.created_at,
-      isUSD: true,
-      status: py.status
-    }))
-  ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  const combinedFeed = useMemo(() => {
+    const payoutItems = payoutHistory.map(normalizePayoutRow);
+    const seen = new Set(ledgerFeed.map((item) => item.id));
+    const merged = [
+      ...ledgerFeed,
+      ...payoutItems.filter((item) => !seen.has(item.id)),
+    ];
+    return merged.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }, [ledgerFeed, payoutHistory]);
 
   const renderTxItem = (item, index) => {
     const isUSD = item.isUSD;
     const dateStr = new Date(item.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     
     let iconName = 'plus-circle-outline';
-    let iconColor = '#00FFCC';
+    let iconColor = '#EC4899'; // Pink
     let typeLabel = 'DEPOSIT';
 
     if (item.type === 'SPEND') {
       iconName = 'minus-circle-outline';
-      iconColor = '#FF8800';
+      iconColor = '#FBBF24'; // Yellow
       typeLabel = 'SPEND';
     } else if (item.type === 'WITHDRAWAL') {
       iconName = 'bank-transfer-out';
-      iconColor = '#FF3399';
+      iconColor = '#A855F7'; // Purple
       typeLabel = 'WITHDRAWAL';
     } else if (item.type === 'SWAP') {
       iconName = 'swap-horizontal';
-      iconColor = '#00CCFF';
+      iconColor = '#FBBF24'; // Yellow
       typeLabel = 'CONVERSION';
     } else if (item.type === 'BOOST') {
       iconName = 'rocket-launch';
-      iconColor = '#FFD700';
+      iconColor = '#EC4899'; // Pink
       typeLabel = 'BOOST';
     } else if (item.type === 'REWARD') {
       iconName = 'gift-outline';
-      iconColor = '#8B5CF6';
+      iconColor = '#A855F7'; // Purple
       typeLabel = 'REWARD';
     }
 
     return (
-      <BlurView key={index} intensity={15} tint="dark" style={styles.txItem}>
+      <BlurView key={index} intensity={25} tint="dark" style={styles.txItem}>
         <View style={[styles.txIcon, { backgroundColor: iconColor + '22' }]}>
           <MaterialCommunityIcons name={iconName} size={20} color={iconColor} />
         </View>
@@ -433,13 +620,16 @@ const WalletScreen = ({ navigation }) => {
           <Text style={styles.txTime}>{dateStr}</Text>
         </View>
         <View style={{ alignItems: 'flex-end' }}>
-          <Text style={[styles.txAmount, { color: isUSD ? '#FF3399' : '#00FFCC' }]}>
-            {isUSD 
-              ? `-$${item.amount.toFixed(2)} USD` 
-              : item.amount > 0 
-                ? `+${item.amount.toLocaleString()} TC` 
-                : `${item.amount.toLocaleString()} TC`
-            }
+          <Text style={[styles.txAmount, { color: isUSD ? '#A855F7' : '#EC4899' }]}>
+            {isUSD
+              ? `-$${item.amount.toFixed(2)} USD`
+              : item.signedAmount !== undefined
+                ? item.signedAmount >= 0
+                  ? `+${Math.abs(item.signedAmount).toLocaleString()} TC`
+                  : `-${Math.abs(item.signedAmount).toLocaleString()} TC`
+                : item.type === 'SPEND'
+                  ? `-${Math.abs(item.amount).toLocaleString()} TC`
+                  : `+${Math.abs(item.amount).toLocaleString()} TC`}
           </Text>
           {isUSD && (
             <Text style={styles.txStatusText}>
@@ -452,128 +642,212 @@ const WalletScreen = ({ navigation }) => {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: '#000' }]}>
+    <View style={[styles.container, { backgroundColor: '#1A0B2E' }]}>
       <StatusBar barStyle="light-content" />
-      <LinearGradient colors={['#090514', '#040209']} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={['#2A0845', '#1A0B2E', '#0D041A']} style={StyleSheet.absoluteFill} />
+
+      <View style={[styles.bgBlob, { backgroundColor: '#EC4899', top: -50, left: -50 }]} />
+      <View style={[styles.bgBlob, { backgroundColor: '#A855F7', top: 200, right: -100 }]} />
+      <View style={[styles.bgBlob, { backgroundColor: '#FBBF24', bottom: -50, left: 100 }]} />
 
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
             <Ionicons name="chevron-back" size={24} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>{`NEURAL LEDGER `}<Text style={{ color: '#FF3399' }}>{i18n.t('v2_0_0')}</Text></Text>
-          <TouchableOpacity style={styles.headerAction} onPress={() => fetchWallet(user?.id)}>
-            <Ionicons name="refresh" size={20} color="#FF3399" />
-          </TouchableOpacity>
+          <Text style={styles.headerTitle}>{`NEURAL LEDGER `}<Text style={{ color: '#FBBF24' }}>{i18n.t('v2_0_0', { defaultValue: 'v2.0' })}</Text></Text>
+          <View style={styles.headerActions}>
+            {isOwner && (
+              <TouchableOpacity 
+                style={[styles.headerAction, { borderColor: 'rgba(255,0,0,0.3)' }]} 
+                onPress={() => {
+                  Alert.alert("OWNER MATRIX: RESET WALLET", "Reset all coins and earnings to 0?", [
+                    { text: "CANCEL", style: "cancel" },
+                    { text: "RESET", onPress: async () => {
+                        setVerifying(true);
+                        try {
+                          await supabase.from('profiles').update({ coins: 0, earnings: 0 }).eq('id', user?.id);
+                          await supabase.from('blogger_stats').update({ current_balance: 0 }).eq('user_id', user?.id);
+                          await refreshWallet(user?.id);
+                          setVerifying(false);
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                          Alert.alert("RESET SUCCESS", "Your wallet balance is now $0.");
+                        } catch (e) {
+                          setVerifying(false);
+                          Alert.alert("ERROR", e.message);
+                        }
+                    }}
+                  ])
+                }}
+              >
+                <Ionicons name="warning-outline" size={20} color="#FF453A" />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={styles.headerAction} onPress={() => navigation.navigate('WalletHistory')}>
+              <Ionicons name="list-outline" size={20} color="#fff" />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.headerAction} onPress={() => refreshWallet(user?.id)}>
+              <Ionicons name="refresh" size={20} color="#FBBF24" />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {showBalanceUpdate && (
           <Animated.View style={[styles.updateToast, { opacity: updateAnim, transform: [{ translateY: updateAnim.interpolate({ inputRange: [0, 1], outputRange: [-20, 0] }) }] }]}>
-            <BlurView intensity={80} tint="light" style={styles.updateToastBlur}>
-              <LinearGradient colors={['#FF3399', '#00CCFF']} start={{x:0,y:0}} end={{x:1,y:1}} style={styles.updateToastIcon}>
+            <BlurView intensity={40} tint="light" style={styles.updateToastBlur}>
+              <LinearGradient colors={['#EC4899', '#A855F7']} start={{x:0,y:0}} end={{x:1,y:1}} style={styles.updateToastIcon}>
                 <Ionicons name="sparkles" size={14} color="#fff" />
               </LinearGradient>
-              <Text style={styles.updateToastText}>{i18n.t('neural_balances_synchronized')}</Text>
+              <Text style={styles.updateToastText}>{i18n.t('neural_balances_synchronized', { defaultValue: 'Balances Synced' })}</Text>
             </BlurView>
           </Animated.View>
         )}
 
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          
-          {/* Credit Card Portal */}
-          <VirtualDebitCard 
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          <View style={styles.heroSection}>
+            <BlurView intensity={30} tint="dark" style={styles.heroCard}>
+               <LinearGradient colors={['rgba(236, 72, 153, 0.1)', 'rgba(168, 85, 247, 0.1)']} style={StyleSheet.absoluteFill} />
+               <View style={styles.heroHeader}>
+                 <Text style={styles.heroLabel}>Total Asset Value</Text>
+                 <MaterialCommunityIcons name="shield-check" size={16} color="#A855F7" />
+               </View>
+               <View style={styles.heroBalanceRow}>
+                 <Text style={styles.heroValue}>${(earnings + (coins * 0.01)).toFixed(2)}</Text>
+                 <Text style={styles.heroCurrency}>USD</Text>
+               </View>
+
+               <View style={styles.heroDivider} />
+
+               <View style={styles.subBalances}>
+                  <View style={styles.subBalanceItem}>
+                     <Text style={styles.subBalanceLabel}>Settled Cash</Text>
+                     <Text style={styles.subBalanceValue}>${earnings.toFixed(2)}</Text>
+                  </View>
+                  <View style={styles.subBalanceItem}>
+                     <Text style={styles.subBalanceLabel}>TwinCredits</Text>
+                     <Text style={[styles.subBalanceValue, { color: '#FBBF24' }]}>{coins.toLocaleString()} TC</Text>
+                  </View>
+               </View>
+            </BlurView>
+          </View>
+
+          <View style={styles.primaryActionsRow}>
+            <TouchableOpacity style={styles.primaryActionBtn} onPress={openWithdrawFlow}>
+               <LinearGradient colors={['#A855F7', '#EC4899']} style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:1}} />
+               <MaterialCommunityIcons name="bank-transfer-out" size={20} color="#fff" />
+               <Text style={styles.primaryActionText}>{i18n.t('withdraw', { defaultValue: 'Withdraw' })}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity 
+              style={styles.primaryActionBtn}
+              onPress={() => {
+                setActiveSwapPreset(0);
+                setCustomSwapAmount(String(swapPresets[0]?.value ?? 500));
+                setSwapModalVisible(true);
+              }}
+            >
+               <LinearGradient colors={['#FBBF24', '#F59E0B']} style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:1}} />
+               <MaterialCommunityIcons name="swap-horizontal" size={20} color="#000" />
+               <Text style={[styles.primaryActionText, { color: '#000' }]}>{i18n.t('swap_tc', { defaultValue: 'Swap TC' })}</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.primaryActionBtnTertiary} onPress={() => navigation.navigate('CoinStore')}>
+               <BlurView intensity={20} tint="light" style={StyleSheet.absoluteFill} />
+               <Ionicons name="add-circle" size={20} color="#FBBF24" />
+               <Text style={styles.primaryActionTextTertiary}>Buy TC</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.secondaryActionsRow}>
+             <TouchableOpacity style={styles.secondaryActionBtn} onPress={handleBoost}>
+               <BlurView intensity={20} tint="dark" style={styles.secondaryActionBlur}>
+                 <MaterialCommunityIcons name="rocket-launch" size={22} color="#EC4899" />
+                 <Text style={styles.secondaryActionText}>Boost</Text>
+               </BlurView>
+             </TouchableOpacity>
+
+             <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => setStakingVisible(true)}>
+               <BlurView intensity={20} tint="dark" style={styles.secondaryActionBlur}>
+                 <MaterialCommunityIcons name="molecule" size={22} color="#A855F7" />
+                 <Text style={styles.secondaryActionText}>Stake</Text>
+               </BlurView>
+             </TouchableOpacity>
+          </View>
+
+          <View style={styles.statusRow}>
+             <View style={[styles.statusPill, isActionBlocked && styles.statusPillAlert]}>
+               <MaterialCommunityIcons
+                 name={isActionBlocked ? 'shield-alert' : 'shield-check'}
+                 size={16}
+                 color={isActionBlocked ? '#FF453A' : '#A855F7'}
+               />
+               <Text style={[styles.statusText, isActionBlocked && { color: '#FF453A' }]}>
+                 {isActionBlocked ? `Sentinel Risk ${Math.max(riskScore, riskLevel)}/10` : 'Sentinel Secured'}
+               </Text>
+             </View>
+
+             <View style={styles.statusPill}>
+               <Text style={styles.statusLabel}>Resonance:</Text>
+               <Text style={[styles.statusValue, { color: '#FBBF24' }]}>{socialCreditScore}</Text>
+             </View>
+          </View>
+
+          <PayoutPortalCard
             balance={earnings.toFixed(2)}
-            cardHolder={profile?.username || 'NEURAL CITIZEN'}
-            twinCard={twinCard}
-            onFreezeToggle={async (nextState) => {
-              if (twinCard) {
-                await toggleCardFreezeState(user.id, twinCard.id, nextState);
+            cardHolder={(profile?.full_name || profile?.username || 'CREATOR').toUpperCase()}
+            payoutStatus={payoutPortal}
+            onSyncPress={handleSyncPayoutStatus}
+            onPrimaryAction={async () => {
+              if (payoutPortal?.status === 'ready' || payoutPortal?.canCashOut) {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                await openWithdrawFlow();
+                return;
+              }
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+              const result = await openStripeConnectOnboarding();
+              if (!result.success && !result.cancelled) {
+                Alert.alert(
+                  'Stripe Connect',
+                  result.error || 'Could not open Stripe onboarding.',
+                  [{ text: 'OPEN SETUP', onPress: () => navigation.navigate('ConnectBank') }]
+                );
               }
             }}
-            onApply={async (holder, limit) => {
-              await applyForTwinCard(user.id, holder, limit);
+            onViewLedger={() => navigation.navigate('WalletHistory')}
+            customTheme={{
+              primary: '#A855F7',
+              accent: '#FBBF24'
             }}
           />
 
-          <TouchableOpacity 
-            style={styles.connectBankLink}
-            onPress={() => navigation.navigate('ConnectBank')}
-          >
-            <LinearGradient
-              colors={['rgba(255, 51, 153, 0.1)', 'rgba(59, 130, 246, 0.1)']}
-              start={{x: 0, y: 0}}
-              end={{x: 1, y: 0}}
-              style={styles.connectBankGradient}
-            >
-              <MaterialCommunityIcons name="bank-plus" size={18} color="#FF3399" />
-              <Text style={styles.connectBankLinkText}>{i18n.t('link_external_bank_stripe')}</Text>
-              <Ionicons name="chevron-forward" size={14} color="rgba(255,255,255,0.3)" />
-            </LinearGradient>
-          </TouchableOpacity>
-
-          {/* Social Credit bar */}
-          <View style={styles.creditRow}>
-             <View style={styles.creditInfo}>
-                <Text style={styles.creditLabel}>{i18n.t('financial_resonance')}</Text>
-                <Text style={[styles.creditValue, { color: '#FF3399' }]}>{socialCreditScore}</Text>
-             </View>
-             <View style={styles.creditBarContainer}>
-                <View style={[styles.creditBar, { width: `${(socialCreditScore / 1000) * 100}%`, backgroundColor: '#FF3399' }]} />
-             </View>
-          </View>
-
-          {/* Dual Balance Card Display Grid */}
-          <View style={styles.dualBalancesGrid}>
-            <BlurView intensity={20} tint="dark" style={styles.balanceNodeCard}>
-              <LinearGradient colors={['rgba(0, 229, 255, 0.1)', 'transparent']} style={StyleSheet.absoluteFill} />
-              <Text style={styles.nodeLabel}>{i18n.t('usd_earnings')}</Text>
-              <Text style={styles.nodeValue}>${earnings.toFixed(2)}</Text>
-              <Text style={styles.nodeSubText}>{i18n.t('settled_cashout_ready')}</Text>
-            </BlurView>
-
-            <BlurView intensity={20} tint="dark" style={[styles.balanceNodeCard, { borderColor: '#FF3399' }]}>
-              <LinearGradient colors={['rgba(255, 51, 153, 0.1)', 'transparent']} style={StyleSheet.absoluteFill} />
-              <Text style={styles.nodeLabel}>{i18n.t('twincredits')}</Text>
-              <Text style={[styles.nodeValue, { color: '#FF3399' }]}>{coins.toLocaleString()} TC</Text>
-              <Text style={[styles.nodeSubText, { color: 'rgba(255,255,255,0.4)' }]}>
-                Est. <Text style={{ color: '#FF3399', fontWeight: '800' }}>${(coins * 0.01).toFixed(2)}</Text> USD
-              </Text>
-            </BlurView>
-          </View>
-
-          {/* Unclaimed Hub Earnings Portal */}
           {hubEarnings > 0 && (
             <View style={styles.hubPayoutContainer}>
               <BlurView intensity={30} tint="dark" style={styles.hubPayoutCard}>
                 <LinearGradient
-                  colors={['rgba(255, 51, 153, 0.15)', 'rgba(0, 204, 255, 0.15)']}
+                  colors={['rgba(236, 72, 153, 0.15)', 'rgba(251, 191, 36, 0.1)']}
                   start={{x: 0, y: 0}}
                   end={{x: 1, y: 1}}
                   style={StyleSheet.absoluteFill}
                 />
                 <View style={styles.hubPayoutHeader}>
                   <View style={styles.hubPayoutBadge}>
-                    <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FF3399" />
-                    <Text style={styles.hubPayoutBadgeText}>{i18n.t('hub_instant_pay_active')}</Text>
+                     <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FBBF24" />
+                     <Text style={[styles.hubPayoutBadgeText, { color: '#FBBF24' }]}>Hub Instant Pay</Text>
                   </View>
-                  <Text style={styles.hubPayoutPercent}>{i18n.t('5_ad_revenue_tips')}</Text>
                 </View>
                 <View style={styles.hubPayoutBody}>
                   <View>
-                    <Text style={styles.hubPayoutLabel}>{i18n.t('unclaimed_hub_earnings')}</Text>
+                    <Text style={styles.hubPayoutLabel}>Unclaimed</Text>
                     <Text style={styles.hubPayoutValue}>${hubEarnings.toFixed(2)}</Text>
                   </View>
-                  <TouchableOpacity 
-                    style={styles.claimInstantPayBtn}
-                    onPress={handleClaimHubInstantPay}
-                  >
-                    <LinearGradient
-                      colors={['#FF3399', '#00CCFF']}
-                      start={{x: 0, y: 0}}
-                      end={{x: 1, y: 0}}
-                      style={styles.claimInstantPayGradient}
-                    >
-                      <Text style={styles.claimInstantPayBtnText}>{i18n.t('claim_instant_pay')}</Text>
+                  <TouchableOpacity style={styles.claimInstantPayBtn} onPress={handleClaimHubInstantPay}>
+                    <LinearGradient colors={['#FBBF24', '#F59E0B']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.claimInstantPayGradient}>
+                      <Text style={[styles.claimInstantPayBtnText, { color: '#000' }]}>CLAIM</Text>
                       <Ionicons name="sparkles" size={14} color="#000" />
                     </LinearGradient>
                   </TouchableOpacity>
@@ -582,45 +856,9 @@ const WalletScreen = ({ navigation }) => {
             </View>
           )}
 
-          {/* Unified Actions Grid */}
-          <View style={styles.actionsGrid}>
-            <TouchableOpacity style={styles.actionBtn} onPress={() => setWithdrawModalVisible(true)}>
-              <BlurView intensity={25} tint="dark" style={styles.actionBtnBlur}>
-                <LinearGradient colors={['rgba(255, 51, 153, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
-                <MaterialCommunityIcons name="bank-transfer-out" size={24} color="#FF3399" />
-                <Text style={styles.actionBtnLabel}>{i18n.t('withdraw')}</Text>
-              </BlurView>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.actionBtn} onPress={() => setSwapModalVisible(true)}>
-              <BlurView intensity={25} tint="dark" style={styles.actionBtnBlur}>
-                <LinearGradient colors={['rgba(0, 204, 255, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
-                <MaterialCommunityIcons name="swap-horizontal" size={24} color="#00CCFF" />
-                <Text style={styles.actionBtnLabel}>{i18n.t('swap_tc')}</Text>
-              </BlurView>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.actionBtn} onPress={handleBoost}>
-              <BlurView intensity={25} tint="dark" style={styles.actionBtnBlur}>
-                <LinearGradient colors={['rgba(255, 215, 0, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
-                <MaterialCommunityIcons name="rocket-launch" size={24} color="#FFD700" />
-                <Text style={styles.actionBtnLabel}>{i18n.t('neural_boost')}</Text>
-              </BlurView>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.actionBtn} onPress={() => setStakingVisible(true)}>
-              <BlurView intensity={25} tint="dark" style={styles.actionBtnBlur}>
-                <LinearGradient colors={['rgba(139, 92, 246, 0.15)', 'transparent']} style={StyleSheet.absoluteFill} />
-                <MaterialCommunityIcons name="molecule" size={24} color="#8B5CF6" />
-                <Text style={styles.actionBtnLabel}>{i18n.t('neural_stake')}</Text>
-              </BlurView>
-            </TouchableOpacity>
-          </View>
-
-          {/* Active Staked Assets Summary */}
           {stakedAssets.length > 0 && (
             <View style={styles.stakingInterface}>
-              <Text style={styles.sectionTitle}>{i18n.t('active_stakes')}</Text>
+              <Text style={styles.sectionTitle}>Active Neural Stakes</Text>
               {stakedAssets.map((stake, idx) => (
                 <BlurView key={idx} intensity={20} tint="dark" style={styles.stakeItem}>
                   <View style={styles.stakeInfo}>
@@ -628,28 +866,21 @@ const WalletScreen = ({ navigation }) => {
                     <Text style={styles.stakeStatus}>UNLOCKS: {new Date(stake.unlock_at).toLocaleDateString()}</Text>
                   </View>
                   <View style={styles.stakeYield}>
-                    <Text style={styles.yieldValue}>+{((stake.apy * 100)).toFixed(0)}% APY</Text>
+                    <Text style={[styles.yieldValue, { color: '#A855F7' }]}>+{((stake.apy * 100)).toFixed(0)}% APY</Text>
                   </View>
                 </BlurView>
               ))}
             </View>
           )}
 
-          {/* Sentinel Badge */}
-          <View style={styles.sentinelBar}>
-             <MaterialCommunityIcons name="shield-check" size={16} color="#FF3399" />
-             <Text style={styles.sentinelText}>{i18n.t('sentinel_shield_integrity_secured')}</Text>
-          </View>
-
-          {/* Oracle Typewriter card */}
           <TouchableOpacity style={styles.oracleCard} onPress={consultOracle}>
-            <LinearGradient colors={['rgba(255, 51, 153, 0.1)', 'rgba(59, 130, 246, 0.1)']} style={styles.oracleGradient}>
+            <LinearGradient colors={['rgba(168, 85, 247, 0.15)', 'rgba(236, 72, 153, 0.1)']} style={styles.oracleGradient}>
               <View style={styles.oracleHeader}>
-                <MaterialCommunityIcons name="crystal-ball" size={24} color="#FF3399" />
-                <Text style={styles.oracleTitle}>{i18n.t('wealth_oracle_insight')}</Text>
+                <MaterialCommunityIcons name="crystal-ball" size={24} color="#EC4899" />
+                <Text style={styles.oracleTitle}>Wealth Oracle Insight</Text>
               </View>
               {isOracleLoading ? (
-                <ActivityIndicator color="#FF3399" style={{ marginVertical: 10 }} />
+                <ActivityIndicator color="#EC4899" style={{ marginVertical: 10 }} />
               ) : (
                 <Text style={styles.oracleText}>
                   {typedInsight || "Manifest the Oracle's wisdom to optimize your dimensional wealth."}
@@ -658,10 +889,9 @@ const WalletScreen = ({ navigation }) => {
             </LinearGradient>
           </TouchableOpacity>
 
-          {/* Unified chronological ledger feed */}
-          <Text style={styles.sectionTitle}>{i18n.t('transmission_history')}</Text>
+          <Text style={styles.sectionTitle}>Transmission Ledger</Text>
           {loading && combinedFeed.length === 0 ? (
-            <ActivityIndicator size="large" color="#FF3399" style={{ marginTop: 40 }} />
+            <ActivityIndicator size="large" color="#A855F7" style={{ marginTop: 40 }} />
           ) : (
             <View style={styles.txList}>
               {combinedFeed.length > 0 ? (
@@ -669,7 +899,7 @@ const WalletScreen = ({ navigation }) => {
               ) : (
                 <View style={styles.emptyState}>
                   <MaterialCommunityIcons name="molecule" size={48} color="rgba(255,255,255,0.1)" />
-                  <Text style={styles.emptyText}>{i18n.t('no_transmissions_detected_in_this_dimens')}</Text>
+                  <Text style={styles.emptyText}>No transmissions detected.</Text>
                 </View>
               )}
             </View>
@@ -679,14 +909,13 @@ const WalletScreen = ({ navigation }) => {
 
       {verifying && (
         <View style={styles.verifyingOverlay}>
-          <BlurView intensity={80} tint="dark" style={styles.verifyingContent}>
-             <ActivityIndicator size="large" color="#FF3399" />
-             <Text style={styles.verifyingText}>{i18n.t('synchronizing_with_ledger_bureau')}</Text>
+          <BlurView intensity={60} tint="dark" style={styles.verifyingContent}>
+             <ActivityIndicator size="large" color="#EC4899" />
+             <Text style={styles.verifyingText}>Synchronizing with Ledger Bureau...</Text>
           </BlurView>
         </View>
       )}
 
-      {/* Neural Stake Modal */}
       <StakingModal 
         visible={stakingVisible}
         onClose={() => setStakingVisible(false)}
@@ -699,22 +928,19 @@ const WalletScreen = ({ navigation }) => {
         }}
       />
 
-      {/* Upgraded Custom Amount Swap Modal */}
-      <Modal
+      <WalletFormModal
         visible={swapModalVisible}
-        transparent={true}
-        animationType="slide"
-        onRequestClose={() => setSwapModalVisible(false)}
+        onClose={() => {
+          Keyboard.dismiss();
+          setSwapModalVisible(false);
+        }}
       >
-        <View style={styles.modalOverlay}>
-          <BlurView intensity={Platform.OS === 'ios' ? 90 : 60} tint="dark" style={StyleSheet.absoluteFill} />
-          <View style={styles.swapContent}>
-            <MaterialCommunityIcons name="swap-horizontal" size={48} color="#00CCFF" style={{ marginBottom: 15 }} />
-            <Text style={styles.swapTitle}>{i18n.t('neural_conversion')}</Text>
-            <Text style={styles.swapSubtitle}>{i18n.t('convert_accumulated_twin_credits_into_se')}</Text>
+            <MaterialCommunityIcons name="swap-horizontal" size={48} color="#FBBF24" style={{ marginBottom: 15 }} />
+            <Text style={styles.swapTitle}>Neural Conversion</Text>
+            <Text style={styles.swapSubtitle}>Convert accumulated TwinCredits into settled cash.</Text>
 
             <Text style={styles.currentCoinsText}>
-              Available Balance: <Text style={{ color: '#FF3399' }}>{coins.toLocaleString()} TC</Text>
+              Available Balance: <Text style={{ color: '#FBBF24' }}>{coins.toLocaleString()} TC</Text>
             </Text>
 
             <View style={styles.withdrawInputContainer}>
@@ -722,47 +948,51 @@ const WalletScreen = ({ navigation }) => {
                 style={styles.withdrawInput}
                 placeholder="500"
                 placeholderTextColor="rgba(255,255,255,0.3)"
-                keyboardType="numeric"
+                keyboardType="number-pad"
+                returnKeyType="done"
+                blurOnSubmit
+                onSubmitEditing={Keyboard.dismiss}
                 value={customSwapAmount}
                 onChangeText={setCustomSwapAmount}
               />
-              <Text style={styles.inputSuffix}>{i18n.t('tc')}</Text>
+              <Text style={styles.inputSuffix}>TC</Text>
             </View>
 
-            {/* Presets Grid */}
-            <View style={styles.presetContainer}>
-              <TouchableOpacity
-                style={styles.presetBtn}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  setCustomSwapAmount('500');
-                }}
-              >
-                <Text style={styles.presetText}>{i18n.t('min_500')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.presetBtn}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  setCustomSwapAmount(Math.max(500, Math.floor(coins / 2)).toString());
-                }}
-              >
-                <Text style={styles.presetText}>{i18n.t('50')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.presetBtn}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  setCustomSwapAmount(coins.toString());
-                }}
-              >
-                <Text style={styles.presetText}>{i18n.t('max')}</Text>
-              </TouchableOpacity>
-            </View>
+            <Text style={styles.coinSwipeHint}>Swipe coin amounts →</Text>
+            <ScrollView
+              ref={swapPresetScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={COIN_PRESET_CHIP_WIDTH}
+              decelerationRate="fast"
+              contentContainerStyle={styles.coinSwipeRow}
+              style={styles.coinSwipeScroller}
+              onMomentumScrollEnd={(e) => {
+                const index = Math.round(e.nativeEvent.contentOffset.x / COIN_PRESET_CHIP_WIDTH);
+                const preset = swapPresets[index];
+                if (preset) {
+                  setActiveSwapPreset(index);
+                  setCustomSwapAmount(String(preset.value));
+                }
+              }}
+            >
+              {swapPresets.map((preset, index) => (
+                <TouchableOpacity
+                  key={`${preset.label}-${preset.value}`}
+                  style={[
+                    styles.coinPresetChip,
+                    activeSwapPreset === index && styles.coinPresetChipActive,
+                  ]}
+                  onPress={() => selectSwapPreset(index, preset.value)}
+                >
+                  <Text style={styles.coinPresetLabel}>{preset.label}</Text>
+                  <Text style={[styles.coinPresetValue, activeSwapPreset === index && { color: '#000' }]}>{preset.value.toLocaleString()} TC</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
 
-            {/* Dynamic USD ticker */}
             <View style={styles.valuationBox}>
-              <Text style={styles.valuationLabel}>{i18n.t('estimated_value')}</Text>
+              <Text style={styles.valuationLabel}>ESTIMATED VALUE</Text>
               <Text style={styles.valuationValue}>
                 ${(parseInt(customSwapAmount, 10) ? (parseInt(customSwapAmount, 10) * 0.01) : 0.0).toFixed(2)} USD
               </Text>
@@ -777,36 +1007,28 @@ const WalletScreen = ({ navigation }) => {
               disabled={getSwapError() !== null}
               onPress={handleSwap}
             >
-              <LinearGradient colors={getSwapError() ? ['#333', '#222'] : ['#00CCFF', '#007FFF']} style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:0}} />
-              <Text style={[styles.executeSwapBtnText, getSwapError() && { color: 'rgba(255,255,255,0.2)' }]}>{i18n.t('execute_conversion')}</Text>
+              <LinearGradient colors={getSwapError() ? ['#333', '#222'] : ['#FBBF24', '#F59E0B']} style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:0}} />
+              <Text style={[styles.executeSwapBtnText, getSwapError() && { color: 'rgba(255,255,255,0.2)' }]}>EXECUTE CONVERSION</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity 
-              style={styles.cancelSwapBtn}
-              onPress={() => setSwapModalVisible(false)}
-            >
-              <Text style={styles.cancelSwapBtnText}>{i18n.t('cancel')}</Text>
+            <TouchableOpacity style={styles.cancelSwapBtn} onPress={() => { Keyboard.dismiss(); setSwapModalVisible(false); }}>
+              <Text style={styles.cancelSwapBtnText}>CANCEL</Text>
             </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      </WalletFormModal>
 
-      {/* Upgraded Custom USD Withdrawal Modal */}
-      <Modal
+      <WalletFormModal
         visible={withdrawModalVisible}
-        transparent={true}
-        animationType="slide"
-        onRequestClose={() => setWithdrawModalVisible(false)}
+        onClose={() => {
+          Keyboard.dismiss();
+          setWithdrawModalVisible(false);
+        }}
       >
-        <View style={styles.modalOverlay}>
-          <BlurView intensity={Platform.OS === 'ios' ? 90 : 60} tint="dark" style={StyleSheet.absoluteFill} />
-          <View style={styles.swapContent}>
-            <MaterialCommunityIcons name="bank-transfer" size={48} color="#FF3399" style={{ marginBottom: 15 }} />
-            <Text style={styles.swapTitle}>{i18n.t('cash_out_usd')}</Text>
-            <Text style={styles.swapSubtitle}>{i18n.t('withdraw_settled_us_dollars_to_your_link')}</Text>
+            <MaterialCommunityIcons name="bank-transfer" size={48} color="#A855F7" style={{ marginBottom: 15 }} />
+            <Text style={styles.swapTitle}>Cash Out USD</Text>
+            <Text style={styles.swapSubtitle}>Withdraw settled US Dollars to your linked account.</Text>
 
             <Text style={styles.currentCoinsText}>
-              Settled Cash: <Text style={{ color: '#00CCFF' }}>${earnings.toFixed(2)}</Text>
+              Settled Cash: <Text style={{ color: '#EC4899' }}>${earnings.toFixed(2)}</Text>
             </Text>
 
             <View style={styles.withdrawInputContainer}>
@@ -815,67 +1037,100 @@ const WalletScreen = ({ navigation }) => {
                 style={styles.withdrawInput}
                 placeholder="0.00"
                 placeholderTextColor="rgba(255,255,255,0.3)"
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
+                returnKeyType="done"
+                blurOnSubmit
+                onSubmitEditing={Keyboard.dismiss}
                 value={withdrawAmount}
                 onChangeText={setWithdrawAmount}
               />
-              <Text style={styles.inputSuffix}>{i18n.t('usd')}</Text>
+              <Text style={styles.inputSuffix}>USD</Text>
             </View>
 
             <View style={styles.presetContainer}>
               {['10', '50', '100'].map((amt) => (
-                <TouchableOpacity
-                  key={amt}
-                  style={styles.presetBtn}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setWithdrawAmount(amt);
-                  }}
-                >
+                <TouchableOpacity key={amt} style={styles.presetBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setWithdrawAmount(amt); }}>
                   <Text style={styles.presetText}>${amt}</Text>
                 </TouchableOpacity>
               ))}
-              <TouchableOpacity
-                style={styles.presetBtn}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  setWithdrawAmount(earnings.toFixed(2));
-                }}
-              >
-                <Text style={styles.presetText}>{i18n.t('max')}</Text>
+              <TouchableOpacity style={styles.presetBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setWithdrawAmount(earnings.toFixed(2)); }}>
+                <Text style={styles.presetText}>MAX</Text>
               </TouchableOpacity>
             </View>
 
+            <View style={styles.payoutSpeedSection}>
+              <Text style={styles.payoutMethodLabel}>PAYOUT SPEED</Text>
+              <TouchableOpacity
+                style={[
+                  styles.payoutMethodRowStacked,
+                  withdrawMethod === PAYOUT_METHODS.STANDARD && styles.payoutMethodRowStackedActive,
+                ]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setWithdrawMethod(PAYOUT_METHODS.STANDARD);
+                }}
+              >
+                <MaterialCommunityIcons name="bank" size={22} color={withdrawMethod === PAYOUT_METHODS.STANDARD ? '#fff' : 'rgba(255,255,255,0.5)'} />
+                <View style={styles.payoutMethodRowText}>
+                  <Text style={[styles.payoutMethodChipTitle, withdrawMethod === PAYOUT_METHODS.STANDARD && styles.payoutMethodChipTitleActive]}>Direct to Bank</Text>
+                  <Text style={styles.payoutMethodChipSub}>Usually arrives in 1-3 business days.</Text>
+                </View>
+                {withdrawMethod === PAYOUT_METHODS.STANDARD ? <Ionicons name="checkmark-circle" size={22} color="#A855F7" /> : null}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.payoutMethodRowStacked,
+                  withdrawMethod === PAYOUT_METHODS.INSTANT && styles.payoutMethodRowStackedActive,
+                ]}
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setWithdrawMethod(PAYOUT_METHODS.INSTANT);
+                }}
+              >
+                <MaterialCommunityIcons name="lightning-bolt" size={22} color={withdrawMethod === PAYOUT_METHODS.INSTANT ? '#FBBF24' : 'rgba(255,255,255,0.5)'} />
+                <View style={styles.payoutMethodRowText}>
+                  <Text style={[styles.payoutMethodChipTitle, withdrawMethod === PAYOUT_METHODS.INSTANT && styles.payoutMethodChipTitleActive]}>Instant Pay</Text>
+                  <Text style={styles.payoutMethodChipSub}>
+                    {ownerInstantPayFree ? 'Waived owner fee.' : `Fee: ${INSTANT_PAY_FEE_USD} USD`}
+                  </Text>
+                </View>
+                {withdrawMethod === PAYOUT_METHODS.INSTANT ? <Ionicons name="checkmark-circle" size={22} color="#FBBF24" /> : null}
+              </TouchableOpacity>
+            </View>
+
+            {withdrawTotals ? (
+              <View style={styles.withdrawSummaryCard}>
+                <Text style={styles.withdrawSummaryLine}>You Receive: <Text style={styles.withdrawSummaryValue}>${withdrawTotals.payoutAmount.toFixed(2)}</Text></Text>
+                {withdrawTotals.fee > 0 ? <Text style={styles.withdrawSummaryLine}>Instant Pay Fee: <Text style={styles.withdrawSummaryFee}>${withdrawTotals.fee.toFixed(2)}</Text></Text> : null}
+                <Text style={styles.withdrawSummaryTotal}>Total Debited: ${withdrawTotals.totalDebit.toFixed(2)}</Text>
+              </View>
+            ) : null}
+
             <View style={styles.destinationCard}>
-              <Ionicons name="card-outline" size={20} color="#FF3399" />
+              <Ionicons name={withdrawMethod === PAYOUT_METHODS.INSTANT ? 'flash' : 'card-outline'} size={20} color={withdrawMethod === PAYOUT_METHODS.INSTANT ? '#FBBF24' : '#A855F7'} />
               <View style={styles.destinationInfo}>
-                <Text style={styles.destinationLabel}>{i18n.t('payout_destination')}</Text>
+                <Text style={styles.destinationLabel}>PAYOUT DESTINATION</Text>
                 <Text style={styles.destinationValue}>
                   {bankAccount ? `${bankAccount.bank_name || 'Verified Link'} ending in ${bankAccount.last4 || 'xxxx'}` : 'No linked bank/Stripe account'}
+                </Text>
+                <Text style={styles.destinationMethodHint}>
+                  {withdrawMethod === PAYOUT_METHODS.INSTANT ? 'Instantly to debit card' : '1-3 days to checking account'}
                 </Text>
               </View>
             </View>
 
-            <TouchableOpacity 
-              style={styles.executeSwapBtn}
-              onPress={handleWithdraw}
-            >
-              <LinearGradient colors={['#FF3399', '#8B5CF6']} style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:0}} />
-              <Text style={styles.executeSwapBtnText}>{i18n.t('confirm_payout')}</Text>
+            <TouchableOpacity style={styles.executeSwapBtn} onPress={handleWithdraw}>
+              <LinearGradient colors={['#A855F7', '#EC4899']} style={StyleSheet.absoluteFill} start={{x:0,y:0}} end={{x:1,y:0}} />
+              <Text style={[styles.executeSwapBtnText, { color: '#fff' }]}>
+                {withdrawMethod === PAYOUT_METHODS.INSTANT ? 'CONFIRM INSTANT PAY' : 'CONFIRM PAYOUT'}
+              </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity 
-              style={styles.cancelSwapBtn}
-              onPress={() => {
-                setWithdrawAmount('');
-                setWithdrawModalVisible(false);
-              }}
-            >
-              <Text style={styles.cancelSwapBtnText}>{i18n.t('cancel')}</Text>
+            <TouchableOpacity style={styles.cancelSwapBtn} onPress={() => { setWithdrawAmount(''); setWithdrawMethod(PAYOUT_METHODS.STANDARD); Keyboard.dismiss(); setWithdrawModalVisible(false); }}>
+              <Text style={styles.cancelSwapBtnText}>CANCEL</Text>
             </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      </WalletFormModal>
     </View>
   );
 };
@@ -883,6 +1138,13 @@ const WalletScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   safeArea: { flex: 1 },
+  bgBlob: {
+    position: 'absolute',
+    width: 250,
+    height: 250,
+    borderRadius: 125,
+    opacity: 0.15,
+  },
   header: { 
     flexDirection: 'row', 
     alignItems: 'center', 
@@ -906,9 +1168,13 @@ const styles = StyleSheet.create({
     fontWeight: '900', 
     letterSpacing: 4 
   },
+  headerActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
   headerAction: { 
-    width: 44, 
-    height: 44, 
+    width: 40, 
+    height: 40, 
     borderRadius: 14, 
     backgroundColor: 'rgba(255,255,255,0.05)', 
     justifyContent: 'center', 
@@ -918,98 +1184,167 @@ const styles = StyleSheet.create({
   },
   scrollContent: { padding: 20, paddingBottom: 100 },
   
-  connectBankLink: {
-    marginVertical: 12,
+  heroSection: {
+    marginBottom: 20,
   },
-  connectBankGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 48,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    justifyContent: 'space-between',
+  heroCard: {
+    borderRadius: 24,
+    padding: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
+    borderColor: 'rgba(236, 72, 153, 0.3)',
+    overflow: 'hidden'
   },
-  connectBankLinkText: {
-    color: '#fff',
+  heroHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8
+  },
+  heroLabel: {
+    color: 'rgba(255,255,255,0.6)',
     fontSize: 10,
     fontWeight: '900',
-    letterSpacing: 1.5,
-    flex: 1,
-    marginLeft: 12
+    letterSpacing: 2
   },
-  
-  creditRow: {
+  heroBalanceRow: {
     flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8
+  },
+  heroValue: {
+    color: '#fff',
+    fontSize: 36,
+    fontWeight: '900',
+    letterSpacing: -1
+  },
+  heroCurrency: {
+    color: '#EC4899',
+    fontSize: 16,
+    fontWeight: '900'
+  },
+  heroDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    marginVertical: 16
+  },
+  subBalances: {
+    flexDirection: 'row',
+    justifyContent: 'space-between'
+  },
+  subBalanceItem: {
+    gap: 4
+  },
+  subBalanceLabel: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 9,
+    fontWeight: '800'
+  },
+  subBalanceValue: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '900'
+  },
+
+  primaryActionsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 16
+  },
+  primaryActionBtn: {
+    flex: 2,
+    height: 56,
+    borderRadius: 16,
+    flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.03)',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
+    gap: 8,
+    overflow: 'hidden'
   },
-  creditInfo: {
+  primaryActionBtnTertiary: {
+    flex: 1,
+    height: 56,
+    borderRadius: 16,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '40%',
-    paddingRight: 12
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.3)'
   },
-  creditLabel: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: 8,
+  primaryActionText: {
+    color: '#fff',
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 1
   },
-  creditValue: {
+  primaryActionTextTertiary: {
+    color: '#FBBF24',
     fontSize: 10,
     fontWeight: '900'
   },
-  creditBarContainer: {
-    flex: 1,
-    height: 6,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderRadius: 3,
-    overflow: 'hidden'
-  },
-  creditBar: {
-    height: '100%',
-    borderRadius: 3
-  },
-  
-  dualBalancesGrid: {
+
+  secondaryActionsRow: {
     flexDirection: 'row',
-    gap: 16,
+    gap: 12,
     marginBottom: 20
   },
-  balanceNodeCard: {
+  secondaryActionBtn: {
     flex: 1,
-    borderRadius: 20,
-    padding: 16,
+    height: 48,
+    borderRadius: 14,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'space-between',
-    height: 110,
-    overflow: 'hidden'
+    borderColor: 'rgba(255,255,255,0.1)'
   },
-  nodeLabel: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: 8,
-    fontWeight: '900',
-    letterSpacing: 1.5
+  secondaryActionBlur: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8
   },
-  nodeValue: {
-    color: '#00CCFF',
-    fontSize: 20,
-    fontWeight: '900',
-    marginVertical: 4
+  secondaryActionText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '800'
   },
-  nodeSubText: {
+
+  statusRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 24
+  },
+  statusPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)'
+  },
+  statusPillAlert: {
+    borderColor: 'rgba(255,69,58,0.5)',
+    backgroundColor: 'rgba(255,69,58,0.1)'
+  },
+  statusText: {
+    color: '#A855F7',
     fontSize: 9,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.5)'
+    fontWeight: '900',
+    letterSpacing: 1
+  },
+  statusLabel: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 9,
+    fontWeight: '800'
+  },
+  statusValue: {
+    fontSize: 10,
+    fontWeight: '900'
   },
   
   hubPayoutContainer: {
@@ -1019,7 +1354,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: 'rgba(251, 191, 36, 0.3)',
     overflow: 'hidden'
   },
   hubPayoutHeader: {
@@ -1034,15 +1369,9 @@ const styles = StyleSheet.create({
     gap: 6
   },
   hubPayoutBadgeText: {
-    color: '#FF3399',
     fontSize: 8,
     fontWeight: '900',
     letterSpacing: 1
-  },
-  hubPayoutPercent: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: 8,
-    fontWeight: '900'
   },
   hubPayoutBody: {
     flexDirection: 'row',
@@ -1050,8 +1379,8 @@ const styles = StyleSheet.create({
     alignItems: 'center'
   },
   hubPayoutLabel: {
-    color: 'rgba(255,255,255,0.4)',
-    fontSize: 8,
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 9,
     fontWeight: '900',
     letterSpacing: 1,
     marginBottom: 4
@@ -1069,41 +1398,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 10
+    paddingHorizontal: 16,
+    paddingVertical: 12
   },
   claimInstantPayBtnText: {
-    color: '#000',
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1
-  },
-  
-  actionsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 24
-  },
-  actionBtn: {
-    width: (width - 52) / 2,
-    height: 80,
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
-  },
-  actionBtnBlur: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8
-  },
-  actionBtnLabel: {
-    color: '#fff',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 1.5
   },
   
   stakingInterface: {
@@ -1112,7 +1413,7 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
+    borderColor: 'rgba(168, 85, 247, 0.2)'
   },
   stakeItem: {
     flexDirection: 'row',
@@ -1123,7 +1424,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
+    borderColor: 'rgba(168, 85, 247, 0.1)'
   },
   stakeInfo: {
     gap: 4
@@ -1142,28 +1443,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end'
   },
   yieldValue: {
-    color: '#8B5CF6',
     fontSize: 14,
     fontWeight: '900'
-  },
-  
-  sentinelBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(255,51,153,0.05)',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,51,153,0.1)',
-    marginBottom: 20
-  },
-  sentinelText: {
-    color: '#FF3399',
-    fontSize: 8,
-    fontWeight: '900',
-    letterSpacing: 1
   },
   
   oracleCard: {
@@ -1171,7 +1452,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginBottom: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)'
+    borderColor: 'rgba(236, 72, 153, 0.2)'
   },
   oracleGradient: {
     padding: 18,
@@ -1189,14 +1470,14 @@ const styles = StyleSheet.create({
     letterSpacing: 2
   },
   oracleText: {
-    color: 'rgba(255,255,255,0.7)',
+    color: 'rgba(255,255,255,0.8)',
     fontSize: 11,
     lineHeight: 16,
     fontWeight: '500'
   },
   
   sectionTitle: {
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.5)',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 3,
@@ -1229,7 +1510,7 @@ const styles = StyleSheet.create({
   },
   txTitle: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '900'
   },
   txTime: {
@@ -1271,7 +1552,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)'
+    borderColor: 'rgba(236, 72, 153, 0.3)'
   },
   verifyingText: {
     color: '#fff',
@@ -1280,31 +1561,40 @@ const styles = StyleSheet.create({
     letterSpacing: 2
   },
   
-  // Modals Styling
-  modalOverlay: {
+  modalKeyboardRoot: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
+  },
+  modalOverlayScroll: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.88)',
+  },
+  modalScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'flex-start',
+    paddingHorizontal: 20,
+    paddingTop: 40,
+    paddingBottom: 48,
   },
   swapContent: {
     width: '100%',
     maxWidth: 340,
-    backgroundColor: 'rgba(10, 12, 22, 0.95)',
+    alignSelf: 'center',
+    marginVertical: 12,
+    backgroundColor: 'rgba(26, 11, 46, 0.95)',
     borderRadius: 32,
     padding: 24,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    shadowColor: '#000',
+    borderColor: 'rgba(168, 85, 247, 0.3)',
+    shadowColor: '#EC4899',
     shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.6,
+    shadowOpacity: 0.2,
     shadowRadius: 24,
     elevation: 12,
   },
   swapTitle: {
     color: '#fff',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '900',
     letterSpacing: 2,
     marginBottom: 6
@@ -1328,7 +1618,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 54,
     borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
@@ -1353,6 +1643,130 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     marginLeft: 8
   },
+  payoutSpeedSection: {
+    width: '100%',
+    marginBottom: 14,
+    gap: 8,
+  },
+  payoutMethodLabel: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 2,
+    alignSelf: 'flex-start',
+    marginBottom: 4,
+  },
+  payoutMethodRowStacked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    gap: 12,
+  },
+  payoutMethodRowStackedActive: {
+    borderColor: '#A855F7',
+    backgroundColor: 'rgba(168, 85, 247, 0.15)',
+  },
+  payoutMethodRowText: {
+    flex: 1,
+    gap: 2,
+  },
+  payoutMethodChipTitle: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  payoutMethodChipTitleActive: {
+    color: '#fff',
+  },
+  payoutMethodChipSub: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 8,
+    fontWeight: '600',
+    lineHeight: 11,
+  },
+  withdrawSummaryCard: {
+    width: '100%',
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(168, 85, 247, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(168, 85, 247, 0.3)',
+    marginBottom: 14,
+    gap: 4,
+  },
+  withdrawSummaryLine: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  withdrawSummaryValue: {
+    color: '#A855F7',
+    fontWeight: '900',
+  },
+  withdrawSummaryFee: {
+    color: '#FBBF24',
+    fontWeight: '900',
+  },
+  withdrawSummaryTotal: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '900',
+    marginTop: 4,
+  },
+  destinationMethodHint: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 9,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  coinSwipeHint: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 8,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+    alignSelf: 'flex-start',
+    marginBottom: 8,
+  },
+  coinSwipeScroller: {
+    width: '100%',
+    marginBottom: 16,
+  },
+  coinSwipeRow: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  coinPresetChip: {
+    width: 84,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+  },
+  coinPresetChipActive: {
+    borderColor: '#FBBF24',
+    backgroundColor: 'rgba(251, 191, 36, 0.8)',
+  },
+  coinPresetLabel: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  coinPresetValue: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '900',
+    marginTop: 4,
+  },
   presetContainer: {
     flexDirection: 'row',
     width: '100%',
@@ -1363,7 +1777,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 38,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.03)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
     justifyContent: 'center',
@@ -1375,9 +1789,9 @@ const styles = StyleSheet.create({
     fontWeight: '900'
   },
   valuationBox: {
-    backgroundColor: 'rgba(0,204,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(0,204,255,0.1)',
+    borderColor: 'rgba(255,255,255,0.1)',
     width: '100%',
     padding: 12,
     borderRadius: 12,
@@ -1385,7 +1799,7 @@ const styles = StyleSheet.create({
     marginBottom: 20
   },
   valuationLabel: {
-    color: '#00CCFF',
+    color: 'rgba(255,255,255,0.5)',
     fontSize: 8,
     fontWeight: '900',
     letterSpacing: 2,
@@ -1397,7 +1811,7 @@ const styles = StyleSheet.create({
     fontWeight: '900'
   },
   errorMessageText: {
-    color: '#FF3399',
+    color: '#FF453A',
     fontSize: 9,
     fontWeight: '900',
     marginBottom: 16,
@@ -1406,7 +1820,7 @@ const styles = StyleSheet.create({
   executeSwapBtn: {
     width: '100%',
     height: 52,
-    borderRadius: 26,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden'
@@ -1427,7 +1841,7 @@ const styles = StyleSheet.create({
     marginTop: 8
   },
   cancelSwapBtnText: {
-    color: 'rgba(255,255,255,0.3)',
+    color: 'rgba(255,255,255,0.4)',
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 2
@@ -1437,10 +1851,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '100%',
     padding: 14,
-    backgroundColor: 'rgba(255,255,255,0.02)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.1)',
     marginBottom: 20,
     gap: 12
   },
@@ -1449,7 +1863,7 @@ const styles = StyleSheet.create({
     gap: 2
   },
   destinationLabel: {
-    color: 'rgba(255,255,255,0.4)',
+    color: 'rgba(255,255,255,0.5)',
     fontSize: 7,
     fontWeight: '900',
     letterSpacing: 1
@@ -1475,9 +1889,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, 
     borderRadius: 24, 
     overflow: 'hidden',
-    backgroundColor: 'rgba(0,0,0,0.85)',
+    backgroundColor: 'rgba(26, 11, 46, 0.85)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)'
+    borderColor: 'rgba(236, 72, 153, 0.3)'
   },
   updateToastIcon: { 
     width: 24, 

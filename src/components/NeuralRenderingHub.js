@@ -18,6 +18,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../store/useAuthStore';
+import { useNeuralStore } from '../store/useNeuralStore';
 import { useTheme } from '../hooks/useTheme';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -26,6 +27,8 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
   const { vibe } = useTheme();
   const authProfile = useAuthStore(state => state?.profile);
   const updateProfile = useAuthStore(state => state?.updateProfile);
+  const neuralConfig = useNeuralStore(state => state?.config);
+  const updateNeuralConfig = useNeuralStore(state => state?.updateConfig);
   const [activeTab, setActiveTab] = useState('fidelity');
 
   const translateY = useSharedValue(SCREEN_HEIGHT);
@@ -212,6 +215,59 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
                       description="Holographic projection of interaction layers."
                     />
                  </View>
+
+                 <Text style={[styles.sectionTitle, { marginTop: 20 }]}>{i18n.t('3d_ui_parallax_strength_l_to_r')}</Text>
+                 <View style={styles.sliderRow}>
+                   {[
+                     { label: 'LOW', value: 0.2 },
+                     { label: 'MID', value: 0.5 },
+                     { label: 'HIGH', value: 0.8 },
+                   ].map((step) => {
+                     const active = (neuralConfig?.THREE_D_UI?.parallax_strength ?? 0.5) === step.value;
+                     return (
+                       <TouchableOpacity
+                         key={step.label}
+                         style={[styles.qualityBtn, active && { backgroundColor: vibe.primary, borderColor: vibe.primary }]}
+                         onPress={() => {
+                           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                           updateNeuralConfig('THREE_D_UI', { parallax_strength: step.value });
+                           updateProfile({ spatial_ui_enabled: true });
+                         }}
+                       >
+                         <Text style={[styles.qualityText, active && { color: '#fff', opacity: 1 }]}>{step.label}</Text>
+                       </TouchableOpacity>
+                     );
+                   })}
+                 </View>
+
+                 <Text style={[styles.sectionTitle, { marginTop: 16 }]}>TILT & DEPTH</Text>
+                 <View style={styles.sliderRow}>
+                   {[
+                     { label: 'SHALLOW', tilt: 0.25, depth: 10 },
+                     { label: 'BALANCED', tilt: 0.5, depth: 20 },
+                     { label: 'DEEP', tilt: 0.85, depth: 40 },
+                   ].map((preset) => {
+                     const threeD = neuralConfig?.THREE_D_UI;
+                     const active = threeD?.tilt_sensitivity === preset.tilt && threeD?.depth_factor === preset.depth;
+                     return (
+                       <TouchableOpacity
+                         key={preset.label}
+                         style={[styles.qualityBtn, active && { backgroundColor: vibe.primary, borderColor: vibe.primary }]}
+                         onPress={() => {
+                           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+                           updateNeuralConfig('THREE_D_UI', {
+                             tilt_sensitivity: preset.tilt,
+                             depth_factor: preset.depth,
+                             spatial_interaction_active: true,
+                           });
+                           updateProfile({ spatial_ui_enabled: true, three_d_ui_active: true });
+                         }}
+                       >
+                         <Text style={[styles.qualityText, active && { color: '#fff', opacity: 1 }]}>{preset.label}</Text>
+                       </TouchableOpacity>
+                     );
+                   })}
+                 </View>
                </View>
              )}
 
@@ -354,6 +410,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.1)' 
   },
   qualityText: { color: '#fff', fontSize: 10, fontWeight: '800', opacity: 0.4 },
+  sliderRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
   togglesContainer: { gap: 12 },
   toggleRow: { 
     flexDirection: 'row', 

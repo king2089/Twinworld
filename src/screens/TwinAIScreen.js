@@ -36,6 +36,7 @@ import { useNeuralStore } from '../store/useNeuralStore';
 import { useTheme } from '../hooks/useTheme';
 import { useThemeStore } from '../store/useThemeStore';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
+import { canAccessLiveFeatures } from '../utils/liveAccess';
 import { useHapticStore } from '../services/hapticService';
 import LikeParticleBurst from '../components/LikeParticleBurst';
 
@@ -65,7 +66,8 @@ const WaveBarItem = ({ color }) => {
 const TwinAIScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
   const { colors, isDark, vibe } = useTheme();
-  const { profile } = useAuthStore();
+  const { user, profile } = useAuthStore();
+  const canAccessLive = canAccessLiveFeatures(user, profile);
   const mode = route.params?.mode || 'default';
   
   const [messages, setMessages] = useState([]);
@@ -190,6 +192,7 @@ const TwinAIScreen = ({ navigation, route }) => {
   };
 
   const handleGoLiveNow = (slot) => {
+    if (!canAccessLive) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     Alert.alert(
       "Manifesting Broadcast",
@@ -340,7 +343,7 @@ const TwinAIScreen = ({ navigation, route }) => {
           </ScrollView>
         </BlurView>
 
-        {/* Go Live Predictor Card */}
+        {canAccessLive && (
         <BlurView intensity={35} tint="dark" style={styles.agentCard}>
           <View style={styles.agentCardHeader}>
             <View style={styles.agentTitleRow}>
@@ -397,6 +400,7 @@ const TwinAIScreen = ({ navigation, route }) => {
             })}
           </View>
         </BlurView>
+        )}
 
         {/* AR/VR Prototyping Card */}
         <BlurView intensity={35} tint="dark" style={styles.agentCard}>

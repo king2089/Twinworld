@@ -13,6 +13,7 @@ import { useStripe } from '@stripe/stripe-react-native';
 import { BlurView } from 'expo-blur';
 
 const { width } = Dimensions.get('window');
+const PACK_CARD_WIDTH = width - 48;
 
 const COIN_PACKS = [
   { id: 'pack_1', coins: 100, price: '0.99', popular: false, icon: 'molecule' },
@@ -95,39 +96,51 @@ const CoinStoreScreen = ({ navigation }) => {
           </NeuralBlur>
 
           <Text style={styles.sectionTitle}>{i18n.t('select_pack')}</Text>
+          <Text style={styles.swipeHint}>Swipe to browse coin packs →</Text>
 
-          {COIN_PACKS.map((pack) => (
-            <TouchableOpacity 
-              key={pack.id} 
-              style={[styles.packCard, pack.popular && { borderColor: vibe.primary, borderWidth: 1 }]}
-              onPress={() => handlePurchase(pack)}
-              disabled={loading}
-            >
-              <NeuralBlur intensity={25} tint="dark" style={styles.packInner}>
-                <View style={styles.packLeft}>
-                  <View style={[styles.packIconContainer, { backgroundColor: vibe.primary + '15' }]}>
-                    <MaterialCommunityIcons name={pack.icon} size={28} color={vibe.primary} />
+          <ScrollView
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            decelerationRate="fast"
+            snapToInterval={PACK_CARD_WIDTH + 12}
+            contentContainerStyle={styles.packSwipeRow}
+            style={styles.packSwipe}
+          >
+            {COIN_PACKS.map((pack) => (
+              <TouchableOpacity
+                key={pack.id}
+                style={[styles.packCard, styles.packSwipeCard, pack.popular && styles.packCardPopular]}
+                onPress={() => handlePurchase(pack)}
+                disabled={loading}
+                activeOpacity={0.85}
+              >
+                <NeuralBlur intensity={25} tint="dark" style={styles.packInner}>
+                  <View style={styles.packLeft}>
+                    <View style={[styles.packIconContainer, { backgroundColor: vibe.primary + '15' }]}>
+                      <MaterialCommunityIcons name={pack.icon} size={28} color={vibe.primary} />
+                    </View>
+                    <View>
+                      <Text style={styles.packCoins}>{pack.coins.toLocaleString()} Coins</Text>
+                      <Text style={styles.packDesc}>Manifestation Grade {pack.id.slice(-1)}</Text>
+                    </View>
                   </View>
-                  <View>
-                    <Text style={styles.packCoins}>{pack.coins.toLocaleString()} Coins</Text>
-                    <Text style={styles.packDesc}>Manifestation Grade {pack.id.slice(-1)}</Text>
+
+                  <View style={styles.packRight}>
+                    {pack.popular && (
+                      <LinearGradient colors={[vibe.primary, vibe.secondary]} style={styles.popularBadge}>
+                        <Text style={styles.popularText}>{i18n.t('peak_synergy')}</Text>
+                      </LinearGradient>
+                    )}
+                    <View style={styles.priceContainer}>
+                      <Text style={styles.priceLabel}>{i18n.t('manifest_for')}</Text>
+                      <Text style={[styles.priceText, { color: vibe.secondary }]}>${pack.price}</Text>
+                    </View>
                   </View>
-                </View>
-                
-                <View style={styles.packRight}>
-                  {pack.popular && (
-                    <LinearGradient colors={[vibe.primary, vibe.secondary]} style={styles.popularBadge}>
-                      <Text style={styles.popularText}>{i18n.t('peak_synergy')}</Text>
-                    </LinearGradient>
-                  )}
-                  <View style={styles.priceContainer}>
-                    <Text style={styles.priceLabel}>{i18n.t('manifest_for')}</Text>
-                    <Text style={[styles.priceText, { color: vibe.secondary }]}>${pack.price}</Text>
-                  </View>
-                </View>
-              </NeuralBlur>
-            </TouchableOpacity>
-          ))}
+                </NeuralBlur>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
 
           <View style={styles.nativePayRow}>
              <TouchableOpacity style={styles.nativePayBtn} onPress={() => Alert.alert('APPLE PAY', 'Ready for manifestation.')}>
@@ -198,11 +211,31 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   historyText: { color: 'rgba(255,255,255,0.6)', fontSize: 12, fontWeight: '700', marginRight: 6 },
-  sectionTitle: { color: 'rgba(255,255,255,0.3)', fontSize: 10, fontWeight: '900', letterSpacing: 3, marginBottom: 20, marginLeft: 5 },
+  sectionTitle: { color: 'rgba(255,255,255,0.3)', fontSize: 10, fontWeight: '900', letterSpacing: 3, marginBottom: 8, marginLeft: 5 },
+  swipeHint: {
+    color: 'rgba(255,255,255,0.35)',
+    fontSize: 9,
+    fontWeight: '700',
+    marginBottom: 12,
+    marginLeft: 5,
+  },
+  packSwipe: {
+    marginBottom: 8,
+  },
+  packSwipeRow: {
+    gap: 12,
+    paddingRight: 20,
+  },
   packCard: {
-    marginBottom: 15,
     borderRadius: 20,
     overflow: 'hidden',
+  },
+  packSwipeCard: {
+    width: PACK_CARD_WIDTH,
+  },
+  packCardPopular: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,51,153,0.5)',
   },
   packInner: {
     padding: 15,
