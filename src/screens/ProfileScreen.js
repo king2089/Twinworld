@@ -2,8 +2,7 @@ import i18n from '../i18n';
 import { formatSmartTime } from '../utils/timeFormatter';
 import React, { useCallback, useRef, useState, useEffect, useMemo } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { View, Text, StyleSheet, Image, TouchableOpacity, Pressable, ScrollView, Animated, StatusBar, RefreshControl, useWindowDimensions, Alert, Platform, Dimensions, InteractionManager, Modal, TextInput } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, StyleSheet, Image, TouchableOpacity, Pressable, ScrollView, Animated, StatusBar, RefreshControl, useWindowDimensions, Alert, Platform, Dimensions, InteractionManager, Modal, TextInput, ActivityIndicator } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMainTabBarInset } from '../hooks/useMainTabBarInset';
@@ -16,20 +15,41 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAuthStore } from '../store/useAuthStore';
 import { useRadioStore } from '../store/useRadioStore';
 import { useBlockStore } from '../store/useBlockStore';
+import BlockedUserBanner from '../components/BlockedUserBanner';
+import { getBlockStatusForProfile } from '../utils/blockUserHelpers';
 import { supabase } from '../utils/supabase';
+import { useHubStore } from '../store/useHubStore';
 import SettingsSheet from '../components/SettingsSheet';
+import { openLegalManifest } from '../config/legalContent';
+import { canAccessCoinsHub } from '../utils/walletAccess';
+import { canBroadcastLiveFeatures, canJoinLiveFeatures } from '../utils/liveAccess';
 import { useTheme } from '../hooks/useTheme';
 import { LinearGradient } from 'expo-linear-gradient';
 import ProfileVideoPreview from '../components/ProfileVideoPreview';
+import { getClipPreviewThumbnail, isLiveReplayClip } from '../utils/clipPreviewThumb';
 import ProfileSkeleton from '../components/ProfileSkeleton';
 import SafeAvatar from '../components/SafeAvatar';
+import Hud50ProfileHero from '../components/profile/Hud50ProfileHero';
+import { useGlowInTheDark, useGlowPhosphor } from '../hooks/useGlowInTheDark';
+import { useGlowAudioPulse } from '../hooks/useGlowAudioPulse';
+import { HUB_50_COLORS } from '../components/commandCenter/hub50Theme';
 import { DEFAULT_AVATAR } from '../constants/media';
 import { twinAIService } from '../services/twinAIService';
 import { FlashList } from '@shopify/flash-list';
+import { PanGestureHandler, State } from 'react-native-gesture-handler';
+import {
+  RETURN_TO_COMMAND_CENTER_PARAM,
+  navigateBackToCommandCenter,
+} from '../utils/commandCenterNavigation';
 
 // Version 2.9.8 "GAME_HUB_2_0_9"
-const CURRENT_VERSION = '2.9.8';
+const CURRENT_VERSION = '2.9.9';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+const AnimatedFlashList = Animated.createAnimatedComponent(FlashList);
+
+/** Cover band below status bar (total height adds safe area in layout). */
+const PROFILE_COVER_HEIGHT = 180;
 
 const ProfileScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
@@ -75,11 +95,19 @@ const ProfileScreen = ({ navigation, route }) => {
 
   const targetUserId = route.params?.userId;
   const targetUsername = route.params?.username;
+  const returnToCommandCenter = !!route.params?.[RETURN_TO_COMMAND_CENTER_PARAM];
+  const canDismissProfile = navigation.canGoBack?.() ?? false;
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const coverHeight = useMemo(() => insets.top + PROFILE_COVER_HEIGHT, [insets.top]);
   const tabBarPad = useMainTabBarInset();
   const setHiddenByScroll = useTabBarStore((s) => s.setHiddenByScroll);
-  const { user, signOut, profile: authProfile } = useAuthStore();
+  const { user, signOut, profile: authProfile, remoteConfig } = useAuthStore();
+  const canBroadcastLive = useMemo(
+    () => canBroadcastLiveFeatures(user, authProfile, remoteConfig),
+    [user, authProfile, remoteConfig],
+  );
+  const canJoinLive = useMemo(() => canJoinLiveFeatures(user), [user]);
   const { 
     profileVideos, 
     fetchProfileVideos, 
@@ -94,7 +122,9 @@ const ProfileScreen = ({ navigation, route }) => {
     fetchLikedVideos,
     fetchSynergizedVideos,
     likedVideos,
-    savedVideos
+    savedVideos,
+    profilePage,
+    profileHasMore
   } = useVideoStore(useShallow(state => ({
     profileVideos: state.profileVideos,
     fetchProfileVideos: state.fetchProfileVideos,
@@ -110,15 +140,28 @@ const ProfileScreen = ({ navigation, route }) => {
     deleteVideo: state.deleteVideo,
     fetchSynergizedVideos: state.fetchSynergizedVideos,
     likedVideos: state.likedVideos,
-    savedVideos: state.savedVideos
+    savedVideos: state.savedVideos,
+    profilePage: state.profilePage,
+    profileHasMore: state.profileHasMore
   })));
   
   const isMiniPlayerVisible = useRadioStore(state => state.isMiniPlayerVisible);
-  const blockUser = useBlockStore(state => state.blockUser);
+  const blockUser = useBlockStore((state) => state.blockUser);
+  const unblockUser = useBlockStore((state) => state.unblockUser);
+  const fetchBlocks = useBlockStore((state) => state.fetchBlocks);
+  const blockedUserIds = useBlockStore((state) => state.blockedUserIds);
+  const blockedByUserIds = useBlockStore((state) => state.blockedByUserIds);
   
   const [remoteProfile, setRemoteProfile] = useState(null);
   const [profileDataLoading, setProfileDataLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('grid');
+  const [activeLiveStreamId, setActiveLiveStreamId] = useState(null);
+  const glowInTheDark = useGlowInTheDark();
+  const phosphor = useGlowPhosphor();
+  const audioPulse = useGlowAudioPulse({
+    enabled: phosphor.audioReactive,
+    musicPlaying: profile?.music_enabled !== false,
+  });
+  const [activeTab, setActiveTab] = useState('hub');
   const [showSettings, setShowSettings] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -242,6 +285,29 @@ const ProfileScreen = ({ navigation, route }) => {
   const isOwnProfile = !targetUserId || targetUserId === user?.id;
   const effectiveUserId = targetUserId || user?.id;
   const profile = isOwnProfile ? authProfile : remoteProfile;
+  const blockStatus = useMemo(
+    () => getBlockStatusForProfile(user?.id, effectiveUserId, blockedUserIds, blockedByUserIds),
+    [user?.id, effectiveUserId, blockedUserIds, blockedByUserIds],
+  );
+
+  const { hubData, fetchHubData, loading: hubLoading } = useHubStore();
+  const currentHub = hubData[effectiveUserId] || { pins: [], moments: [], playlists: [], badges: [] };
+
+  const [visibleVideoIds, setVisibleVideoIds] = useState([]);
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50 }).current;
+  const onViewableItemsChanged = useRef(({ viewableItems }) => {
+    const newIds = viewableItems.map(v => v.item.id);
+    setVisibleVideoIds(prev => {
+      if (prev.length === newIds.length && prev.every((v, i) => v === newIds[i])) return prev;
+      return newIds;
+    });
+  }).current;
+
+  useEffect(() => {
+    if (effectiveUserId && activeTab === 'hub') {
+      fetchHubData(effectiveUserId);
+    }
+  }, [effectiveUserId, activeTab]);
 
   const publicVideos = useMemo(() => {
     return profileVideos?.filter(v => !v.is_subscriber_only && !v.is_story) || [];
@@ -256,6 +322,7 @@ const ProfileScreen = ({ navigation, route }) => {
   }, [profile?.avatar_url, profile?.avatar]);
 
   const scrollY = useRef(new Animated.Value(0)).current;
+  const dismissTranslateX = useRef(new Animated.Value(0)).current;
   const tabIndicatorAnim = useRef(new Animated.Value(0)).current;
 
   const fetchProfileData = async (uid) => {
@@ -267,6 +334,25 @@ const ProfileScreen = ({ navigation, route }) => {
   const checkFollowStatus = async (uid) => {
     const { data } = await supabase.from('follows').select('*').eq('follower_id', user.id).eq('following_id', uid).maybeSingle();
     setIsFollowing(!!data);
+  };
+
+  const checkLiveStatus = async (uid) => {
+    try {
+      const { data } = await supabase
+        .from('live_streams')
+        .select('id')
+        .eq('host_id', uid)
+        .eq('status', 'live')
+        .maybeSingle();
+      if (data?.id) {
+        setActiveLiveStreamId(data.id);
+      } else {
+        setActiveLiveStreamId(null);
+      }
+    } catch (err) {
+      console.warn('[ProfileScreen] Live status check failed:', err);
+      setActiveLiveStreamId(null);
+    }
   };
 
   const fetchTopSupporters = async (creatorId) => {
@@ -391,12 +477,34 @@ const ProfileScreen = ({ navigation, route }) => {
     }
   };
 
+  const openAiTwinModal = () => {
+    setAiTwinModalVisible(true);
+    if (twinMessages.length === 0) {
+      triggerTwinGreeting();
+    }
+    Animated.spring(aiTwinModalScale, {
+      toValue: 1,
+      useNativeDriver: true,
+      friction: 7,
+      tension: 40
+    }).start();
+  };
+
   const handleMessage = () => {
     const rId = targetUserId || remoteProfile?.id;
     if (!rId) return;
-    
+    if (blockStatus.isBlockActive) {
+      Alert.alert(
+        blockStatus.blockedByMe ? 'User blocked' : 'Messaging unavailable',
+        blockStatus.blockedByMe
+          ? 'Unblock this user from their profile or Settings → Blocked Nodes to message again.'
+          : 'This user has limited contact with your account.',
+      );
+      return;
+    }
+
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    navigation.navigate('ChatThread', { 
+    navigation.navigate('ChatThread', {
       otherUser: {
         id: rId, 
         username: profile?.username || 'Twin User',
@@ -422,6 +530,24 @@ const ProfileScreen = ({ navigation, route }) => {
         }
       ]
     );
+  };
+
+  const handleUnblockUser = () => {
+    const rId = targetUserId || remoteProfile?.id;
+    if (!user?.id || !rId) return;
+    Alert.alert('Unblock user', `Allow @${profile?.username || 'this user'} to contact you again?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Unblock',
+        onPress: async () => {
+          const ok = await unblockUser(user.id, rId);
+          if (ok) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            Alert.alert('Unblocked', `@${profile?.username || 'user'} can message you again.`);
+          }
+        },
+      },
+    ]);
   };
 
   const handleBlockUserConfirm = () => {
@@ -456,6 +582,7 @@ const ProfileScreen = ({ navigation, route }) => {
 
   useFocusEffect(
     useCallback(() => {
+      setHiddenByScroll(false);
       let isMounted = true;
       const initProfile = async () => {
         const task = InteractionManager.runAfterInteractions(async () => {
@@ -466,6 +593,7 @@ const ProfileScreen = ({ navigation, route }) => {
           }
           
           if (!uid) uid = user?.id;
+          if (user?.id) fetchBlocks(user.id);
           if (uid && isMounted) {
             setProfileDataLoading(true);
             try {
@@ -477,6 +605,7 @@ const ProfileScreen = ({ navigation, route }) => {
                 fetchProfileStats(uid),
                 fetchUserStories(uid, user?.id),
                 checkSubscriptionStatus(uid),
+                checkLiveStatus(uid),
                 (!isFanMode) ? fetchTopSupporters(uid).then(setTopSupporters) : Promise.resolve()
               ]);
               if (uid === user?.id) {
@@ -512,6 +641,33 @@ const ProfileScreen = ({ navigation, route }) => {
     Animated.spring(tabIndicatorAnim, { toValue: index, useNativeDriver: true, friction: 8 }).start();
   };
 
+  const handleOpenStore = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (isOwnProfile) {
+      if (canAccessCoinsHub(profile, user)) {
+        navigation.navigate('CoinStore');
+        return;
+      }
+      handleTabChange('hub', 0);
+      return;
+    }
+    if (blockStatus.isBlockActive) return;
+    handleTabChange('hub', 0);
+  }, [
+    isOwnProfile,
+    profile,
+    user,
+    navigation,
+    blockStatus.isBlockActive,
+  ]);
+
+  const storeActionLabel = useMemo(() => {
+    if (isOwnProfile) {
+      return canAccessCoinsHub(profile, user) ? 'TWIN SHOP' : 'HUB';
+    }
+    return 'STORE';
+  }, [isOwnProfile, profile, user]);
+
   const headerOpacity = scrollY.interpolate({
     inputRange: [0, 150],
     outputRange: [0, 1],
@@ -532,10 +688,18 @@ const ProfileScreen = ({ navigation, route }) => {
       isFanMode ? fetchSynergizedVideos(effectiveUserId) : fetchProfileVideos(effectiveUserId),
       fetchProfileStats(effectiveUserId),
       fetchUserStories(effectiveUserId, user?.id),
+      checkLiveStatus(effectiveUserId),
       (!isFanMode) ? fetchTopSupporters(effectiveUserId).then(setTopSupporters) : Promise.resolve()
     ]);
     setRefreshing(false);
   };
+
+  const handleLoadMore = useCallback(() => {
+    const gridTabs = ['clips', 'creator_circle'];
+    if (gridTabs.includes(activeTab) && profileHasMore && !profileLoading) {
+      fetchProfileVideos(effectiveUserId, profilePage + 1, user?.id);
+    }
+  }, [activeTab, profileHasMore, profileLoading, fetchProfileVideos, effectiveUserId, profilePage, user?.id]);
 
   const handleDeleteVideo = (videoId) => {
     Alert.alert(
@@ -558,321 +722,410 @@ const ProfileScreen = ({ navigation, route }) => {
     );
   };
 
-  const renderHeader = useCallback(() => (
-    <View style={styles.profileHero}>
-      <Animated.View style={[
-        styles.avatarAura, 
-        stories && stories.length > 0 
-          ? (stories.every(s => s.is_seen) 
-              ? { shadowColor: '#fff', shadowRadius: 10, shadowOpacity: 0.3 } 
-              : { shadowColor: '#7B2FFF', shadowRadius: 25, shadowOpacity: 0.9 }) 
-          : { shadowColor: 'transparent', shadowOpacity: 0 },
-        { transform: [{ scale: avatarScale }] }
-      ]}>
-        <TouchableOpacity 
-          activeOpacity={0.8}
-          onPress={() => {
-            if (stories && stories.length > 0) {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-              navigation.navigate('StoryViewer', { stories: stories, initialStoryId: stories[0].id });
-            } else if (isOwnProfile) {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              navigation.navigate('Camera', { initialMode: 'STORY 2.0' });
-            }
-          }}
+  const openSettingsMenu = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setShowSettings(true);
+  }, []);
+
+  const handleProfileBack = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (returnToCommandCenter) {
+      navigateBackToCommandCenter(navigation);
+      return;
+    }
+    if (navigation.canGoBack?.()) {
+      navigation.goBack();
+    }
+  }, [navigation, returnToCommandCenter]);
+
+  const handleProfileDismissGesture = useCallback(
+    ({ nativeEvent }) => {
+      if (!canDismissProfile) return;
+
+      if (nativeEvent.state === State.ACTIVE) {
+        const dx = nativeEvent.translationX;
+        if (dx < 0) {
+          dismissTranslateX.setValue(dx);
+        } else if (dx > 0) {
+          dismissTranslateX.setValue(dx * 0.35);
+        }
+        return;
+      }
+
+      if (nativeEvent.state === State.END || nativeEvent.state === State.CANCELLED) {
+        const { translationX, translationY, velocityX } = nativeEvent;
+        const horizontal = Math.abs(translationX) > Math.abs(translationY);
+        const swipeLeft = translationX < -60 || (horizontal && velocityX < -450);
+        const swipeRight = translationX > 60 || (horizontal && velocityX > 450);
+
+        if (horizontal && (swipeLeft || swipeRight)) {
+          Animated.timing(dismissTranslateX, {
+            toValue: swipeLeft ? -SCREEN_WIDTH : SCREEN_WIDTH,
+            duration: 180,
+            useNativeDriver: true,
+          }).start(() => {
+            dismissTranslateX.setValue(0);
+            handleProfileBack();
+          });
+          return;
+        }
+
+        Animated.spring(dismissTranslateX, {
+          toValue: 0,
+          useNativeDriver: true,
+          damping: 20,
+          stiffness: 220,
+        }).start();
+      }
+    },
+    [canDismissProfile, dismissTranslateX, handleProfileBack],
+  );
+
+  const renderProfileTopNav = () => (
+    <View
+      pointerEvents="box-none"
+      style={[styles.coverTopNav, { paddingTop: insets.top + 8 }]}
+    >
+      <View style={styles.headerBtnSpacer} />
+
+      {!isOwnProfile ? (
+        <Pressable
+          onPress={handleMoreOptions}
+          style={({ pressed }) => [
+            styles.headerBtn,
+            styles.settingsMenuBtn,
+            pressed && styles.settingsMenuBtnPressed,
+          ]}
+          hitSlop={12}
+          accessibilityLabel="More options"
         >
-          <LinearGradient 
-            colors={stories && stories.length > 0 ? (stories.every(s => s.is_seen) ? ['rgba(255,255,255,0.2)', 'rgba(255,255,255,0.1)'] : ['#00CCFF', '#7B2FFF', '#00CCFF']) : ['#333', '#111']} 
-            style={styles.auraRing}
-          >
-            <SafeAvatar uri={avatarUri} style={styles.avatar} seed={profile?.username || 'twin'} />
-          </LinearGradient>
-        </TouchableOpacity>
-        {profile?.verified && (
-          <>
-            <View style={styles.verifiedBadge}>
-              <Ionicons name="checkmark" size={12} color="#fff" />
-            </View>
-            <View style={styles.particleAura} />
-          </>
-        )}
-      </Animated.View>
+          <Ionicons name="ellipsis-horizontal" size={24} color="#fff" />
+        </Pressable>
+      ) : canDismissProfile ? (
+        <Pressable
+          onPress={openSettingsMenu}
+          style={({ pressed }) => [
+            styles.headerBtn,
+            styles.settingsMenuBtn,
+            pressed && styles.settingsMenuBtnPressed,
+          ]}
+          hitSlop={12}
+          accessibilityLabel="Open settings"
+          accessibilityRole="button"
+        >
+          <Ionicons name="ellipsis-horizontal" size={24} color="#00CCFF" />
+        </Pressable>
+      ) : (
+        <View style={styles.headerBtnSpacer} />
+      )}
+    </View>
+  );
 
-      <View style={styles.identityRow}>
-        <LinearGradient colors={['#00CCFF', '#FF3399']} start={{x:0, y:0}} end={{x:1, y:1}} style={styles.usernameGradient}>
-           <Text style={styles.displayName}>{profile?.full_name || profile?.username || 'Twin User'}</Text>
-        </LinearGradient>
-        <Text style={styles.handle}>@{profile?.username}</Text>
-      </View>
+  const renderHeader = useCallback(() => (
+    <View style={[styles.profileHeroContainer, { paddingTop: coverHeight }]}>
+      <Hud50ProfileHero
+        profile={profile}
+        avatarUri={avatarUri}
+        profileStats={profileStats}
+        formatNumber={formatNumber}
+        stories={stories}
+        avatarScale={avatarScale}
+        isOwnProfile={isOwnProfile}
+        onAvatarPress={() => {
+          if (stories && stories.length > 0) {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+            navigation.navigate('StoryViewer', { stories, initialStoryId: stories[0].id });
+          } else if (isOwnProfile) {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            navigation.navigate('Camera', { initialMode: 'STORY 2.0' });
+          }
+        }}
+        onFollowersPress={() =>
+          navigation.navigate('NodeList', { type: 'followers', userId: effectiveUserId })
+        }
+        onFollowingPress={() =>
+          navigation.navigate('NodeList', { type: 'following', userId: effectiveUserId })
+        }
+      />
 
-      <View style={styles.badgeRow}>
-        <View style={styles.neuralBadge}>
-          <MaterialCommunityIcons name="molecule" size={12} color="#00CCFF" />
-          <Text style={styles.badgeText}>v{CURRENT_VERSION}</Text>
-        </View>
-        {!!(profile?.is_artist || profile?.artist_mode_active) && (
-          <View style={[styles.artistBadge, { backgroundColor: 'rgba(255,51,153,0.1)', borderColor: 'rgba(255,51,153,0.2)' }]}>
-            <Ionicons name="musical-notes" size={12} color="#FF3399" />
-            <Text style={[styles.badgeText, { color: '#FF3399' }]}>{i18n.t('artist')}</Text>
-          </View>
-        )}
-        {!!(profile?.is_creator || profile?.creator_mode_active) && (
-          <View style={[styles.artistBadge, { backgroundColor: 'rgba(0,204,255,0.1)', borderColor: 'rgba(0,204,255,0.2)' }]}>
-            <Ionicons name="videocam" size={12} color="#00CCFF" />
-            <Text style={[styles.badgeText, { color: '#00CCFF' }]}>{i18n.t('creator')}</Text>
-          </View>
-        )}
-        {!!(profile?.is_gamer || profile?.gamer_mode_active) && (
-          <View style={[styles.artistBadge, { backgroundColor: 'rgba(123,47,255,0.1)', borderColor: 'rgba(123,47,255,0.2)' }]}>
-            <Ionicons name="game-controller" size={12} color="#7B2FFF" />
-            <Text style={[styles.badgeText, { color: '#7B2FFF' }]}>{i18n.t('gamer_1')}</Text>
-          </View>
-        )}
-        {!!(profile?.is_blogger || profile?.blogger_mode_active) && (
-          <View style={[styles.artistBadge, { backgroundColor: 'rgba(255,215,0,0.1)', borderColor: 'rgba(255,215,0,0.2)' }]}>
-            <Ionicons name="reader" size={12} color="#FFD700" />
-            <Text style={[styles.badgeText, { color: '#FFD700' }]}>{i18n.t('blogger')}</Text>
-          </View>
-        )}
-      </View>
+      {!isOwnProfile && blockStatus.isBlockActive ? (
+        <BlockedUserBanner
+          username={profile?.username}
+          blockedByMe={blockStatus.blockedByMe}
+          blockedMe={blockStatus.blockedMe}
+          onUnblock={blockStatus.blockedByMe ? handleUnblockUser : undefined}
+        />
+      ) : null}
 
-      <Text style={styles.bio}>{profile?.bio || 'Synchronizing with the Twin World... 🌌'}</Text>
-
-      <View style={styles.statsContainer}>
-        <BlurView intensity={20} tint="light" style={styles.statsCard}>
-          <TouchableOpacity style={styles.statBox} onPress={() => navigation.navigate('NodeList', { type: 'followers', userId: effectiveUserId })}>
-            <Text style={styles.statVal}>{formatNumber(profileStats.followers)}</Text>
-            <Text style={styles.statLab}>{i18n.t('followers')}</Text>
-          </TouchableOpacity>
-          <View style={styles.statDivider} />
-          <TouchableOpacity style={styles.statBox}>
-            <Text style={styles.statVal}>{formatNumber(profileStats.likes)}</Text>
-            <Text style={styles.statLab}>{i18n.t('likes')}</Text>
-          </TouchableOpacity>
-          <View style={styles.statDivider} />
-          <TouchableOpacity style={styles.statBox} onPress={() => navigation.navigate('NodeList', { type: 'following', userId: effectiveUserId })}>
-            <Text style={styles.statVal}>{formatNumber(profileStats.following || 0)}</Text>
-            <Text style={styles.statLab}>{i18n.t('following')}</Text>
-          </TouchableOpacity>
-        </BlurView>
-      </View>
-
-      {/* Pinned Vibe Track */}
-      {profile?.pinned_track_name && (
-        <View style={{ marginHorizontal: 20, marginTop: 15, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0,255,153,0.2)' }}>
-          <BlurView intensity={30} tint="dark" style={{ padding: 15, flexDirection: 'row', alignItems: 'center' }}>
-            <View style={{ width: 50, height: 50, borderRadius: 10, backgroundColor: '#111', justifyContent: 'center', alignItems: 'center', marginRight: 15 }}>
-              <Ionicons name="musical-notes" size={24} color="#00FF99" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: '#00FF99', fontSize: 10, fontWeight: '900', letterSpacing: 1, marginBottom: 4 }}>PINNED VIBE</Text>
-              <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }} numberOfLines={1}>{profile.pinned_track_name}</Text>
-              <Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13 }} numberOfLines={1}>{profile.pinned_track_artist || 'Unknown Artist'}</Text>
-            </View>
-            <TouchableOpacity style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,255,153,0.1)', justifyContent: 'center', alignItems: 'center' }}>
-              <Ionicons name="play" size={20} color="#00FF99" style={{ marginLeft: 3 }} />
+      {/* Action Bar */}
+      <View style={styles.actionBar}>
+        <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
+        <LinearGradient colors={['rgba(255,255,255,0.05)', 'rgba(255,255,255,0.01)']} style={StyleSheet.absoluteFill} />
+        <View style={styles.actionItemsRow}>
+          {isOwnProfile ? (
+            <TouchableOpacity style={styles.actionItem} onPress={() => navigation.navigate('EditProfile')}>
+              <View style={styles.actionIconWrapper}>
+                <Ionicons name="pencil-outline" size={20} color="#00CCFF" />
+              </View>
+              <Text style={styles.actionItemLabel}>EDIT PROFILE</Text>
             </TouchableOpacity>
-          </BlurView>
-        </View>
-      )}
+          ) : blockStatus.isBlockActive ? (
+            <TouchableOpacity style={styles.actionItem} onPress={blockStatus.blockedByMe ? handleUnblockUser : undefined} disabled={!blockStatus.blockedByMe}>
+              <View style={styles.actionIconWrapper}>
+                <Ionicons name="ban" size={20} color="#FF453A" />
+              </View>
+              <Text style={[styles.actionItemLabel, { color: '#FF453A' }]}>
+                {blockStatus.blockedByMe ? 'UNBLOCK' : 'BLOCKED'}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.actionItem} onPress={handleMessage}>
+              <View style={styles.actionIconWrapper}>
+                <Ionicons name="paper-plane-outline" size={20} color="#00CCFF" />
+              </View>
+              <Text style={styles.actionItemLabel}>MESSAGE</Text>
+            </TouchableOpacity>
+          )}
+          <View style={styles.actionDivider} />
+          <TouchableOpacity 
+            style={styles.actionItem}
+            onPress={async () => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              if (isOwnProfile) {
+                if (canBroadcastLive) {
+                  navigation.navigate('TwinLive');
+                } else if (canJoinLive) {
+                  navigation.navigate('MainTabs', {
+                    screen: 'Home',
+                    params: { initialFeedType: 'live' },
+                  });
+                } else {
+                  Alert.alert(
+                    'Live',
+                    'Sign in to watch live streams. Hosting opens for beta testers first.',
+                  );
+                }
+              } else if (activeLiveStreamId && canJoinLive) {
+                navigation.navigate('JoinLive', {
+                  liveRoomId: activeLiveStreamId,
+                  userId: user?.id,
+                  streamerId: profile?.id,
+                  streamerName: profile?.username || profile?.full_name || 'Streamer',
+                  streamerAvatar: profile?.avatar_url,
+                  streamerBio: profile?.bio,
+                });
+              } else {
+                Alert.alert(
+                  'NOT LIVE',
+                  `${profile?.username || 'User'} is not live right now. Check back later!`,
+                );
+              }
+            }}
+          >
+            <View style={styles.actionIconWrapper}>
+              <MaterialCommunityIcons 
+                name="broadcast" 
+                size={20} 
+                color={(!isOwnProfile && activeLiveStreamId) ? '#FF0033' : '#00CCFF'} 
+              />
+              {(isOwnProfile || activeLiveStreamId) ? (
+                <View style={[styles.liveBadge, (!isOwnProfile && activeLiveStreamId) && { backgroundColor: '#FF0033' }]}>
+                  <Text style={styles.liveBadgeText}>LIVE</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={styles.actionItemLabel}>
+              {isOwnProfile && !canBroadcastLive ? 'WATCH LIVE' : 'LIVE ROOM'}
+            </Text>
+          </TouchableOpacity>
 
-      {/* Vibe Intensity Meter */}
-      <View style={styles.intensityMeter}>
-        <View style={styles.intensityHeader}>
-          <Text style={styles.intensityLabel}>{i18n.t('vibe_intensity')}</Text>
-          <Text style={styles.intensityPercent}>{Math.min(100, Math.round((profileStats.likes / 1000) * 100))}%</Text>
-        </View>
-        <View style={styles.intensityTrack}>
-          <LinearGradient 
-            colors={['#00CCFF', '#FF3399']} 
-            start={{x:0, y:0}} 
-            end={{x:1, y:0}} 
-            style={[styles.intensityFill, { width: `${Math.min(100, (profileStats.likes / 1000) * 100)}%` }]} 
-          />
+          <View style={styles.actionDivider} />
+          {isOwnProfile ? (
+            <TouchableOpacity style={styles.actionItem} onPress={() => navigation.navigate('Wallet')}>
+              <View style={styles.actionIconWrapper}>
+                <Ionicons name="wallet-outline" size={24} color="#FFD700" />
+              </View>
+              <Text style={styles.actionItemLabel}>WALLET</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.actionItem} onPress={openSubModal}>
+              <View style={styles.actionIconWrapper}>
+                <MaterialCommunityIcons name="crown-outline" size={24} color="#FF3399" />
+              </View>
+              <Text style={styles.actionItemLabel}>SUBSCRIBE</Text>
+            </TouchableOpacity>
+          )}
+          <View style={styles.actionDivider} />
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={handleOpenStore}
+            disabled={!isOwnProfile && blockStatus.isBlockActive}
+          >
+            <View style={styles.actionIconWrapper}>
+              <MaterialCommunityIcons
+                name={isOwnProfile && canAccessCoinsHub(profile, user) ? 'storefront-outline' : 'shopping-outline'}
+                size={20}
+                color={isOwnProfile && canAccessCoinsHub(profile, user) ? '#FFD700' : '#00CCFF'}
+              />
+            </View>
+            <Text style={styles.actionItemLabel}>{storeActionLabel}</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
-      {/* Top Supporters Leaderboard */}
-      {!profile?.fan_mode_active && topSupporters.length > 0 && (
-        <View style={styles.achievementsSection}>
-          <Text style={styles.achievementsTitle}>Top Supporters 🏆</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.achievementsScroll}>
-            {topSupporters.map((supporter, index) => {
-              const rankColors = ['#FFD700', '#C0C0C0', '#CD7F32'];
-              const color = rankColors[index] || '#00CCFF';
-              return (
-                <View key={supporter.id} style={[styles.badgeCard, { borderColor: color, padding: 10, width: 140, height: 110 }]}>
-                  <BlurView intensity={25} tint="light" style={StyleSheet.absoluteFill} />
-                  <LinearGradient colors={[`${color}22`, 'transparent']} style={StyleSheet.absoluteFill} />
-                  <SafeAvatar uri={supporter.avatar_url} style={{ width: 40, height: 40, borderRadius: 20, marginBottom: 8 }} />
-                  <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700', textAlign: 'center' }} numberOfLines={1}>@{supporter.username}</Text>
-                  <Text style={{ color, fontSize: 11, marginTop: 4, fontWeight: '600' }}>{formatNumber(supporter.total_contributed)} TC</Text>
-                </View>
-              );
-            })}
-          </ScrollView>
-        </View>
-      )}
-
-      {/* Horizontal Neural Achievements Trophy Case */}
-      <View style={styles.achievementsSection}>
-        <Text style={styles.achievementsTitle}>{i18n.t('neural_achievements')}</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.achievementsScroll}>
-          {achievements.map((badge) => (
-            <TouchableOpacity 
-              key={badge.id} 
-              style={[styles.badgeCard, { borderColor: badge.color }]} 
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                setSelectedBadge(badge);
-                setBadgeModalVisible(true);
-                Animated.spring(badgeModalScale, {
-                  toValue: 1,
-                  useNativeDriver: true,
-                  friction: 7,
-                  tension: 40
-                }).start();
-              }}
-            >
-              <BlurView intensity={25} tint="light" style={StyleSheet.absoluteFill} />
-              <LinearGradient colors={[`${badge.color}22`, 'transparent']} style={StyleSheet.absoluteFill} />
-              <MaterialCommunityIcons name={badge.icon === 'pulse' ? 'sine-wave' : badge.icon} size={18} color={badge.color} style={{ marginRight: 6 }} />
-              <Text style={[styles.badgeCardText, { color: badge.color }]}>{badge.title}</Text>
+      {/* Tab Bar */}
+      <View style={styles.newTabBarContainer} collapsable={false}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.newTabBar}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+        >
+          {['hub', 'clips', 'moments', 'music', 'achievements'].map((tab, i) => (
+            <TouchableOpacity key={tab} style={styles.newTabItem} onPress={() => handleTabChange(tab, i)}>
+              <Text
+                style={[
+                  styles.newTabText,
+                  activeTab === tab && styles.newTabTextActive,
+                  activeTab === tab && glowInTheDark && { color: HUB_50_COLORS.phosphorGreen },
+                ]}
+              >
+                {tab.replace('_', ' ').toUpperCase()}
+              </Text>
+              {activeTab === tab && (
+                <Animated.View
+                  style={[
+                    styles.activeTabUnderline,
+                    glowInTheDark && { backgroundColor: HUB_50_COLORS.phosphorGreen },
+                  ]}
+                />
+              )}
             </TouchableOpacity>
           ))}
         </ScrollView>
       </View>
-
-      {/* ─── OWNER HUB GOLDEN VIP CONTROL GATED CARD ─── */}
-      {isOwnProfile && profile?.username === 'kendall' && (
-        <TouchableOpacity 
-          style={styles.ownerHubCard} 
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            navigation.navigate('OwnerHub');
-          }}
-        >
-          <BlurView intensity={20} style={styles.ownerHubBlur}>
-            <LinearGradient 
-              colors={['rgba(255, 215, 0, 0.12)', 'rgba(255, 215, 0, 0.02)']} 
-              start={{x: 0, y: 0}} 
-              end={{x: 1, y: 1}} 
-              style={StyleSheet.absoluteFillObject} 
-            />
-            <View style={styles.ownerHubContent}>
-              <View style={styles.ownerHubIconBox}>
-                <MaterialCommunityIcons name="crown" size={20} color="#FFD700" />
-              </View>
-              <View style={styles.ownerHubTexts}>
-                <Text style={styles.ownerHubTitle}>{i18n.t('ai_owner_control_center')}</Text>
-                <Text style={styles.ownerHubSubtitle}>{i18n.t('audit_pending_vip_queue_evaluate_tester_')}</Text>
-              </View>
-              <MaterialCommunityIcons name="chevron-right" size={20} color="#FFD700" style={{ marginLeft: 8 }} />
-            </View>
-          </BlurView>
-        </TouchableOpacity>
-      )}
-
-      <View style={styles.actionRow}>
-        {isOwnProfile ? (
-          <>
-            <TouchableOpacity style={styles.primaryAction} onPress={() => navigation.navigate('EditProfile')}>
-              <LinearGradient colors={['#00CCFF', '#7B2FFF']} style={styles.actionGradient}>
-                <Text style={styles.actionText}>{i18n.t('edit_identity')}</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={styles.primaryAction} 
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                setAiTwinModalVisible(true);
-                Animated.spring(aiTwinModalScale, {
-                  toValue: 1,
-                  useNativeDriver: true,
-                  friction: 7,
-                  tension: 40
-                }).start();
-                triggerTwinGreeting();
-              }}
-            >
-              <LinearGradient colors={['#7B2FFF', '#FF3399']} style={styles.actionGradient}>
-                <MaterialCommunityIcons name="robot-vacuum-variant" size={16} color="#fff" style={{ marginRight: 6 }} />
-                <Text style={styles.actionText}>{i18n.t('summon_twin')}</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          </>
-        ) : (
-          <>
-            <TouchableOpacity style={styles.primaryAction} onPress={handleFollowAction}>
-              <LinearGradient colors={isFollowing ? ['#333', '#222'] : ['#00CCFF', '#FF3399']} style={styles.actionGradient}>
-                <Text style={styles.actionText}>{isFollowing ? 'Following' : 'Follow Node'}</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.primaryAction} onPress={handleMessage}>
-              <LinearGradient colors={['#7B2FFF', '#FF3399']} style={styles.actionGradient}>
-                <Ionicons name="chatbubble-ellipses-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
-                <Text style={styles.actionText}>{i18n.t('message')}</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          </>
-        )}
-      </View>
-
-      <View style={styles.tabBar}>
-        {['grid', 'music_club', 'creator_circle', 'bookmark', 'liked', ...(profile?.is_artist ? ['radio'] : [])].map((tab, i) => (
-          <TouchableOpacity key={tab} style={styles.tabItem} onPress={() => handleTabChange(tab, i)}>
-            <MaterialCommunityIcons 
-              name={
-                tab === 'grid' 
-                  ? 'grid' 
-                  : tab === 'music_club' 
-                    ? 'music-box-multiple-outline' 
-                    : tab === 'creator_circle' 
-                      ? 'crown' 
-                      : tab === 'bookmark' 
-                        ? (profile?.fan_mode_active ? 'safe' : 'bookmark')
-                        : tab === 'liked' 
-                          ? 'heart' 
-                          : 'radio'
-              } 
-              size={22} 
-              color={
-                activeTab === tab 
-                  ? (tab === 'grid' 
-                      ? '#00CCFF' // blueish
-                      : tab === 'music_club' 
-                        ? '#00FF99' // greenish
-                        : tab === 'creator_circle' 
-                          ? '#7B2FFF' // purple
-                          : tab === 'bookmark' 
-                            ? '#00CCFF' // blueish
-                            : tab === 'liked' 
-                              ? '#FF3399' 
-                              : '#FF3399')
-                  : 'rgba(255,255,255,0.4)'
-              } 
-            />
-            {activeTab === tab && <View style={[styles.activeTabDot, {
-              backgroundColor: 
-                tab === 'grid' 
-                  ? '#00CCFF' 
-                  : tab === 'music_club' 
-                    ? '#00FF99' 
-                    : tab === 'creator_circle' 
-                      ? '#7B2FFF' 
-                      : tab === 'bookmark' 
-                        ? '#00CCFF' 
-                        : '#FF3399'
-            }]} />}
-          </TouchableOpacity>
-        ))}
-      </View>
     </View>
-  ), [profile, avatarUri, profileStats, isFollowing, activeTab, isOwnProfile, avatarScale, stories, navigation, isSubscriber, subscriberTier]);
+  ), [
+    profile,
+    avatarUri,
+    profileStats,
+    activeTab,
+    isOwnProfile,
+    avatarScale,
+    stories,
+    navigation,
+    effectiveUserId,
+    glowInTheDark,
+    coverHeight,
+    blockStatus,
+    handleUnblockUser,
+  ]);
 
   const renderItem = useCallback(({ item }) => {
+    const clipVisible =
+      ['clips', 'creator_circle', 'bookmark', 'liked', 'music_club'].includes(activeTab) &&
+      visibleVideoIds.includes(item.id);
+    const clipThumb = getClipPreviewThumbnail(item);
+    if (item.id === 'dashboard') {
+      return (
+        <View style={{ width: SCREEN_WIDTH, flexDirection: 'row', padding: 10, flexWrap: 'wrap' }}>
+          {/* Left Column */}
+          <View style={{ width: '50%', padding: 5 }}>
+            {currentHub.pins.length > 0 && currentHub.pins.map(pin => (
+              <View key={pin.id} style={{ width: '100%', aspectRatio: 0.8, borderRadius: 16, overflow: 'hidden', marginBottom: 10 }}>
+                {pin.media_url ? (
+                  <Image source={{ uri: pin.media_url }} style={StyleSheet.absoluteFill} />
+                ) : (
+                  <LinearGradient colors={['#7B2FFF', '#333']} style={StyleSheet.absoluteFill} />
+                )}
+                <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={StyleSheet.absoluteFill} />
+                <View style={{ padding: 12, flex: 1, justifyContent: 'space-between' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Ionicons name="pin" size={12} color="#fff" />
+                    <Text style={{ color: '#fff', fontSize: 10, fontWeight: '900', marginLeft: 4 }}>PINNED</Text>
+                  </View>
+                  <View>
+                    <Text style={{ color: '#fff', fontSize: 16, fontWeight: '800', marginBottom: 20 }}>{pin.title}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Ionicons name="heart" size={12} color="#FF3399" />
+                      <Text style={{ color: '#fff', fontSize: 10, marginLeft: 4, marginRight: 12 }}>{formatNumber(pin.likes_count)}</Text>
+                      <Ionicons name="chatbubble" size={12} color="rgba(255,255,255,0.6)" />
+                      <Text style={{ color: '#fff', fontSize: 10, marginLeft: 4 }}>{formatNumber(pin.comments_count)}</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+            ))}
+
+            <View style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 16, padding: 12, alignItems: 'center' }}>
+              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800', alignSelf: 'flex-start', marginBottom: 12 }}>TALK TO {(profile?.username || 'USER').toUpperCase()}'S TWIN</Text>
+              <MaterialCommunityIcons name="robot" size={64} color="#7B2FFF" />
+              <TouchableOpacity style={{ backgroundColor: '#7B2FFF', width: '100%', paddingVertical: 10, borderRadius: 8, marginTop: 12, alignItems: 'center' }} onPress={openAiTwinModal}>
+                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '900' }}>CHAT NOW</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Right Column */}
+          <View style={{ width: '50%', padding: 5 }}>
+            <View style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 16, padding: 12, marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
+                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>MOMENTS</Text>
+                <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 10 }}>{currentHub.moments.length}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {currentHub.moments.slice(0, 4).map(moment => (
+                  <View key={moment.id} style={{ width: '45%', aspectRatio: 1, borderRadius: 30, backgroundColor: '#333', borderWidth: 2, borderColor: '#7B2FFF', overflow: 'hidden' }}>
+                    <Image source={{ uri: moment.media_url }} style={StyleSheet.absoluteFill} />
+                  </View>
+                ))}
+                {currentHub.moments.length === 0 && (
+                  <Text style={{ color: 'rgba(255,255,255,0.3)', fontSize: 10 }}>No moments yet.</Text>
+                )}
+              </View>
+            </View>
+
+            <View style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 16, padding: 12, marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
+                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>PLAYLISTS</Text>
+                <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 10 }}>{currentHub.playlists.length}</Text>
+              </View>
+              {currentHub.playlists.length > 0 ? (
+                currentHub.playlists.slice(0, 2).map(playlist => (
+                  <View key={playlist.id} style={{ marginBottom: 12 }}>
+                    <View style={{ width: '100%', height: 60, backgroundColor: '#222', borderRadius: 8, marginBottom: 8, overflow: 'hidden' }}>
+                      {playlist.cover_url && <Image source={{ uri: playlist.cover_url }} style={StyleSheet.absoluteFill} />}
+                    </View>
+                    <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>{playlist.title}</Text>
+                    <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 10 }}>{playlist.track_count} Tracks</Text>
+                  </View>
+                ))
+              ) : (
+                <Text style={{ color: 'rgba(255,255,255,0.3)', fontSize: 10 }}>No playlists yet.</Text>
+              )}
+            </View>
+
+            <View style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 16, padding: 12 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
+                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>BADGES</Text>
+                <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 10 }}>{currentHub.badges.length}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {currentHub.badges.length > 0 ? (
+                  currentHub.badges.map(badge => (
+                    <MaterialCommunityIcons key={badge.id} name={badge.badge_type} size={24} color={badge.badge_type === 'diamond' ? '#00CCFF' : badge.badge_type === 'lightning-bolt' ? '#FFD700' : '#7B2FFF'} />
+                  ))
+                ) : (
+                  <Text style={{ color: 'rgba(255,255,255,0.3)', fontSize: 10 }}>No badges earned.</Text>
+                )}
+              </View>
+            </View>
+          </View>
+        </View>
+      );
+    }
+
     if (activeTab === 'radio') {
       return (
         <View style={{ width: SCREEN_WIDTH, paddingHorizontal: 20, paddingTop: 40 }}>
@@ -981,7 +1234,7 @@ const ProfileScreen = ({ navigation, route }) => {
           style={[styles.gridItem, { width: RESPONSIVE_GRID_SIZE, height: RESPONSIVE_GRID_SIZE * 1.4 }]}
           onPress={() => navigation.navigate('StoryViewer', { stories: stories, initialStoryId: item.id })}
         >
-          <ProfileVideoPreview videoUrl={item.video_url} thumbnailUrl={item.thumbnail_url} style={styles.gridImage} isVisible={true} />
+          <ProfileVideoPreview videoUrl={item.video_url} thumbnailUrl={clipThumb} style={styles.gridImage} isVisible={clipVisible} />
           <LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)']} style={styles.gridOverlay}>
             <View style={styles.gridStat}>
               <Ionicons name="musical-notes-outline" size={10} color="#00FF99" />
@@ -998,18 +1251,79 @@ const ProfileScreen = ({ navigation, route }) => {
       );
     }
 
+    if (item.id === 'moments_empty') {
+      return (
+        <View style={{ width: SCREEN_WIDTH, padding: 40, alignItems: 'center', justifyContent: 'center' }}>
+          <MaterialCommunityIcons name="camera-outline" size={64} color="rgba(255,255,255,0.1)" />
+          <Text style={{ color: 'rgba(255,255,255,0.3)', marginTop: 10, fontSize: 14, fontWeight: '800' }}>NO MOMENTS CAPTURED</Text>
+        </View>
+      );
+    }
+
+    if (item.id === 'music_empty') {
+      return (
+        <View style={{ width: SCREEN_WIDTH, padding: 40, alignItems: 'center', justifyContent: 'center' }}>
+          <MaterialCommunityIcons name="music-circle-outline" size={64} color="rgba(255,255,255,0.1)" />
+          <Text style={{ color: 'rgba(255,255,255,0.3)', marginTop: 10, fontSize: 14, fontWeight: '800' }}>NO MUSIC PLAYLISTS</Text>
+        </View>
+      );
+    }
+
+    if (activeTab === 'moments' && item.id !== 'moments_empty') {
+      return (
+        <TouchableOpacity 
+          style={[styles.gridItem, { width: RESPONSIVE_GRID_SIZE, height: RESPONSIVE_GRID_SIZE }]}
+        >
+          <Image source={{ uri: item.media_url }} style={StyleSheet.absoluteFill} />
+        </TouchableOpacity>
+      );
+    }
+
+    if (activeTab === 'music' && item.id !== 'music_empty') {
+      return (
+        <TouchableOpacity style={{ width: SCREEN_WIDTH - 20, marginHorizontal: 10, marginBottom: 15, flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 12, overflow: 'hidden' }}>
+           <View style={{ width: 80, height: 80, backgroundColor: '#222' }}>
+             {item.cover_url && <Image source={{ uri: item.cover_url }} style={StyleSheet.absoluteFill} />}
+           </View>
+           <View style={{ flex: 1, padding: 12, justifyContent: 'center' }}>
+             <Text style={{ color: '#fff', fontSize: 16, fontWeight: '900', marginBottom: 4 }}>{item.title}</Text>
+             <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12 }}>{item.track_count} Tracks</Text>
+           </View>
+           <View style={{ width: 50, justifyContent: 'center', alignItems: 'center' }}>
+             <Ionicons name="play-circle" size={32} color="#00CCFF" />
+           </View>
+        </TouchableOpacity>
+      );
+    }
+
+    const gridGlow = isOwnProfile && phosphor.active;
+
     return (
       <TouchableOpacity 
-        style={[styles.gridItem, { width: RESPONSIVE_GRID_SIZE, height: RESPONSIVE_GRID_SIZE * 1.4 }]}
+        style={[
+          styles.gridItem,
+          { width: RESPONSIVE_GRID_SIZE, height: RESPONSIVE_GRID_SIZE * 1.4 },
+          gridGlow && {
+            borderWidth: 1.5,
+            borderColor: phosphor.feedBorderColor,
+            ...phosphor.glowShadow(HUB_50_COLORS.phosphorGreen, 6),
+          },
+        ]}
         onPress={() => navigation.navigate('VideoDetail', { videoId: item.id, video: item })}
       >
-        <ProfileVideoPreview videoUrl={item.video_url} thumbnailUrl={item.thumbnail_url} style={styles.gridImage} isVisible={true} />
+        <ProfileVideoPreview videoUrl={item.video_url} thumbnailUrl={clipThumb} style={styles.gridImage} isVisible={clipVisible} />
         <LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)']} style={styles.gridOverlay}>
           <View style={styles.gridStat}>
             <Ionicons name="play" size={10} color="#fff" />
             <Text style={styles.gridStatText}>{formatNumber(item.views)}</Text>
           </View>
         </LinearGradient>
+        {isLiveReplayClip(item) && (
+          <View style={styles.gridLiveReplayBadge}>
+            <View style={styles.gridLiveReplayDot} />
+            <Text style={styles.gridLiveReplayText}>REPLAY</Text>
+          </View>
+        )}
         {item.is_subscriber_only && (
           <View style={styles.gridSubscriberBadge}>
             <MaterialCommunityIcons name="crown" size={10} color="#FFD700" />
@@ -1018,26 +1332,80 @@ const ProfileScreen = ({ navigation, route }) => {
         )}
       </TouchableOpacity>
     );
-  }, [navigation, activeTab, stories, profileStats.followers, isSubscriber, subscriberTier, isRadioPlaying, spin]);
+  }, [navigation, activeTab, stories, publicVideos, subscriberVideos, isOwnProfile, isSubscriber, phosphor, visibleVideoIds]);
 
   if ((profileLoading || profileDataLoading) && !refreshing && !profile) return <ProfileSkeleton />;
 
-  const AnimatedFlashList = Animated.createAnimatedComponent(FlashList);
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="light-content" />
+    <PanGestureHandler
+      enabled={canDismissProfile}
+      onHandlerStateChange={handleProfileDismissGesture}
+      activeOffsetX={[-24, 24]}
+      failOffsetY={[-18, 18]}
+    >
+      <Animated.View
+        style={[
+          styles.container,
+          canDismissProfile && {
+            transform: [{ translateX: dismissTranslateX }],
+          },
+        ]}
+      >
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
       
       {/* Dynamic Atmosphere: Vibe Synchronization */}
-      <View style={StyleSheet.absoluteFill}>
-        <LinearGradient colors={['#050505', '#1a001a', '#000814']} style={StyleSheet.absoluteFill} />
-        <View style={[styles.ambientGlowBlue, { backgroundColor: profile?.vibe_color || '#00CCFF' }]} />
-        <View style={[styles.ambientGlowPink, { backgroundColor: profile?.vibe_color ? `${profile.vibe_color}88` : '#FF3399' }]} />
-      </View>
+      <Animated.View
+        style={[StyleSheet.absoluteFill, phosphor.audioReactive && { opacity: audioPulse }]}
+        pointerEvents="none"
+      >
+        <LinearGradient
+          colors={
+            glowInTheDark
+              ? ['#030508', '#0a0e18', '#050a12']
+              : ['#050505', '#1a001a', '#000814']
+          }
+          style={StyleSheet.absoluteFill}
+        />
+        {glowInTheDark ? (
+          <>
+            <View
+              style={[
+                styles.ambientGlowBlue,
+                {
+                  backgroundColor: profile?.vibe_color || HUB_50_COLORS.phosphorCyan,
+                  opacity: 0.35,
+                },
+              ]}
+            />
+            <View
+              style={[
+                styles.ambientGlowPink,
+                {
+                  backgroundColor: HUB_50_COLORS.phosphorViolet,
+                  opacity: phosphor.ambientOpacity.secondary,
+                },
+              ]}
+            />
+          </>
+        ) : (
+          <>
+            <View style={[styles.ambientGlowBlue, { backgroundColor: profile?.vibe_color || '#00CCFF' }]} />
+            <View
+              style={[
+                styles.ambientGlowPink,
+                { backgroundColor: profile?.vibe_color ? `${profile.vibe_color}88` : '#FF3399' },
+              ]}
+            />
+          </>
+        )}
+      </Animated.View>
 
-      {/* Glassmorphic Cover Node */}
-      <Animated.View style={[styles.coverContainer, { 
-        height: 200, 
+      {/* Glassmorphic Cover Node — box-none so only nav buttons capture touches */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[styles.coverContainer, { 
+        height: coverHeight, 
         transform: [{
           translateY: scrollY.interpolate({
             inputRange: [-100, 0, 100],
@@ -1060,50 +1428,54 @@ const ProfileScreen = ({ navigation, route }) => {
         <Image 
           source={{ uri: profile?.cover_url || 'https://images.unsplash.com/photo-1614850523296-d8c1af93d400?q=80&w=2670&auto=format&fit=crop' }} 
           style={StyleSheet.absoluteFill}
+          pointerEvents="none"
         />
-        <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} />
-        <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={StyleSheet.absoluteFill} />
+        <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} pointerEvents="none" />
+        <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={StyleSheet.absoluteFill} pointerEvents="none" />
+        {renderProfileTopNav()}
       </Animated.View>
 
-      {/* Floating Header Actions (Always visible overlay) */}
-      <View style={[styles.floatingHeader, { paddingTop: insets.top, zIndex: 110 }]}>
-        {!isOwnProfile ? (
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.headerBtn}>
-            <BlurView intensity={25} tint="dark" style={styles.iconBlur}>
-              <Ionicons name="chevron-back" size={24} color="#fff" />
-            </BlurView>
-          </TouchableOpacity>
-        ) : (
-          <View style={{ width: 40 }} />
-        )}
-
-        {!isOwnProfile ? (
-          <TouchableOpacity onPress={handleMoreOptions} style={styles.headerBtn}>
-            <BlurView intensity={25} tint="dark" style={styles.iconBlur}>
-              <Ionicons name="ellipsis-horizontal" size={24} color="#fff" />
-            </BlurView>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity onPress={() => setShowSettings(true)} style={styles.headerBtn}>
-            <View style={[styles.iconBlur, { overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(0, 204, 255, 0.3)' }]}>
-              <LinearGradient colors={['rgba(0, 204, 255, 0.2)', 'rgba(255, 51, 153, 0.2)']} style={StyleSheet.absoluteFill} />
-              <BlurView intensity={25} tint="dark" style={StyleSheet.absoluteFill} />
-              <Ionicons name="settings-outline" size={24} color="#00CCFF" style={{ textShadowColor: 'rgba(255, 51, 153, 0.7)', textShadowRadius: 6 }} />
-            </View>
-          </TouchableOpacity>
-        )}
-      </View>
-
       {/* Sticky Header */}
-      <Animated.View style={[styles.header, { paddingTop: insets.top + 10, opacity: headerOpacity }]}>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.header, { paddingTop: insets.top + 10, opacity: headerOpacity }]}
+      >
         <BlurView intensity={80} tint="dark" style={StyleSheet.absoluteFill} />
         <Text style={styles.headerTitle}>{profile?.username || 'Twin Node'}</Text>
       </Animated.View>
 
+      {isOwnProfile && !canDismissProfile ? (
+        <View
+          pointerEvents="box-none"
+          style={[styles.profileFloatingNav, { top: insets.top + 8, left: 16 }]}
+        >
+          <Pressable
+            onPress={openSettingsMenu}
+            style={({ pressed }) => [
+              styles.headerBtn,
+              styles.settingsMenuBtn,
+              pressed && styles.settingsMenuBtnPressed,
+            ]}
+            hitSlop={16}
+            accessibilityLabel="Open settings"
+            accessibilityRole="button"
+          >
+            <Ionicons name="ellipsis-horizontal" size={24} color="#00CCFF" />
+          </Pressable>
+        </View>
+      ) : null}
+
       <AnimatedFlashList
+        style={styles.profileList}
         data={
-          activeTab === 'grid' 
+          activeTab === 'hub'
+            ? [{ id: 'dashboard' }]
+            : activeTab === 'clips' 
             ? publicVideos 
+            : activeTab === 'moments'
+              ? (currentHub.moments.length > 0 ? currentHub.moments : [{ id: 'moments_empty' }])
+            : activeTab === 'music'
+              ? (currentHub.playlists.length > 0 ? currentHub.playlists : [{ id: 'music_empty' }])
             : activeTab === 'creator_circle' 
               ? ((isOwnProfile || isSubscriber) ? subscriberVideos : [{ id: 'creator_circle_locked' }])
               : activeTab === 'bookmark' 
@@ -1115,19 +1487,44 @@ const ProfileScreen = ({ navigation, route }) => {
                     : [{ id: 'radio_placeholder' }]
         }
         renderItem={renderItem}
-        key={activeTab === 'radio' ? 'radio' : (activeTab === 'creator_circle' && !(isOwnProfile || isSubscriber)) ? 'locked_circle' : 'grid'}
+        key={activeTab === 'radio' ? 'radio' : (activeTab === 'creator_circle' && !(isOwnProfile || isSubscriber)) ? 'locked_circle' : activeTab === 'hub' ? 'hub_tab' : (activeTab === 'moments' && currentHub.moments.length === 0) ? 'moments_empty_grid' : activeTab === 'music' ? 'music_list' : 'grid'}
         keyExtractor={(item) => item.id}
-        numColumns={activeTab === 'radio' || (activeTab === 'creator_circle' && !(isOwnProfile || isSubscriber)) ? 1 : COLUMN_COUNT}
-        estimatedItemSize={RESPONSIVE_GRID_SIZE * 1.4}
+        getItemType={(item) => {
+          if (item.id === 'dashboard') return 'dashboard';
+          if (item.id === 'radio_placeholder') return 'radio';
+          if (item.id === 'creator_circle_locked') return 'locked';
+          if (item.id === 'moments_empty') return 'empty';
+          if (item.id === 'music_empty') return 'empty';
+          if (activeTab === 'moments') return 'moment';
+          if (activeTab === 'music') return 'music';
+          return 'grid';
+        }}
+        numColumns={activeTab === 'hub' || activeTab === 'radio' || activeTab === 'music' || (activeTab === 'creator_circle' && !(isOwnProfile || isSubscriber)) || (activeTab === 'moments' && currentHub.moments.length === 0) ? 1 : COLUMN_COUNT}
+        estimatedItemSize={activeTab === 'moments' ? RESPONSIVE_GRID_SIZE : activeTab === 'music' ? 95 : RESPONSIVE_GRID_SIZE * 1.4}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
+        extraData={visibleVideoIds}
         ListHeaderComponent={renderHeader}
-        contentContainerStyle={{ paddingBottom: isMiniPlayerVisible ? 220 : tabBarPad }}
+        contentContainerStyle={{
+          paddingBottom: isMiniPlayerVisible ? 220 : tabBarPad,
+          flexGrow: 1,
+        }}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
-        onScrollBeginDrag={() => setHiddenByScroll(true)}
-        onMomentumScrollEnd={() => setHiddenByScroll(false)}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00CCFF" />}
+        onEndReached={handleLoadMore}
         onEndReachedThreshold={0.5}
         ListEmptyComponent={() => {
+          if (profileLoading && profilePage === 0) {
+            return (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                {[1, 2, 3, 4, 5, 6].map(i => (
+                  <View key={i} style={{ width: width / 3, height: (width / 3) * 1.3, backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 0.5, borderColor: '#000' }} />
+                ))}
+              </View>
+            );
+          }
           if (activeTab === 'bookmark' && profile?.fan_mode_active) {
             return (
               <View style={styles.emptyContainer}>
@@ -1144,6 +1541,16 @@ const ProfileScreen = ({ navigation, route }) => {
             </View>
           );
         }}
+        ListFooterComponent={() => {
+          if (profileLoading && profilePage > 0) {
+            return (
+              <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                <ActivityIndicator size="small" color="#00CCFF" />
+              </View>
+            );
+          }
+          return null;
+        }}
       />
 
       <SettingsSheet 
@@ -1157,9 +1564,10 @@ const ProfileScreen = ({ navigation, route }) => {
         onCreatorAnalytics={() => navigation.navigate('CreatorAnalytics')}
         onFrequencyPulse={() => navigation.navigate('FrequencyPulse')}
         onPrivacySettings={() => navigation.navigate('PrivacySettings')}
-        onTOS={() => navigation.navigate('HelpCenter', { tab: 'TOS' })}
-        onPrivacy={() => navigation.navigate('HelpCenter', { tab: 'Privacy' })}
-        onGuidelines={() => navigation.navigate('HelpCenter', { tab: 'Guidelines' })}
+        onTOS={() => navigation.navigate('LegalViewer', { type: 'tos' })}
+        onPrivacy={() => openLegalManifest(navigation, 'PRIVACY_POLICY')}
+        onGuidelines={() => openLegalManifest(navigation, 'COMMUNITY_GUIDELINES')}
+        onLegalManifest={(key) => openLegalManifest(navigation, key)}
         onSystemsStatus={() => navigation.navigate('SystemsStatus')}
         onUpdateCommandCenter={() => navigation.navigate('SoftwareUpdate')}
         navigation={navigation}
@@ -1384,11 +1792,292 @@ const ProfileScreen = ({ navigation, route }) => {
           </BlurView>
         </View>
       </Modal>
-    </View>
+      </Animated.View>
+    </PanGestureHandler>
   );
 };
 
 const styles = StyleSheet.create({
+  profileList: {
+    flex: 1,
+    zIndex: 1,
+  },
+  profileFloatingNav: {
+    position: 'absolute',
+    zIndex: 500,
+    elevation: 500,
+  },
+  settingsMenuBtn: {
+    backgroundColor: 'rgba(8, 12, 24, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  settingsMenuBtnPressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.96 }],
+  },
+  profileHeroContainer: {
+    width: '100%',
+    alignSelf: 'stretch',
+  },
+  coverTopNav: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingHorizontal: 16,
+    zIndex: 30,
+    elevation: 30,
+  },
+  heroRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    width: '100%',
+  },
+  heroLeft: {
+    alignItems: 'center',
+    width: 90,
+  },
+  auraLabel: {
+    color: '#FFD700',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+    marginBottom: 2,
+  },
+  auraValue: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '900',
+    marginBottom: 8,
+  },
+  newAvatarAura: {
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  newAuraRing: {
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    padding: 3,
+  },
+  newAvatar: {
+    flex: 1,
+    borderRadius: 40,
+    backgroundColor: '#111',
+  },
+  avatarPlayBtn: {
+    position: 'absolute',
+    bottom: -5,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#000',
+  },
+  heroMiddle: {
+    flex: 1,
+    paddingHorizontal: 15,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  newDisplayName: {
+    color: '#fff',
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+    marginRight: 6,
+  },
+  newVerifiedBadge: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#00CCFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  handleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  newHandle: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 13,
+    fontWeight: '600',
+    marginRight: 8,
+  },
+  creatorBadge: {
+    backgroundColor: 'rgba(123,47,255,0.2)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  creatorBadgeText: {
+    color: '#7B2FFF',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  newBio: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 10,
+  },
+  pinnedAudioPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    marginTop: 12,
+    alignSelf: 'flex-start',
+    overflow: 'hidden',
+  },
+  pinnedAudioText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+    marginLeft: 6,
+    marginRight: 10,
+    maxWidth: 100,
+  },
+  waveformContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: 10,
+    gap: 2,
+  },
+  waveBar: {
+    width: 2,
+    backgroundColor: '#7B2FFF',
+    borderRadius: 1,
+  },
+  heroRight: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  newStatBox: {
+    alignItems: 'flex-end',
+    marginBottom: 8,
+  },
+  newStatVal: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  newStatLab: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  verticalDivider: {
+    height: 16,
+    width: 1,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    marginVertical: 4,
+  },
+  actionBar: {
+    width: '100%',
+    height: 60,
+    borderRadius: 0,
+    overflow: 'hidden',
+    marginTop: 16,
+  },
+  actionItemsRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+    paddingHorizontal: 10,
+  },
+  actionItem: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+  },
+  actionIconWrapper: {
+    height: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  liveBadge: {
+    position: 'absolute',
+    top: -8,
+    right: -10,
+    backgroundColor: '#FF3399',
+    paddingHorizontal: 4,
+    borderRadius: 4,
+  },
+  liveBadgeText: {
+    color: '#fff',
+    fontSize: 8,
+    fontWeight: '900',
+  },
+  actionItemLabel: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  actionDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  newTabBarContainer: {
+    width: '100%',
+    marginTop: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.1)',
+    zIndex: 20,
+    elevation: 20,
+  },
+  newTabBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+  },
+  newTabItem: {
+    paddingVertical: 12,
+    paddingHorizontal: 15,
+    alignItems: 'center',
+  },
+  newTabText: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  newTabTextActive: {
+    color: '#fff',
+  },
+  activeTabUnderline: {
+    position: 'absolute',
+    bottom: -1,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: '#7B2FFF',
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
+  },
   container: { flex: 1, backgroundColor: '#000' },
   ambientGlowBlue: {
     position: 'absolute',
@@ -1420,29 +2109,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  floatingHeader: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 90,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    zIndex: 110,
-  },
   headerBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
     overflow: 'hidden',
   },
+  headerBtnSpacer: {
+    width: 40,
+    height: 40,
+  },
   iconBlur: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  iconBlurAccent: {
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.3)',
   },
   headerTitle: {
     color: '#fff',
@@ -1848,7 +2534,10 @@ const styles = StyleSheet.create({
     width: '100%',
     position: 'absolute',
     top: 0,
-    zIndex: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    elevation: 10,
   },
   intensityMeter: {
     width: '100%',
@@ -1908,6 +2597,33 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.3)',
     borderWidth: 1,
     borderColor: 'rgba(255,51,51,0.2)',
+  },
+  gridLiveReplayBadge: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255,45,85,0.25)',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,45,85,0.45)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    zIndex: 4,
+  },
+  gridLiveReplayDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#FF2D55',
+  },
+  gridLiveReplayText: {
+    color: '#FF2D55',
+    fontSize: 8,
+    fontWeight: '800',
+    letterSpacing: 0.8,
   },
   gridSubscriberBadge: {
     position: 'absolute',

@@ -5,6 +5,10 @@ import { cacheDirectory } from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { NavigationContainer } from '@react-navigation/native';
 import { navigationRef } from './src/navigation/rootNavigation';
+import {
+  handleLiveDeepLinkUrl,
+  handleLiveNotificationData,
+} from './src/utils/liveNavigation';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Linking from 'expo-linking';
 import { useFonts, Inter_400Regular, Inter_700Bold } from '@expo-google-fonts/inter';
@@ -12,9 +16,12 @@ import { Outfit_600SemiBold, Outfit_700Bold } from '@expo-google-fonts/outfit';
 import { useAuthStore } from './src/store/useAuthStore';
 import { useThemeStore } from './src/store/useThemeStore';
 import { notificationService } from './src/services/notificationService';
+import { useLiveGoLiveNotifications } from './src/hooks/useLiveGoLiveNotifications';
 import RootNavigator from './src/gates/RootNavigator';
 import NeuralHandshake from './src/components/NeuralHandshake';
 import NotchUploadPill from './src/components/NotchUploadPill';
+import GlowNightBootstrap from './src/components/GlowNightBootstrap';
+import GlowNotchLightShield from './src/components/GlowNotchLightShield';
 import { supabase } from './src/utils/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import { getRuntimeConfig } from './src/services/runtimeConfig';
@@ -24,6 +31,7 @@ import {
 } from './src/services/stripeConnectService';
 import { appleMusicService } from './src/services/appleMusicService';
 import { useNeuralStore } from './src/store/useNeuralStore';
+import { useVideoStore } from './src/store/useVideoStore';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 // Keep the splash screen visible
@@ -47,6 +55,7 @@ const LINKING_CONFIG = {
       VideoDetail: 'video/:videoId',
       Wallet: 'wallet',
       ConnectBank: 'connect-bank',
+      JoinLive: 'live/:liveRoomId',
     },
   },
 };
@@ -54,6 +63,8 @@ const LINKING_CONFIG = {
 export default function App() {
   const { initializeTheme, setVibeColor } = useThemeStore();
   const profile = useAuthStore(state => state?.profile);
+  const userId = useAuthStore((state) => state?.user?.id);
+  useLiveGoLiveNotifications(userId, { enabled: Boolean(userId) });
   const authLoading = useAuthStore(state => state?.loading ?? true);
   const isSyncingVersion = useAuthStore(state => state?.isSyncingVersion ?? false);
   const initializeAuth = useAuthStore(state => state?.initialize);
@@ -85,15 +96,21 @@ export default function App() {
     if (queryParams?.ref) {
       resolveReferrer(queryParams.ref);
     }
+
+    if (handleLiveDeepLinkUrl(url)) return;
   }, [url]);
 
   useEffect(() => {
     const subscription = Linking.addEventListener('url', ({ url: incoming }) => {
-      if (!incoming || !isStripeConnectCallbackUrl(incoming)) return;
-      handleStripeConnectReturn(null, {
-        isReauth: incoming.toLowerCase().includes('reauth'),
-        source: 'link_event',
-      });
+      if (!incoming) return;
+      if (isStripeConnectCallbackUrl(incoming)) {
+        handleStripeConnectReturn(null, {
+          isReauth: incoming.toLowerCase().includes('reauth'),
+          source: 'link_event',
+        });
+        return;
+      }
+      handleLiveDeepLinkUrl(incoming);
     });
     return () => subscription.remove();
   }, []);
@@ -155,6 +172,10 @@ export default function App() {
           const config = await getRuntimeConfig(user.id);
           useAuthStore.getState().setRemoteConfig(config);
         }
+
+        // Warm For You feed before Home tab mounts
+        const warmUserId = useAuthStore.getState().user?.id ?? null;
+        useVideoStore.getState().fetchVideos('foryou', warmUserId);
       } catch (e) {
         console.error('Boot Error:', e);
       }
@@ -219,6 +240,13 @@ export default function App() {
             signalingComplete: true,
           });
         }
+      } else if (!handleLiveNotificationData(metadata)) {
+        if (metadata?.type === 'live_room') {
+          console.warn('[Neural Link] Live notification deep link missing auth/streamId:', {
+            hasAuth: Boolean(useAuthStore.getState().user?.id),
+            streamId: metadata?.streamId,
+          });
+        }
       }
     });
 
@@ -250,6 +278,7 @@ export default function App() {
           start={{ x: 0.5, y: 0 }}
           end={{ x: 0.5, y: 0.5 }}
         />
+        <GlowNightBootstrap />
         <NavigationContainer ref={navigationRef} linking={LINKING_CONFIG}>
           <RootNavigator />
           <NeuralHandshake 
@@ -259,6 +288,7 @@ export default function App() {
           />
         </NavigationContainer>
         <NotchUploadPill />
+        <GlowNotchLightShield />
       </View>
     </SafeAreaProvider>
   );
