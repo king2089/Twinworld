@@ -32,6 +32,11 @@ yarn-error.*
 
 # local env files
 .env*.local
+mux-twinworld.env
+
+# Android secrets (Maps API key, etc.)
+android/local.properties
+android/secrets.properties
 
 # Firebase iOS (use GoogleService-Info.plist.example + EAS file secret)
 GoogleService-Info.plist
@@ -47,4 +52,13 @@ GoogleService-Info.plist
 # scratch scripts and artifacts
 scratch/
 artifacts/
+
+# Large bundled videos (keep locally; never push to GitHub)
+assets/videos/videoplayback.mp4
+assets/videos/rnb_party_mix.mp4
+
+# Local Gradle cache (never commit)
+.gradle-home/
+gradle_home/
+
 *.cer
