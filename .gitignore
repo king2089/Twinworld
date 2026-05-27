@@ -61,4 +61,9 @@ assets/videos/rnb_party_mix.mp4
 .gradle-home/
 gradle_home/
 
+# Secrets
+src/config/apiKeys.js
+android/twin-world-firebase-adminsdk*.json
+**/twin-world-firebase-adminsdk*.json
+
 *.cer
