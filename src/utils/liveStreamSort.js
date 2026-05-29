@@ -4,19 +4,9 @@ const SORT_BOOSTED = 'boosted';
 
 export const LIVE_SORT_MODES = [SORT_VIEWERS, SORT_RECENT, SORT_BOOSTED];
 
-export function sortLiveStreams(streams, sortMode = SORT_VIEWERS, followingIds = null) {
+export function sortLiveStreams(streams, sortMode = SORT_VIEWERS) {
   const list = [...(streams || [])];
-  const followSet =
-    followingIds?.length > 0
-      ? new Set(followingIds.map((id) => String(id)))
-      : null;
-  const hostKey = (s) => String(s.host_id || s.user_id || s.user?.id || '');
   list.sort((a, b) => {
-    if (followSet) {
-      const aFollow = followSet.has(hostKey(a)) ? 1 : 0;
-      const bFollow = followSet.has(hostKey(b)) ? 1 : 0;
-      if (bFollow !== aFollow) return bFollow - aFollow;
-    }
     const aFeatured = a.is_featured || a.feature_config?.featured ? 1 : 0;
     const bFeatured = b.is_featured || b.feature_config?.featured ? 1 : 0;
     if (bFeatured !== aFeatured) return bFeatured - aFeatured;

@@ -1,17 +1,16 @@
--- v3.2.3: Secure User Profile DOB Sync Trigger
+-- v2.9.9: Secure User Profile DOB Sync Trigger
 -- Automatically extracts date of birth (dob) from auth metadata and registers it directly inside public.profiles.
 
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger AS $$
 BEGIN
-  INSERT INTO public.profiles (id, username, full_name, is_artist, dob, software_version)
+  INSERT INTO public.profiles (id, username, full_name, is_artist, dob)
   VALUES (
     new.id,
     COALESCE(new.raw_user_meta_data->>'username', 'user_' || substr(new.id::text, 1, 8)),
     COALESCE(new.raw_user_meta_data->>'full_name', 'User'),
     COALESCE((new.raw_user_meta_data->>'is_artist')::boolean, false),
-    (new.raw_user_meta_data->>'dob')::date,
-    '3.2.2'
+    NULLIF(new.raw_user_meta_data->>'dob', '')::date
   )
   ON CONFLICT (id) DO UPDATE SET
     dob = EXCLUDED.dob,

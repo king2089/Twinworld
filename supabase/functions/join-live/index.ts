@@ -72,7 +72,8 @@ serve(async (req) => {
       hostId: stream.host_id,
       role: "audience",
       liveActive: true,
-      hostProfile: stream.profiles
+      hostProfile: stream.profiles,
+      mux_playback_id: stream.mux_playback_id
     };
 
     return new Response(

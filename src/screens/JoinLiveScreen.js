@@ -89,7 +89,7 @@ export default function JoinLiveScreen({ route, navigation }) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       console.log("[Quantum Link] JOIN CONFIRMED");
 
-      navigation.replace("VideoCall", {
+      navigation.replace("LiveRoom", {
         channelName: edgeData.channelName,
         streamId: edgeData.streamId || liveRoomId,
         isLive: true,
@@ -98,7 +98,8 @@ export default function JoinLiveScreen({ route, navigation }) {
         hostId: edgeData.hostId,
         rtcToken: edgeData.rtcToken,
         otherUser: edgeData.hostProfile,
-        role: edgeData.role
+        role: edgeData.role,
+        mux_playback_id: edgeData.mux_playback_id
       });
 
     } catch (err) {

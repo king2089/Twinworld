@@ -1,14 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, StatusBar, Platform } from 'react-native';
+import { View, StyleSheet, StatusBar, Platform, InteractionManager } from 'react-native';
 import { Directory, File } from 'expo-file-system';
 import { cacheDirectory } from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { NavigationContainer } from '@react-navigation/native';
-import { navigationRef } from './src/navigation/rootNavigation';
-import {
-  handleLiveDeepLinkUrl,
-  handleLiveNotificationData,
-} from './src/utils/liveNavigation';
+import { navigationRef, navigateWhenReady } from './src/navigation/rootNavigation';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Linking from 'expo-linking';
 import { useFonts, Inter_400Regular, Inter_700Bold } from '@expo-google-fonts/inter';
@@ -21,7 +17,6 @@ import RootNavigator from './src/gates/RootNavigator';
 import NeuralHandshake from './src/components/NeuralHandshake';
 import NotchUploadPill from './src/components/NotchUploadPill';
 import GlowNightBootstrap from './src/components/GlowNightBootstrap';
-import GlowNotchLightShield from './src/components/GlowNotchLightShield';
 import { supabase } from './src/utils/supabase';
 import { LinearGradient } from 'expo-linear-gradient';
 import { getRuntimeConfig } from './src/services/runtimeConfig';
@@ -32,6 +27,7 @@ import {
 import { appleMusicService } from './src/services/appleMusicService';
 import { useNeuralStore } from './src/store/useNeuralStore';
 import { useVideoStore } from './src/store/useVideoStore';
+import { handleVideoCallPushMetadata } from './src/utils/peerCallFlow';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 // Keep the splash screen visible
@@ -55,7 +51,6 @@ const LINKING_CONFIG = {
       VideoDetail: 'video/:videoId',
       Wallet: 'wallet',
       ConnectBank: 'connect-bank',
-      JoinLive: 'live/:liveRoomId',
     },
   },
 };
@@ -96,21 +91,15 @@ export default function App() {
     if (queryParams?.ref) {
       resolveReferrer(queryParams.ref);
     }
-
-    if (handleLiveDeepLinkUrl(url)) return;
   }, [url]);
 
   useEffect(() => {
     const subscription = Linking.addEventListener('url', ({ url: incoming }) => {
-      if (!incoming) return;
-      if (isStripeConnectCallbackUrl(incoming)) {
-        handleStripeConnectReturn(null, {
-          isReauth: incoming.toLowerCase().includes('reauth'),
-          source: 'link_event',
-        });
-        return;
-      }
-      handleLiveDeepLinkUrl(incoming);
+      if (!incoming || !isStripeConnectCallbackUrl(incoming)) return;
+      handleStripeConnectReturn(null, {
+        isReauth: incoming.toLowerCase().includes('reauth'),
+        source: 'link_event',
+      });
     });
     return () => subscription.remove();
   }, []);
@@ -185,10 +174,8 @@ export default function App() {
 
   useEffect(() => {
     if (profile?.id) {
-      console.log('[Neural Pulse] Initializing Dimensional Sync for:', profile.id);
-      
-      // We keep the channel for background data sync if needed, 
-      // but we no longer trigger in-app UI banners here.
+      if (__DEV__) console.log('[Neural Pulse] Dimensional sync:', profile.id);
+
       const channel = supabase
         .channel(`global-pulses-${profile.id}`)
         .on('postgres_changes', { 
@@ -196,18 +183,16 @@ export default function App() {
           schema: 'public', 
           table: 'messages',
           filter: `receiver_id=eq.${profile.id}`
-        }, (payload) => {
-          console.log('[Neural Pulse] Syncing incoming manifestation:', payload.new.id);
-          // Data sync logic can go here without showing UI
+        }, () => {
+          // Background sync only — no in-app banner
         })
         .on('postgres_changes', {
           event: 'INSERT',
           schema: 'public',
           table: 'notifications',
           filter: `user_id=eq.${profile.id}`
-        }, (payload) => {
-          console.log('[Neural Activity] Syncing interaction:', payload.new.type);
-          // Data sync logic can go here without showing UI
+        }, () => {
+          // Background sync only
         })
         .subscribe();
 
@@ -216,6 +201,17 @@ export default function App() {
       };
     }
   }, [profile?.id]);
+
+  useEffect(() => {
+    Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (!response) return;
+      const data = response.notification.request.content.data;
+      const metadata = data?.record?.metadata || data;
+      if (metadata?.type === 'video_call') {
+        handleVideoCallPushMetadata(metadata);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     // Neural Deep Link Response Listener
@@ -232,18 +228,18 @@ export default function App() {
           });
         }
       } else if (metadata?.type === 'video_call') {
-        if (navigationRef.isReady()) {
-          navigationRef.navigate('VideoCall', {
-            otherUser: metadata.caller,
-            channelName: metadata.channelName,
-            mode: metadata.callType || metadata.mode || 'video',
-            signalingComplete: true,
+        handleVideoCallPushMetadata(metadata);
+      } else if (metadata?.type === 'live_room') {
+        const currentUserId = useAuthStore.getState().user?.id;
+        if (currentUserId && metadata?.streamId) {
+          // JoinLive calls the edge gateway for rtcToken/channelName, then lands in LiveRoom.
+          navigateWhenReady('JoinLive', {
+            liveRoomId: metadata.streamId,
+            userId: currentUserId,
           });
-        }
-      } else if (!handleLiveNotificationData(metadata)) {
-        if (metadata?.type === 'live_room') {
+        } else {
           console.warn('[Neural Link] Live notification deep link missing auth/streamId:', {
-            hasAuth: Boolean(useAuthStore.getState().user?.id),
+            hasAuth: Boolean(currentUserId),
             streamId: metadata?.streamId,
           });
         }
@@ -288,7 +284,6 @@ export default function App() {
           />
         </NavigationContainer>
         <NotchUploadPill />
-        <GlowNotchLightShield />
       </View>
     </SafeAreaProvider>
   );

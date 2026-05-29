@@ -1,6 +1,6 @@
 /** Command Center per-tab tutorial content (onboarding pager + Info modal). */
 
-export const ONBOARDING_TAB_IDS = ['hub', 'perf', 'gfx', 'custom', 'artist', 'config'];
+export const ONBOARDING_TAB_IDS = ['hub', 'trending', 'perf', 'gfx', 'custom', 'artist', 'config'];
 
 export const COMMAND_CENTER_TUTORIALS = {
   hub: {
@@ -13,12 +13,30 @@ export const COMMAND_CENTER_TUTORIALS = {
     borderColor: '#00CCFF',
     iconColor: '#00CCFF',
     bullets: [
+      'First-time tour: visit every Command Center section to claim 500 starter Twin Credits.',
       'Live HUD: followers, Twin Coins (creators), and earnings at a glance.',
-      'Quick Access: long-press pinned tools to reorder; tap to launch portals.',
+      'Quick Access: up to 3 pinned shortcuts — long-press cards on Trending to add them here.',
       'Creators: MANIFEST (photo training), STUDIO (live summon), and AI TOOLS (full cognitive suite).',
       'AI Tools opens Twin AI, Story AI, Game Forge, KidMe, and twin pipeline status chips.',
       'Twin Map: geo arenas, territory blocks, and Map Crews (charter, invite code, link blocks).',
       'Follower gate: 1,000 followers unlocks AI Tools (owner bypass). Feature Me and Portal 3 use higher thresholds.',
+    ],
+  },
+  trending: {
+    tabId: 'trending',
+    title: 'TRENDING',
+    subtitle: 'MUST-TRY NOW',
+    desc: 'New features and pulses the network is manifesting right now.',
+    icon: 'trending-up',
+    colors: ['rgba(255,149,0,0.9)', 'rgba(255,149,0,0.1)'],
+    borderColor: '#FF9500',
+    iconColor: '#FF9500',
+    bullets: [
+      'Complete the first-time tour here to earn 500 starter Twin Credits.',
+      'Curated spotlights: Future You, KidMe, Day & Night Glow, Shorts, Live, Blogger, and more.',
+      'Tap TRY NOW to launch — locked nodes show what to unlock next.',
+      'Long-press any spotlight to pin it under Home → Quick Access.',
+      'Day & Night Glow opens the Glow tab for phosphor presets.',
     ],
   },
   perf: {

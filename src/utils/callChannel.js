@@ -1,8 +1,14 @@
-/** Deterministic 1:1 call channel so caller and callee join the same Agora room. */
-export function buildPeerCallChannelName(userIdA, userIdB) {
-  if (!userIdA || !userIdB) return '';
-  const [a, b] = [userIdA, userIdB].sort();
-  return `call_${a}_${b}`;
+export { buildPeerCallChannelName, normalizeAgoraChannelName } from './agoraChannel';
+
+/** Map inbox/chat list rows (`user`) to VideoCall `otherUser` (`username`). */
+export function peerUserForVideoCall(peer) {
+  if (!peer) return null;
+  return {
+    ...peer,
+    id: peer.id,
+    username: peer.username || peer.user || 'Twin Node',
+    avatar: peer.avatar || peer.avatar_url || null,
+  };
 }
 
 export function parseCallSignal(content) {
@@ -12,7 +18,7 @@ export function parseCallSignal(content) {
   const callType = parts[1];
   const action = parts[2];
   if (!['video', 'audio'].includes(callType)) return null;
-  if (!['INIT', 'ACCEPTED', 'DECLINED'].includes(action)) return null;
+  if (!['INIT', 'ACCEPTED', 'DECLINED', 'ENDED'].includes(action)) return null;
   return { callType, action };
 }
 
@@ -36,19 +42,35 @@ export function formatCallSignalPreview(content) {
   if (signal.action === 'DECLINED') {
     return signal.callType === 'audio' ? '✗ Voice call declined' : '✗ Video call declined';
   }
+  if (signal.action === 'ENDED') {
+    return signal.callType === 'audio' ? 'Voice call ended' : 'Video call ended';
+  }
   return null;
 }
 
 export function getCallPreviewIcon(callType, action) {
-  if (action === 'DECLINED') return 'close-circle';
+  if (action === 'DECLINED' || action === 'ENDED') return 'close-circle';
   if (action === 'ACCEPTED') return 'checkmark-circle';
   return callType === 'audio' ? 'call' : 'videocam';
 }
 
 export function getCallPreviewColor(action) {
-  if (action === 'DECLINED') return '#FF453A';
+  if (action === 'DECLINED' || action === 'ENDED') return '#FF453A';
   if (action === 'ACCEPTED') return '#34C759';
   return '#00CCFF';
+}
+
+/** Inbox Calls tab pill label */
+export function getCallRowLabel(item) {
+  if (!item?.isCall) return '';
+  if (item.callAction === 'INIT') {
+    if (item.callDirection === 'incoming') return 'MISSED';
+    return 'OUTGOING';
+  }
+  if (item.callAction === 'DECLINED') return 'DECLINED';
+  if (item.callAction === 'ENDED') return 'ENDED';
+  if (item.callAction === 'ACCEPTED') return 'ANSWERED';
+  return item.callAction || '';
 }
 
 /** Call signaling rows should not light up the messages unread badge. */

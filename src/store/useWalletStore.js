@@ -10,6 +10,9 @@ import {
 } from '../utils/cardApplication';
 import { stakingService } from '../services/stakingService';
 import { mergeLedgerFeed } from '../utils/walletLedger';
+import { fetchWalletBalanceSnapshot } from '../utils/walletBalances';
+import { toWalletNetworkError, isMissingRpcError } from '../utils/instantPayDaily';
+import { resetInstantPayClaimNotify } from '../services/instantPayClaimNotify';
 import {
   PAYOUT_METHODS,
   calculateWithdrawTotals,
@@ -68,6 +71,9 @@ export const useWalletStore = create((set, get) => ({
   creatorEarnings: 0,
   storyAiEarnings: 0,
   hubEarnings: 0,
+  hubPoolUsd: 0,
+  pendingInstantPayUsd: 0,
+  instantPayStatus: null,
   adManifestCount: 0,
   transactions: [],
   ledgerFeed: [],
@@ -81,41 +87,32 @@ export const useWalletStore = create((set, get) => ({
   taxReport: null,
   twinCard: null,
 
-  fetchWallet: async (userId) => {
+  fetchWallet: async (userId, profile = null) => {
     if (!userId) return;
     set({ loading: true });
     try {
-      const [profileRes, bloggerRes, gamerRes, artistRes, creatorRes, cardRes] = await Promise.all([
-        supabase.from('profiles').select('coins, story_ai_earnings, ad_manifest_count').eq('id', userId).maybeSingle(),
-        supabase.from('blogger_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
-        supabase.from('gamer_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
-        supabase.from('artist_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
-        supabase.from('creator_stats').select('current_balance').eq('user_id', userId).maybeSingle(),
-        supabase.from('twin_cards').select('*').eq('user_id', userId).maybeSingle()
+      const authProfile = profile || require('./useAuthStore').useAuthStore.getState()?.profile;
+      const [balancePack, cardRes] = await Promise.all([
+        fetchWalletBalanceSnapshot(supabase, userId, authProfile),
+        supabase.from('twin_cards').select('*').eq('user_id', userId).maybeSingle(),
       ]);
 
-      if (profileRes.error) throw profileRes.error;
+      const { snapshot, profileData, instantPayStatus } = balancePack;
+      const pd = profileData || {};
 
-      const profileData = profileRes.data || {};
-      const coinsVal = profileData.coins || 0;
-      const storyAiVal = profileData.story_ai_earnings || 0;
-      const adCountVal = profileData.ad_manifest_count || 0;
-
-      const bloggerBalance = bloggerRes?.data ? parseFloat(bloggerRes.data.current_balance || 0) : 0;
-      const gamerBalance = gamerRes?.data ? parseFloat(gamerRes.data.current_balance || 0) : 0;
-      const artistBalance = artistRes?.data ? parseFloat(artistRes.data.current_balance || 0) : 0;
-      const creatorBalance = creatorRes?.data ? parseFloat(creatorRes.data.current_balance || 0) : 0;
-
-      set({ 
-        coins: coinsVal, 
-        earnings: bloggerBalance,
-        artistEarnings: artistBalance,
-        creatorEarnings: creatorBalance,
-        storyAiEarnings: storyAiVal,
-        adManifestCount: adCountVal,
-        hubEarnings: gamerBalance,
+      set({
+        coins: pd.coins || 0,
+        earnings: snapshot.settledUsd,
+        artistEarnings: snapshot.artistUsd,
+        creatorEarnings: snapshot.creatorUsd,
+        storyAiEarnings: pd.story_ai_earnings || 0,
+        adManifestCount: pd.ad_manifest_count || 0,
+        hubEarnings: snapshot.claimableUsd,
+        hubPoolUsd: snapshot.hubPoolUsd,
+        pendingInstantPayUsd: snapshot.pendingAccrualUsd,
+        instantPayStatus,
         twinCard: cardRes?.data || null,
-        loading: false 
+        loading: false,
       });
       await get().fetchLedgerFeed(userId);
       get().fetchStakes(userId);
@@ -657,37 +654,56 @@ export const useWalletStore = create((set, get) => ({
     }
   },
 
-  claimHubEarnings: async (userId) => {
+  claimInstantPay: async (userId, { earlyPay = false } = {}) => {
     if (get().isWalletActionBlocked()) {
       throw new Error('FRAUD_SENTRY: High-risk node — claims paused. Retry in a few minutes.');
     }
-    const hubBalance = get().hubEarnings;
-    if (hubBalance <= 0) throw new Error('No Hub earnings available to claim');
+    const claimable = get().hubEarnings;
+    if (claimable <= 0) throw new Error('No Instant Pay earnings available to claim');
 
     set({ loading: true });
     try {
-      const { data, error } = await supabase.rpc('claim_hub_earnings', {
-        p_user_id: userId
+      const { data, error } = await supabase.rpc('claim_instant_pay_daily', {
+        p_user_id: userId,
+        p_early_pay: !!earlyPay,
       });
 
-      if (error) throw error;
-      if (!data) throw new Error('Claim rejected by ledger handshake');
+      if (error) {
+        if (isMissingRpcError(error)) {
+          return get().claimHubEarningsLegacy(userId);
+        }
+        throw error;
+      }
 
-      const newEarningsTotal = get().earnings + hubBalance;
+      const payout = parseFloat(data?.payout_usd ?? data?.amount ?? claimable) || claimable;
       set({
-        earnings: newEarningsTotal,
+        earnings: (get().earnings || 0) + payout,
         hubEarnings: 0,
-        loading: false
+        hubPoolUsd: 0,
+        pendingInstantPayUsd: 0,
+        loading: false,
       });
 
-      get().fetchTransactions(userId);
-      return true;
+      await resetInstantPayClaimNotify(userId);
+      await get().fetchWallet(userId);
+      return data;
     } catch (err) {
       set({ loading: false });
-      console.error('Claim Hub Earnings Error:', err.message);
-      throw err;
+      console.error('Claim Instant Pay Error:', err?.message || err);
+      throw toWalletNetworkError(err);
     }
   },
+
+  /** Legacy: hub pool only (no pending_instant_pay). Used when RPC missing. */
+  claimHubEarningsLegacy: async (userId) => {
+    const { data, error } = await supabase.rpc('claim_hub_earnings', { p_user_id: userId });
+    if (error) throw error;
+    if (!data) throw new Error('Claim rejected by ledger handshake');
+    await get().fetchWallet(userId);
+    return true;
+  },
+
+  claimHubEarnings: async (userId) => get().claimInstantPay(userId, { earlyPay: false }),
 
   isWalletActionBlocked: () => {
     const { riskLevel } = get();

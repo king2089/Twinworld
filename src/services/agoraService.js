@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 import { AGORA_CONFIG } from '../config/agoraConfig';
 import { hashUserIdToAgoraUid } from '../utils/agoraUid';
+import { normalizeAgoraChannelName } from '../utils/agoraChannel';
 
 // Safe dynamic import — react-native-agora v4.x uses named exports, not Agora.default
 let createAgoraRtcEngine, RtcSurfaceView, ChannelProfileType, ClientRoleType, VideoMirrorModeType, VideoSourceType;
@@ -113,6 +114,26 @@ class AgoraService {
     }
   }
 
+  addNetworkListener(callback) {
+    if (this.engine) {
+      try {
+        this.engine.addListener('onNetworkQuality', callback);
+      } catch (e) {
+        console.warn('[Agora] addNetworkListener stubbed', e);
+      }
+    }
+  }
+
+  removeNetworkListener(callback) {
+    if (this.engine) {
+      try {
+        this.engine.removeListener('onNetworkQuality', callback);
+      } catch (e) {
+        console.warn('[Agora] removeNetworkListener stubbed', e);
+      }
+    }
+  }
+
   release() {
     if (this.engine) {
       this.engine.release();
@@ -141,15 +162,19 @@ export {
 export const fetchAgoraToken = async (channelName, uid, role = 'publisher') => {
   try {
     const { supabase } = require('../utils/supabase');
+    const safeChannel = normalizeAgoraChannelName(channelName);
+    if (!safeChannel) throw new Error('Invalid Agora channel name');
     const numericUid = typeof uid === 'number' ? uid : hashUserIdToAgoraUid(uid);
     const { data, error } = await supabase.functions.invoke('agora-token', {
-      body: { channelName, uid: numericUid, role },
+      body: { channelName: safeChannel, uid: numericUid, role },
     });
 
     if (error) throw error;
     
     const token = data?.token || '';
-    console.log(`[Agora] Token: channel=${channelName} uid=${numericUid} role=${role} len=${token.length}`);
+    if (__DEV__) {
+      console.log(`[Agora] Token: channel=${safeChannel} uid=${numericUid} role=${role} len=${token.length}`);
+    }
     return token;
   } catch (e) {
     console.warn('[Agora] Token fetch failed, trying App ID mode:', e?.message);

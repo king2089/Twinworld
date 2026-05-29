@@ -3,19 +3,26 @@ import { supabase } from '../utils/supabase';
 
 export const useBlockStore = create((set, get) => ({
   blockedUserIds: [],
+  blockedByUserIds: [],
   loading: false,
 
   fetchBlocks: async (userId) => {
     if (!userId) return;
     set({ loading: true });
     try {
-      const { data, error } = await supabase
-        .from('blocks')
-        .select('blocked_id')
-        .eq('blocker_id', userId);
-      
-      if (error) throw error;
-      set({ blockedUserIds: data.map(b => b.blocked_id), loading: false });
+      const [blockedRes, blockedByRes] = await Promise.all([
+        supabase.from('blocks').select('blocked_id').eq('blocker_id', userId),
+        supabase.from('blocks').select('blocker_id').eq('blocked_id', userId),
+      ]);
+
+      if (blockedRes.error) throw blockedRes.error;
+      if (blockedByRes.error) throw blockedByRes.error;
+
+      set({
+        blockedUserIds: (blockedRes.data || []).map((b) => b.blocked_id),
+        blockedByUserIds: (blockedByRes.data || []).map((b) => b.blocker_id),
+        loading: false,
+      });
     } catch (err) {
       console.error('Error fetching blocks:', err);
       set({ loading: false });

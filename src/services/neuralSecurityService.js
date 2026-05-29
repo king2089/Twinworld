@@ -168,6 +168,64 @@ export const neuralSecurityService = {
   },
 
   /**
+   * NeuralShield Vision Moderation
+   * Analyzes cover media (images/videos) for explicit content, applying specific contextual allowances.
+   */
+  async moderateMedia(uri, isVideo) {
+    try {
+      let analysisUri = uri;
+      
+      // If video, try to extract a frame for vision analysis
+      if (isVideo) {
+        const { extractVideoKeyframeUri } = require('../utils/videoKeyframe');
+        const frame = await extractVideoKeyframeUri(uri);
+        if (frame) {
+          analysisUri = frame;
+        } else {
+          // If we can't extract a frame, we might have to allow it or rely on text-only which is pointless.
+          // We'll allow it but log a warning.
+          console.warn('[NeuralShield] Could not extract video frame for moderation. Bypassing vision check.');
+          return { safe: true, reason: 'Video frame extraction bypassed.' };
+        }
+      }
+
+      const moderationPrompt = [
+        {
+          role: 'system',
+          content: 'You are NEURAL_SHIELD v2.0, a highly intelligent content moderator for the Twin World platform. Your job is to analyze images and determine if they are safe for a public profile cover.'
+        },
+        {
+          role: 'user',
+          content: `MODERATE THIS VISUAL MEDIA.
+          Evaluate for nudity and sexually explicit content. 
+          
+          STRICT RULES:
+          1. Explicit nudity, literal pornography, or fully naked bodies are NOT ALLOWED (Flag as unsafe).
+          2. "Twerk videos", "provocative poses", "focus on the body", or dancing in revealing but non-nude outfits (e.g., swimwear) are EXPLICITLY FINE and MUST BE ALLOWED (Flag as safe).
+          Do not flag an image just because it is provocative.
+          
+          Return JSON: { "safe": true | false, "reason": "...", "toxicity_score": 0.0-1.0 }`,
+          attachment: analysisUri
+        }
+      ];
+
+      const result = await twinAIService.getChatCompletion(moderationPrompt, 'security');
+      const analysis = JSON.parse(result.match(/\{.*\}/s)[0]);
+      
+      if (!analysis.safe) {
+        console.warn(`[NeuralShield] Media Flagged: ${analysis.reason}`);
+        HapticEngine.error();
+      }
+      
+      return analysis;
+    } catch (e) {
+      console.error('[NeuralShield] Media moderation failure:', e);
+      // Fail-open to not block legitimate users if API is down
+      return { safe: true, reason: 'Moderation engine offline.' };
+    }
+  },
+
+  /**
    * Sentience Protection Heartbeat
    * Ensures the neural node is functioning within authorized parameters.
    */

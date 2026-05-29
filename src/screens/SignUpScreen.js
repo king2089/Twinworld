@@ -31,6 +31,7 @@ import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { useAuthStore } from '../store/useAuthStore';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import * as Haptics from 'expo-haptics';
+import { supabase } from '../utils/supabase';
 import { Modal } from 'react-native';
 
 const { width } = Dimensions.get('window');
@@ -300,6 +301,21 @@ const SignUpScreen = ({ navigation, route }) => {
     setLoading(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
+      // 1. Verify username uniqueness FIRST to prevent trigger crash
+      const { data: existingUser, error: checkError } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('username', username)
+        .maybeSingle();
+
+      if (existingUser) {
+        setLoading(false);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        Alert.alert('Identity Unavailable', `The username "@${username}" is already registered. Please select another.`);
+        return;
+      }
+
+      // 2. Proceed with auth creation
       const data = await signUp(email, password, username, false, dob);
       
       if (!data.session) {

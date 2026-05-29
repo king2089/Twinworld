@@ -26,7 +26,8 @@ echo "3/5  Supabase: execute-creator-payout"
 supabase functions deploy execute-creator-payout
 
 echo "4/5  Supabase: stripe-onboarding-webhook (payout + account events)"
-supabase functions deploy stripe-onboarding-webhook
+supabase functions deploy stripe-onboarding-webhook --no-verify-jwt
+echo "    Set secrets: STRIPE_ONBOARDING_WEBHOOK_SECRET = live whsec_ from Stripe Dashboard → this endpoint"
 
 echo "5/6  Supabase: stripe-sync-connect-status (optional)"
 supabase functions deploy stripe-sync-connect-status

@@ -1,6 +1,7 @@
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { normalizeGraphicsConfig } from '../config/neuralConfig';
+import { isBudgetCaptureDevice } from '../utils/deviceTier';
 
 /**
  * SPECTRAL ENGINE v2.0 - Hardware Intelligence Manifest
@@ -25,7 +26,7 @@ class SpectralEngineV2 {
       const deviceName = Device.modelName || 'Unknown manifestation';
       const model = Device.modelName || '';
       const brand = Device.brand || '';
-      const isPicasso = /picasso/i.test(model) || /picasso/i.test(brand);
+      const isPicasso = isBudgetCaptureDevice(model, brand);
       
       // If memory detection fails, default to balanced parity
       if (!totalMemory) {
@@ -59,6 +60,8 @@ class SpectralEngineV2 {
         config.fps_limit = Platform.OS === 'android' ? 30 : 60;
         config.spatial_ui_enabled = false;
         config.ui_depth_enabled = false;
+        config.blur_enabled = false;
+        config.light_up_moments = false;
       }
 
       return normalizeGraphicsConfig({

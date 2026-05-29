@@ -7,12 +7,12 @@ import {
   ScrollView, 
   TouchableOpacity, 
   TextInput,
-  LayoutAnimation,
   ActivityIndicator,
   Image,
   Dimensions,
   Animated,
-  StatusBar
+  StatusBar,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -94,11 +94,17 @@ const HelpCenterScreen = ({ navigation }) => {
     }
   };
 
-  const filteredArticles = articles.filter(a => {
-    const matchesSearch = a.title.toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = selectedCategory ? a.category === selectedCategory : true;
+  const filteredArticles = articles.filter((a) => {
+    const title = (a?.title || '').toLowerCase();
+    const query = search.trim().toLowerCase();
+    const matchesSearch = !query || title.includes(query);
+    const matchesCategory = selectedCategory ? a?.category === selectedCategory : true;
     return matchesSearch && matchesCategory;
   });
+
+  const selectedCategoryMeta = selectedCategory
+    ? categories.find((c) => c.id === selectedCategory)
+    : null;
 
   return (
     <View style={styles.container}>
@@ -219,28 +225,53 @@ const HelpCenterScreen = ({ navigation }) => {
 
             {/* Articles */}
             <Text style={styles.sectionHeader}>
-              {selectedCategory ? `${categories.find(c => c.id === selectedCategory).title} ARCHIVES` : 'POPULAR QUESTIONS'}
+              {selectedCategoryMeta ? `${selectedCategoryMeta.title} ARCHIVES` : 'POPULAR QUESTIONS'}
             </Text>
             <View style={styles.articleList}>
               {loading ? (
                 <ActivityIndicator color="#00CCFF" style={{ marginTop: 20 }} />
-              ) : filteredArticles.map((article) => (
-                <TouchableOpacity 
-                  key={article.id} 
-                  style={styles.articleItem}
-                  onPress={() => navigation.navigate('HelpArticle', { article })}
-                >
-                  <BlurView intensity={10} tint="dark" style={styles.articleBlur}>
-                    <View style={styles.articleInfo}>
-                      <Text style={styles.articleTitle}>{article.title}</Text>
-                      <Text style={styles.articlePreview} numberOfLines={1}>
-                        {article.content.substring(0, 60)}...
-                      </Text>
-                    </View>
-                    <Ionicons name="arrow-forward-circle-outline" size={24} color="rgba(255,255,255,0.2)" />
-                  </BlurView>
-                </TouchableOpacity>
-              ))}
+              ) : filteredArticles.length === 0 ? (
+                <Text style={styles.emptyArticles}>
+                  {search.trim()
+                    ? 'No articles match your search.'
+                    : 'No articles in this category yet.'}
+                </Text>
+              ) : (
+                filteredArticles.map((article) => {
+                  const preview = typeof article?.content === 'string'
+                    ? article.content
+                    : '';
+                  return (
+                    <TouchableOpacity 
+                      key={article.id} 
+                      style={styles.articleItem}
+                      onPress={() => navigation.navigate('HelpArticle', { article })}
+                    >
+                      {Platform.OS === 'android' ? (
+                        <View style={[styles.articleBlur, styles.articleBlurSolid]}>
+                          <View style={styles.articleInfo}>
+                            <Text style={styles.articleTitle}>{article.title || 'Untitled'}</Text>
+                            <Text style={styles.articlePreview} numberOfLines={1}>
+                              {preview ? `${preview.slice(0, 60)}…` : 'Open to read'}
+                            </Text>
+                          </View>
+                          <Ionicons name="arrow-forward-circle-outline" size={24} color="rgba(255,255,255,0.2)" />
+                        </View>
+                      ) : (
+                        <BlurView intensity={10} tint="dark" style={styles.articleBlur}>
+                          <View style={styles.articleInfo}>
+                            <Text style={styles.articleTitle}>{article.title || 'Untitled'}</Text>
+                            <Text style={styles.articlePreview} numberOfLines={1}>
+                              {preview ? `${preview.slice(0, 60)}…` : 'Open to read'}
+                            </Text>
+                          </View>
+                          <Ionicons name="arrow-forward-circle-outline" size={24} color="rgba(255,255,255,0.2)" />
+                        </BlurView>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })
+              )}
             </View>
 
           </Animated.View>
@@ -336,9 +367,17 @@ const styles = StyleSheet.create({
   articleList: { gap: 12, marginBottom: 40 },
   articleItem: { borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
   articleBlur: { flexDirection: 'row', alignItems: 'center', padding: 16 },
+  articleBlurSolid: { backgroundColor: 'rgba(0,0,0,0.45)' },
   articleInfo: { flex: 1, marginRight: 12 },
   articleTitle: { color: '#fff', fontSize: 15, fontWeight: '700' },
   articlePreview: { color: 'rgba(255,255,255,0.4)', fontSize: 12, marginTop: 4 },
+  emptyArticles: {
+    color: 'rgba(255,255,255,0.45)',
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 24,
+    lineHeight: 20,
+  },
   supportBtn: { borderRadius: 20, overflow: 'hidden' },
   supportBtnGradient: { height: 60, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12 },
   supportBtnText: { color: '#fff', fontSize: 14, fontWeight: '900', letterSpacing: 1 },

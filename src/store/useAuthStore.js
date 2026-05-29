@@ -9,6 +9,12 @@ import { notificationService } from '../services/notificationService';
 import { useNeuralStore } from './useNeuralStore';
 import * as Device from 'expo-device';
 import i18n from '../i18n';
+import { mediaCache } from '../utils/MediaCache';
+import {
+  buildSmartRamProfilePatch,
+  sanitizeProfilePatchForSmartRam,
+  enforceSmartRamFpsOnProfile,
+} from '../utils/smartRamPerformance';
 
 const withTimeout = (promise, ms = 12000) =>
   Promise.race([
@@ -51,6 +57,7 @@ export const useAuthStore = create((set, get) => ({
   previousSessionVersion: null,
   targetBranch: 'production',
   isOnboarded: false,
+  isFreshSignup: false,
   skipUpdate: false,
   isNeuralShieldActive: true,
   requiresHandshake: false,
@@ -84,8 +91,8 @@ export const useAuthStore = create((set, get) => ({
         if (profileError) {
           console.warn('Profile fetch warning:', profileError.message);
         }
-        userProfile = profile;
-        onboarded = !!(profile?.bio || profile?.avatar_url);
+        userProfile = enforceSmartRamFpsOnProfile(profile);
+        onboarded = !!(userProfile?.bio || userProfile?.avatar_url);
 
         // --- SELF-REPORTING VERSION SYNC ---
         if (userProfile) {
@@ -231,6 +238,7 @@ export const useAuthStore = create((set, get) => ({
   setVersionParity: (value) => set({ isUpToDate: value }),
   setOnboarded: (value) => set({ isOnboarded: value }),
   setSkipUpdate: (value) => set({ skipUpdate: value }),
+  setFreshSignup: (value) => set({ isFreshSignup: value }),
 
   signIn: async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -314,16 +322,20 @@ export const useAuthStore = create((set, get) => ({
     }
   },
 
-  profileDevice: async () => {
+  profileDevice: async (options = {}) => {
+    const { force = false } = options;
     const profile = get().profile;
-    if (!profile?.id) return;
+    if (!profile?.id) {
+      return { skipped: true, reason: 'no_profile', tier: null, memoryGB: null };
+    }
     
     try {
       const totalMem = Device.totalMemory;
       const memoryGB = totalMem ? totalMem / (1024 * 1024 * 1024) : null;
       const model = Device.modelName || '';
       const brand = Device.brand || '';
-      const isPicasso = /picasso/i.test(model) || /picasso/i.test(brand);
+      const { isBudgetCaptureDevice } = require('../utils/deviceTier');
+      const isPicasso = isBudgetCaptureDevice(model, brand);
       
       let tier = 'high-end';
       if (isPicasso) {
@@ -343,6 +355,7 @@ export const useAuthStore = create((set, get) => ({
       
       const currentGB = memoryGB ? parseFloat(memoryGB.toFixed(2)) : null;
       const isLowEnd = tier === 'low-end';
+      const lowEndFpsTarget = Platform.OS === 'android' ? 30 : 60;
       const matches = 
         profile.smart_ram_ai_enabled === true &&
         profile.detected_device_tier === tier &&
@@ -350,15 +363,16 @@ export const useAuthStore = create((set, get) => ({
         (!isLowEnd || (
           profile.fidelity_mode === 'performance' &&
           profile.rendering_quality === 'low' &&
+          profile.fps_limit === lowEndFpsTarget &&
           profile.ray_tracing_enabled === false &&
           profile.dynamic_body_reflections === false &&
           profile.realistic_glow_enabled === false &&
           profile.ui_depth_enabled === false
         ));
 
-      if (matches) {
+      if (matches && !force) {
         console.log('[Smart RAM AI] Profile already optimized for current device. Skipping cloud sync write.');
-        return;
+        return { skipped: true, tier, memoryGB: currentGB };
       }
       
       const patch = {
@@ -368,21 +382,66 @@ export const useAuthStore = create((set, get) => ({
         optimized_at: new Date().toISOString()
       };
 
-      // Automatically apply dynamic performance presets for low-end device optimization
       if (tier === 'low-end') {
-        // Force performance overrides to save battery & RAM
-        patch.fidelity_mode = 'performance';
-        patch.rendering_quality = 'low';
-        patch.ray_tracing_enabled = false;
-        patch.dynamic_body_reflections = false;
-        patch.realistic_glow_enabled = false;
-        patch.ui_depth_enabled = false;
+        Object.assign(patch, buildSmartRamProfilePatch('low-end'));
       }
       
       await get().updateProfile(patch);
-      
+      return { skipped: false, tier, memoryGB: currentGB };
     } catch (err) {
       console.warn('[Smart RAM AI] Optimization profiling failed:', err);
+      return { skipped: true, reason: err?.message || 'profiling_failed', tier: null, memoryGB: null };
+    }
+  },
+
+  /**
+   * Manual RAM recovery from Settings → Smart RAM diagnostics.
+   * Clears video cache, re-profiles device, and syncs graphics presets.
+   */
+  manuallyReoptimizeRAM: async () => {
+    const profile = get().profile;
+    if (!profile?.id) {
+      return { success: false, reason: 'Sign in to run Smart RAM recovery.' };
+    }
+
+    try {
+      const before = await mediaCache.getCacheSizeInfo();
+      const bytesBefore = before?.totalSize || 0;
+
+      await mediaCache.clearCache();
+
+      const audit = await get().profileDevice({ force: true });
+      if (audit?.skipped && audit?.reason && audit.reason !== 'no_profile') {
+        console.warn('[Smart RAM AI] Forced profiling did not update profile:', audit.reason);
+      }
+
+      try {
+        await useNeuralStore.getState().initializeHardwareParity();
+      } catch (parityErr) {
+        console.warn('[Smart RAM AI] Hardware parity sync:', parityErr?.message);
+      }
+
+      const tier = get().profile?.detected_device_tier || audit?.tier || 'mid-range';
+      const memoryGB = get().profile?.device_memory_gb ?? audit?.memoryGB ?? null;
+
+      console.log(
+        `[Smart RAM AI] Recovery complete. Tier: ${tier}, RAM: ${
+          memoryGB != null ? `${memoryGB} GB` : 'unknown'
+        }, cache freed: ${(bytesBefore / (1024 * 1024)).toFixed(1)} MB`,
+      );
+
+      return {
+        success: true,
+        bytesFreed: bytesBefore,
+        currentTier: tier,
+        memoryGB,
+      };
+    } catch (err) {
+      console.warn('[Smart RAM AI] manuallyReoptimizeRAM failed:', err);
+      return {
+        success: false,
+        reason: err?.message || 'RAM recovery failed.',
+      };
     }
   },
 
@@ -437,6 +496,7 @@ export const useAuthStore = create((set, get) => ({
       'push_token',
       'notifications_enabled',
       'autoplay_enabled',
+      'ultra_speed_enabled',
       'auto_scroll_enabled',
       'pinned_track_id',
       'pinned_track_name',
@@ -477,12 +537,30 @@ export const useAuthStore = create((set, get) => ({
       'sentient_ui_beta',
       'predictive_sync_v3',
       'quantum_rendering',
-      'spectral_engine_v111'
+      'spectral_engine_v111',
+      'glow_in_the_dark_enabled',
+      'glow_auto_night_only',
     ];
     
-    const safePatch = Object.fromEntries(
+    let safePatch = Object.fromEntries(
       Object.entries(patch || {}).filter(([k, v]) => allowed.includes(k) && v !== undefined)
     );
+
+    safePatch = sanitizeProfilePatchForSmartRam(safePatch, current);
+
+    const hasGraphicsPatch =
+      safePatch.fps_limit != null ||
+      safePatch.fidelity_mode != null ||
+      safePatch.rendering_quality != null ||
+      safePatch.ray_tracing_enabled != null ||
+      safePatch.dynamic_body_reflections != null;
+    if (hasGraphicsPatch) {
+      useNeuralStore.getState().applyProfileGraphicsPatch(safePatch);
+    }
+
+    if (safePatch.ultra_speed_enabled != null || safePatch.auto_scroll_enabled != null) {
+      useNeuralStore.getState().applyProfileSystemPatch(safePatch);
+    }
 
     if (Object.keys(safePatch).length === 0) {
       const rejectedKeys = Object.keys(patch || {}).filter(
@@ -544,11 +622,12 @@ export const useAuthStore = create((set, get) => ({
 
   syncProfileData: (data) => {
     if (!data) return;
+    const normalized = enforceSmartRamFpsOnProfile(data);
     if (data.avatar_url) Image.prefetch(data.avatar_url);
     set((state) => ({
-      profile: { ...state.profile, ...data }
+      profile: { ...state.profile, ...normalized },
     }));
-    useNeuralStore.getState().syncWithProfile(data);
+    useNeuralStore.getState().syncWithProfile(normalized);
   },
 
   setTargetBranch: (branch) => {

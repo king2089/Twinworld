@@ -1,5 +1,5 @@
 import i18n from '../i18n';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { 
   View, 
   StyleSheet, 
@@ -13,9 +13,12 @@ import {
   StatusBar,
   Easing,
   useWindowDimensions,
-  Image
+  Image,
+  Switch,
+  InteractionManager,
 } from 'react-native';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
+import { useStableVideoPlayer } from '../hooks/useStableVideoPlayer';
 import { LinearGradient } from 'expo-linear-gradient';
 import { NeuralBlur } from './NeuralBlur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -30,19 +33,18 @@ import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import { supabase } from '../utils/supabase';
 import { notificationService } from '../services/notificationService';
 import NeuralRenderingHub from './NeuralRenderingHub';
-
-const SETTING_CATEGORIES = [
-  { id: 'identity', icon: 'person-outline', label: 'IDENTITY', color: '#00CCFF' },
-  { id: 'graphics', icon: 'flash-outline', label: 'ULTRA 4K', color: '#FFD700' },
-  { id: 'artist', icon: 'mic-outline', label: 'ARTIST', color: '#FF3399' },
-  { id: 'haptic', icon: 'finger-print-outline', label: 'SECURITY', color: '#00FFCC' },
-  { id: 'privacy', icon: 'eye-off-outline', label: 'PRIVACY', color: '#FFCC00' },
-  { id: 'system', icon: 'settings-outline', label: 'SYSTEM', color: '#7B2FFF' },
-  { id: 'support', icon: 'help-buoy-outline', label: 'SUPPORT', color: '#00CCFF' },
-  { id: 'audio', icon: 'musical-notes-outline', label: 'AUDIO', color: '#00CCFF' },
-  { id: 'legal', icon: 'document-text-outline', label: 'LEGAL', color: '#00FF99' },
-  { id: 'access', icon: 'power-outline', label: 'ACCESS', color: '#FF453a' },
-];
+import Gfx50CoreTrio from './commandCenter/Gfx50CoreTrio';
+import { persistGfx50Field } from '../utils/gfx50Persist';
+import { mediaCache } from '../utils/MediaCache';
+import { buildFidelityPresetPatch } from '../utils/smartRamPerformance';
+import {
+  registerSettingsFeaturedPlayer,
+  unregisterSettingsFeaturedPlayer,
+} from '../services/neuralBackgroundAudio';
+import { NEURAL_CONFIG, getNeuralSettingsHubDisplay } from '../config/neuralConfig';
+import NeuralConfigHubHome from './settings/NeuralConfigHubHome';
+import NeuralConfigCategoryTabBar from './settings/NeuralConfigCategoryTabBar';
+import { navigateFromSettings } from '../utils/neuralConfigNavigation';
 
 const SettingItem = ({ icon, label, action, color, colors, rightElement = null, index = 0 }) => {
   const itemColor = color || (index % 2 === 0 ? '#00CCFF' : '#FF3399');
@@ -78,11 +80,6 @@ const SettingsSheet = ({
   onCreatorAnalytics, 
   onFrequencyPulse,
   onPrivacySettings,
-  onTOS,
-  onPrivacy,
-  onGuidelines,
-  onOpenSource = () => {},
-  onCookies = () => {},
   onSystemsStatus,
   onUpdateCommandCenter,
   navigation
@@ -92,20 +89,66 @@ const SettingsSheet = ({
   const user = useAuthStore(state => state?.user);
   const profile = useAuthStore(state => state?.profile);
   const updateProfile = useAuthStore(state => state?.updateProfile);
+  const updateConfig = useNeuralStore(state => state?.updateConfig);
+  const persistNeuralToCloud = useNeuralStore(state => state?.persistToCloud);
   const hapticProfile = useHapticStore(state => state?.profile);
   const setHapticProfile = useHapticStore(state => state?.setProfile);
-  const config = useNeuralStore(state => state?.config);
+  const config = useNeuralStore(state => state?.config) ?? NEURAL_CONFIG;
   const toggleFlag = useNeuralStore(state => state?.toggleFlag);
-  const updateConfig = useNeuralStore(state => state?.updateConfig);
   const insets = useSafeAreaInsets();
-  
-  const RADIUS = 170;
-  const [activeCategory, setActiveCategory] = useState(null); 
+
+  const hubDisplay = React.useMemo(
+    () => getNeuralSettingsHubDisplay(config, { userEmail: user?.email }),
+    [config, user?.email],
+  );
+
+  const [activeCategory, setActiveCategory] = useState(null);
   const animValue = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(height)).current;
+  const wasVisibleRef = useRef(false);
   const [showRenderingHub, setShowRenderingHub] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [guideStep, setGuideStep] = useState(0);
+  const [cacheInfo, setCacheInfo] = useState({ totalSize: 0, maxSize: 250 * 1024 * 1024 });
+  const [showRAMDiagnostics, setShowRAMDiagnostics] = useState(false);
+  const [isOptimizing, setIsOptimizing] = useState(false);
+
+  useEffect(() => {
+    if (visible) {
+      let isMounted = true;
+      const fetchCacheSize = async () => {
+        try {
+          const info = await mediaCache.getCacheSizeInfo();
+          if (isMounted) setCacheInfo(info);
+        } catch (e) {
+          console.warn('[SettingsSheet] Failed to get cache footprint:', e);
+        }
+      };
+      fetchCacheSize();
+      return () => {
+        isMounted = false;
+      };
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (!showRAMDiagnostics) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const needsAudit =
+          profile?.device_memory_gb == null || !profile?.detected_device_tier;
+        await useAuthStore.getState().profileDevice({ force: needsAudit });
+        const info = await mediaCache.getCacheSizeInfo();
+        if (!cancelled) setCacheInfo(info);
+      } catch (e) {
+        console.warn('[Smart RAM AI] Diagnostics refresh failed:', e?.message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showRAMDiagnostics, profile?.device_memory_gb, profile?.detected_device_tier]);
 
   const guideSteps = [
     {
@@ -140,58 +183,113 @@ const SettingsSheet = ({
 
   const currentGuide = guideSteps[guideStep];
 
-  const player = useVideoPlayer(config.ASSETS.featured_video, (player) => {
-    player.loop = true;
-    player.muted = !config.AUDIO?.music_enabled;
-    player.volume = config.AUDIO?.immersion_factor || 0.5;
-    
-    // Dimensional Sync: Slow down in the "Void"
-    if (config.AUDIO?.reverb_preset === 'void') {
-      player.playbackSpeed = 0.8;
-    } else {
-      player.playbackSpeed = 1.0;
-    }
+  const musicAllowed = !!user?.id && config.AUDIO?.music_enabled !== false;
+  const featuredEnabled = visible && musicAllowed && Platform.OS !== 'android';
 
-    if (visible) player.play();
-  });
+  const reducedEffects =
+    Platform.OS === 'android' ||
+    config.GRAPHICS?.rendering_quality === 'low' ||
+    config.GRAPHICS?.fidelity_mode === 'performance';
+
+  const sheetBlurIntensity = reducedEffects ? 0 : Platform.OS === 'ios' ? 60 : 40;
+
+  const { player, showPlayer: showFeaturedVideo } = useStableVideoPlayer(
+    config.ASSETS?.featured_video,
+    {
+      enabled: featuredEnabled,
+      loop: true,
+      muted: false,
+      autoPlay: true,
+    },
+  );
 
   useEffect(() => {
-    if (visible) {
-      if (config.AUDIO?.music_enabled) {
-        player.play();
+    if (player) registerSettingsFeaturedPlayer(player);
+    return () => unregisterSettingsFeaturedPlayer(player);
+  }, [player]);
+
+  useEffect(() => {
+    if (!player || !featuredEnabled) return;
+
+    try {
+      player.muted = false;
+      player.volume = config.AUDIO?.music_volume ?? config.AUDIO?.immersion_factor ?? 0.5;
+      player.playbackSpeed = config.AUDIO?.reverb_preset === 'void' ? 0.8 : 1.0;
+      player.play();
+    } catch {
+      /* background clip optional */
+    }
+  }, [
+    player,
+    featuredEnabled,
+    config.AUDIO?.music_volume,
+    config.AUDIO?.immersion_factor,
+    config.AUDIO?.reverb_preset,
+  ]);
+
+  useEffect(() => {
+    if (!visible) {
+      wasVisibleRef.current = false;
+      slideAnim.setValue(height);
+      Animated.timing(slideAnim, { toValue: height, duration: 280, useNativeDriver: true }).start();
+      setShowRenderingHub(false);
+      setShowGuide(false);
+      setShowRAMDiagnostics(false);
+      return undefined;
+    }
+
+    if (wasVisibleRef.current) {
+      return undefined;
+    }
+    wasVisibleRef.current = true;
+
+    setActiveCategory(null);
+    slideAnim.setValue(height);
+    animValue.setValue(0);
+
+    const task = InteractionManager.runAfterInteractions(() => {
+      Animated.spring(slideAnim, { toValue: 0, friction: 8, useNativeDriver: true }).start();
+      if (Platform.OS !== 'android') {
+        Animated.spring(animValue, { toValue: 1, friction: 8, useNativeDriver: true }).start();
       } else {
-        player.pause();
+        animValue.setValue(1);
       }
-      
-      if (config.VISUALS?.core_orb_video_enabled) corePlayer.play();
-      setActiveCategory(null);
-      Animated.parallel([
-        Animated.spring(slideAnim, { toValue: 0, friction: 8, useNativeDriver: true }),
-        Animated.spring(animValue, { toValue: 1, friction: 8, useNativeDriver: true })
-      ]).start();
       useHapticStore.getState().trigger('heartbeat');
-    } else {
-      player.pause();
-      corePlayer.pause();
-      Animated.timing(slideAnim, { toValue: height, duration: 300, useNativeDriver: true }).start();
-    }
-  }, [visible, height, player, corePlayer, config.AUDIO?.music_enabled]);
+    });
 
-  const handleCategorySelect = (catId) => {
-    useHapticStore.getState().trigger('resonance');
-    if (catId === 'graphics') {
-      setShowRenderingHub(true);
-      return;
-    }
-    setActiveCategory(catId);
-  };
+    return () => task.cancel();
+  }, [visible, height, slideAnim, animValue]);
 
-  const handleNavigation = (action) => {
-    onClose();
-    if (typeof action === 'function') {
-      action();
-    }
-  };
+  const handleCategorySelect = useCallback(
+    (catId, source = 'hub') => {
+      useHapticStore.getState().trigger('resonance');
+      if (catId === 'verified') {
+        onClose();
+        navigateFromSettings(navigation, 'twinWorldVerified');
+        return;
+      }
+      if (catId === 'graphics' && source === 'orbit') {
+        setShowRenderingHub(true);
+        return;
+      }
+      setActiveCategory(catId);
+    },
+    [navigation, onClose],
+  );
+
+  const navigateSettings = React.useCallback(
+    (action, legacyCallback) => {
+      onClose();
+      const ok = navigateFromSettings(navigation, action);
+      if (ok) return;
+      if (typeof legacyCallback === 'function') {
+        legacyCallback();
+        return;
+      }
+      Alert.alert('Navigation unavailable', 'Could not open that section. Try again from your profile.');
+    },
+    [navigation, onClose],
+  );
 
   const handleDeleteAccount = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -222,142 +320,55 @@ const SettingsSheet = ({
     );
   };
 
-  const CategoryNode = ({ item, index }) => {
-    const angle = (index / SETTING_CATEGORIES.length) * 2 * Math.PI - Math.PI / 2;
-    const floatAnim = useRef(new Animated.Value(0)).current;
-    
-    useEffect(() => {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(floatAnim, { toValue: 1, duration: 2000 + index * 200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-          Animated.timing(floatAnim, { toValue: 0, duration: 2000 + index * 200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        ])
-      ).start();
-    }, []);
+  const footerInset = insets.bottom + 52;
 
-    const translateX = animValue.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0, RADIUS * Math.cos(angle)],
-    });
-    const translateY = animValue.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0, RADIUS * Math.sin(angle)],
-    });
-    const floatY = floatAnim.interpolate({
-      inputRange: [0, 1],
-      outputRange: [-5, 5],
-    });
-
-    const activeColor = item.id === 'artist' && profile?.artist_mode_active ? '#FF3399' : item.color;
-
-    return (
-      <Animated.View style={[
-        styles.nodeWrapper,
-        { transform: [{ translateX }, { translateY }, { translateY: floatY }], opacity: animValue }
-      ]}>
-        <TouchableOpacity 
-          activeOpacity={0.7}
-          style={[styles.nodeCircle, { borderColor: activeColor + '44' }]} 
-          onPress={() => handleCategorySelect(item.id)}
-        >
-          <NeuralBlur intensity={25} tint="dark" style={styles.nodeBlur}>
-            <LinearGradient colors={[activeColor + '22', 'transparent']} style={StyleSheet.absoluteFill} />
-            <Ionicons name={item.icon} size={28} color={activeColor} />
-          </NeuralBlur>
-          <Animated.Text style={[styles.nodeLabel, { color: activeColor, opacity: animValue }]}>
-            {item.label}
-          </Animated.Text>
-        </TouchableOpacity>
-      </Animated.View>
-    );
-  };
-
-  const corePlayer = useVideoPlayer(config.VISUALS?.core_orb_video_uri, (player) => {
-    player.loop = true;
-    player.muted = true;
-    if (visible && config.VISUALS?.core_orb_video_enabled) player.play();
-  });
-
-  const RadialView = () => (
-    <View style={styles.radialContainer}>
-      <View style={styles.neuralWebOverlay}>
-        <View style={[styles.webRing, { width: RADIUS * 2, height: RADIUS * 2, borderColor: vibe.primary + '11' }]} />
-        <View style={[styles.webRing, { width: RADIUS * 1.2, height: RADIUS * 1.2, borderColor: vibe.secondary + '08' }]} />
-      </View>
-      <View style={styles.centerCore}>
-        <TouchableOpacity 
-          activeOpacity={0.9} 
-          style={styles.coreCircle}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-          }}
-        >
-            <Image 
-              source={config.ASSETS?.core_logo} 
-              style={{ width: 240, height: 240 }} 
-              resizeMode="contain"
-            />
-        </TouchableOpacity>
-      </View>
-      {SETTING_CATEGORIES.map((item, index) => <CategoryNode key={item.id} item={item} index={index} />)}
-      <Animated.Text style={[styles.radialHint, { opacity: animValue }]}>SYNCHRONIZING CONFIGURATION NODES</Animated.Text>
-    </View>
+  const hubPanel = useMemo(
+    () => (
+      <NeuralConfigHubHome
+        onNodePress={handleCategorySelect}
+        profile={profile}
+        hubDisplay={hubDisplay}
+        reducedEffects={reducedEffects}
+        containerWidth={width}
+        bottomInset={footerInset}
+      />
+    ),
+    [handleCategorySelect, profile, hubDisplay, reducedEffects, width, footerInset],
   );
 
-  const CategoryTabs = () => (
-    <ScrollView 
-      horizontal 
-      showsHorizontalScrollIndicator={false} 
-      style={styles.tabsScroll}
-      contentContainerStyle={styles.tabsContent}
-    >
-      {SETTING_CATEGORIES.map((cat) => (
-        <TouchableOpacity 
-          key={cat.id} 
-          style={[styles.tabItem, activeCategory === cat.id && styles.activeTabItem]}
-          onPress={() => {
-            useHapticStore.getState().trigger('light');
-            setActiveCategory(cat.id);
-          }}
-        >
-          <Ionicons 
-            name={cat.icon} 
-            size={18} 
-            color={activeCategory === cat.id ? cat.color : 'rgba(255,255,255,0.4)'} 
-          />
-          <Text style={[
-            styles.tabLabel, 
-            { color: activeCategory === cat.id ? cat.color : 'rgba(255,255,255,0.4)' }
-          ]}>
-            {cat.label}
-          </Text>
-          {activeCategory === cat.id && (
-            <View style={[styles.activeTabIndicator, { backgroundColor: cat.color }]} />
-          )}
-        </TouchableOpacity>
-      ))}
-    </ScrollView>
-  );
-
-  const SubMenuView = () => (
+  const subMenuPanel = (
     <View style={styles.subMenuContainer}>
-      <NeuralBlur intensity={40} tint="dark" style={styles.subMenuHeaderBlur}>
-        <TouchableOpacity style={styles.backToOrbit} onPress={() => { useHapticStore.getState().trigger('light'); setActiveCategory(null); }}>
-          <Ionicons name="apps-outline" size={20} color="#00CCFF" />
-          <Text style={[styles.backToOrbitText, { color: '#00CCFF' }]}>{i18n.t('return_to_hub')}</Text>
-        </TouchableOpacity>
-        <Text style={[styles.categoryTitle, { color: '#FF3399' }]}>{activeCategory?.toUpperCase()}</Text>
-      </NeuralBlur>
-      <CategoryTabs />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, { paddingTop: 10 }]}>
+      <View style={styles.subMenuTabBarWrap}>
+        <NeuralConfigCategoryTabBar
+          activeCategory={activeCategory}
+          onSelectCategory={handleCategorySelect}
+          onBackToOrbit={() => {
+            useHapticStore.getState().trigger('light');
+            setActiveCategory(null);
+          }}
+          profile={profile}
+          reducedEffects={reducedEffects}
+        />
+      </View>
+      <ScrollView
+        key={`neural-submenu-${activeCategory}`}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        style={styles.subMenuScroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: 10, paddingBottom: footerInset + 24 },
+        ]}
+      >
         <View style={styles.holographicList}>
           {activeCategory === 'identity' && (
             <>
               <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('profile_identity')}</Text>
-              <SettingItem index={0} icon="person-outline" label="Edit Profile" action={() => handleNavigation(onEditProfile)} colors={colors} />
-              <SettingItem index={1} icon="cube-outline" label="Creator Portal" action={() => handleNavigation(onCreatorPortal)} colors={colors} />
-              <SettingItem index={2} icon="stats-chart-outline" label="Neural Analytics" action={() => handleNavigation(onCreatorAnalytics)} colors={colors} />
-              <SettingItem index={3} icon="pulse-outline" label="Frequency Pulse" action={() => handleNavigation(onFrequencyPulse)} colors={colors} />
+              <SettingItem index={0} icon="person-outline" label="Edit Profile" action={() => navigateSettings('editProfile', onEditProfile)} colors={colors} />
+              <SettingItem index={1} icon="cube-outline" label="Creator Portal" action={() => navigateSettings('creatorStudio', onCreatorPortal)} colors={colors} />
+              <SettingItem index={2} icon="stats-chart-outline" label="Neural Analytics" action={() => navigateSettings('creatorAnalytics', onCreatorAnalytics)} colors={colors} />
+              <SettingItem index={3} icon="pulse-outline" label="Frequency Pulse" action={() => navigateSettings('frequencyPulse', onFrequencyPulse)} colors={colors} />
             </>
           )}
           {activeCategory === 'artist' && (
@@ -372,24 +383,42 @@ const SettingsSheet = ({
                   <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: profile?.artist_mode_active ? 20 : 0 }] }]} />
                 </View>
               } />
-              <SettingItem index={1} icon="mic-outline" label="Artist Portal" action={() => handleNavigation(onArtistPortal)} colors={colors} />
+              <SettingItem index={1} icon="mic-outline" label="Artist Portal" action={() => navigateSettings('artistProgram', onArtistPortal)} colors={colors} />
             </>
           )}
           {activeCategory === 'blogger' && (
             <>
               <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('blogger_protocols')}</Text>
-              <SettingItem index={0} icon="grid-outline" label="Blogger Dashboard" action={() => handleNavigation(() => navigation.navigate('BloggerDashboard'))} colors={colors} />
+              <SettingItem index={0} icon="grid-outline" label="Blogger Dashboard" action={() => navigateSettings('bloggerDashboard')} colors={colors} />
               <SettingItem index={1} icon="flash-outline" label="Synergy Optimization" action={() => {}} colors={colors} />
-              <SettingItem index={2} icon="reader-outline" label="Content Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
+              <SettingItem index={2} icon="reader-outline" label="Content Guidelines" action={() => navigateSettings('legalGuidelines')} colors={colors} />
             </>
           )}
           {activeCategory === 'support' && (
             <>
               <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>{i18n.t('neural_support')}</Text>
               <SettingItem index={0} icon="rocket-outline" label="Get Started Guide" action={() => { useHapticStore.getState().trigger('success'); setShowGuide(true); setGuideStep(0); }} colors={colors} />
-              <SettingItem index={1} icon="help-circle-outline" label="Help Center" action={() => handleNavigation(onHelpCenter)} colors={colors} />
-              <SettingItem index={2} icon="chatbubbles-outline" label="Twin AI Assistant" action={() => handleNavigation(() => navigation.navigate('TwinAI', { mode: 'support' }))} colors={colors} />
-              <SettingItem index={3} icon="reader-outline" label="Community Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
+              <SettingItem
+                index={1}
+                icon="help-circle-outline"
+                label="Help Center"
+                action={() => navigateSettings('helpCenter', onHelpCenter)}
+                colors={colors}
+              />
+              <SettingItem
+                index={2}
+                icon="chatbubbles-outline"
+                label="Twin AI Assistant"
+                action={() => navigateSettings('twinAISupport')}
+                colors={colors}
+              />
+              <SettingItem
+                index={3}
+                icon="reader-outline"
+                label="Community Guidelines"
+                action={() => navigateSettings('legalGuidelines')}
+                colors={colors}
+              />
             </>
           )}
           {activeCategory === 'audio' && (
@@ -538,15 +567,7 @@ const SettingsSheet = ({
                     style={[styles.hapticPill, profile?.fidelity_mode === m && { backgroundColor: vibe.primary }]} 
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                      let updates = { fidelity_mode: m };
-                      if (m === 'performance') {
-                        updates = { ...updates, fps_limit: 120, rendering_quality: 'low', ray_tracing_enabled: false, dynamic_body_reflections: false };
-                      } else if (m === 'balanced') {
-                        updates = { ...updates, fps_limit: 60, rendering_quality: 'medium', ray_tracing_enabled: false, dynamic_body_reflections: false };
-                      } else if (m === 'fidelity') {
-                        updates = { ...updates, fps_limit: 60, rendering_quality: 'high', ray_tracing_enabled: true, dynamic_body_reflections: true };
-                      }
-                      updateConfig('GRAPHICS', updates);
+                      const updates = buildFidelityPresetPatch(m, profile);
                       updateProfile(updates);
                     }}
                   >
@@ -555,6 +576,46 @@ const SettingsSheet = ({
                 ))}
               </View>
  
+              <Gfx50CoreTrio
+                profile={profile}
+                variant="card"
+                includeGlow
+                onToggle={async (field, next) => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  try {
+                    await persistGfx50Field({
+                      field,
+                      value: next,
+                      profile,
+                      updateProfile,
+                      updateNeuralConfig: updateConfig,
+                      persistToCloud: persistNeuralToCloud,
+                      userId: user?.id,
+                    });
+                  } catch (e) {
+                    console.error('[Settings] GFX 5.0 save failed:', field, e?.message);
+                  }
+                }}
+              />
+
+              <View style={[styles.optionItem, { marginTop: 12, borderColor: 'rgba(57,255,20,0.2)' }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.optionLabel, { color: '#39FF14' }]}>AUTO NIGHT GLOW</Text>
+                  <Text style={{ color: 'rgba(255,255,255,0.4)', fontSize: 10, marginTop: 4 }}>
+                    Phosphor after 7pm or when you cover the top notch (ambient light)
+                  </Text>
+                </View>
+                <Switch
+                  value={profile?.glow_auto_night_only === true}
+                  disabled={profile?.glow_in_the_dark_enabled === false}
+                  onValueChange={() => {
+                    Haptics.selectionAsync();
+                    updateProfile({ glow_auto_night_only: !profile?.glow_auto_night_only });
+                  }}
+                  trackColor={{ false: '#333', true: '#39FF14' }}
+                />
+              </View>
+
               <Text style={[styles.sectionHeader, { color: '#FF3399', marginTop: 15 }]}>{i18n.t('quality_overrides')}</Text>
               <View style={styles.hapticProfileGrid}>
                 {['low', 'medium', 'high', 'ultra_4k'].map(t => (
@@ -572,40 +633,7 @@ const SettingsSheet = ({
                 ))}
               </View>
  
-              <SettingItem index={0} icon="flash-outline" label="Ray Tracing Simulation" action={() => {
-                const newState = !config.GRAPHICS?.ray_tracing_enabled;
-                updateConfig('GRAPHICS', { ray_tracing_enabled: newState });
-                updateProfile({ ray_tracing_enabled: newState });
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              }} colors={colors} rightElement={
-                <View style={[styles.toggleTrack, { backgroundColor: config.GRAPHICS?.ray_tracing_enabled ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
-                  <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: config.GRAPHICS?.ray_tracing_enabled ? 20 : 0 }] }]} />
-                </View>
-              } />
-
-              <SettingItem index={1} icon="body-outline" label="Dynamic Reflections" action={() => {
-                const newState = !config.GRAPHICS?.dynamic_body_reflections;
-                updateConfig('GRAPHICS', { dynamic_body_reflections: newState });
-                updateProfile({ dynamic_body_reflections: newState });
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              }} colors={colors} rightElement={
-                <View style={[styles.toggleTrack, { backgroundColor: config.GRAPHICS?.dynamic_body_reflections ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
-                  <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: config.GRAPHICS?.dynamic_body_reflections ? 20 : 0 }] }]} />
-                </View>
-              } />
-
-              <SettingItem index={2} icon="sunny-outline" label="Light Up Your Moments" action={() => {
-                const newState = !config.GRAPHICS?.light_up_moments;
-                updateConfig('GRAPHICS', { light_up_moments: newState });
-                updateProfile({ light_up_moments: newState });
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              }} colors={colors} rightElement={
-                <View style={[styles.toggleTrack, { backgroundColor: config.GRAPHICS?.light_up_moments ? vibe.primary : 'rgba(255,255,255,0.1)' }]}>
-                  <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: config.GRAPHICS?.light_up_moments ? 20 : 0 }] }]} />
-                </View>
-              } />
-
-              <SettingItem index={3} icon="cube-outline" label="3D UI Depth" action={() => {
+              <SettingItem index={0} icon="cube-outline" label="3D UI Depth" action={() => {
                 const newState = !config.GRAPHICS?.ui_depth_enabled;
                 updateConfig('GRAPHICS', { ui_depth_enabled: newState });
                 updateProfile({ ui_depth_enabled: newState });
@@ -616,7 +644,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem index={4} icon="sparkles-outline" label="Realistic Glow" action={() => {
+              <SettingItem index={1} icon="sparkles-outline" label="Realistic Glow" action={() => {
                 const newState = !config.GRAPHICS?.realistic_glow_enabled;
                 updateConfig('GRAPHICS', { realistic_glow_enabled: newState });
                 updateProfile({ realistic_glow_enabled: newState });
@@ -627,7 +655,7 @@ const SettingsSheet = ({
                 </View>
               } />
 
-              <SettingItem index={5} icon="cube-outline" label="Spatial 3D UI" action={() => {
+              <SettingItem index={2} icon="cube-outline" label="Spatial 3D UI" action={() => {
                 const newState = !config.THREE_D_UI?.spatial_interaction_active;
                 updateConfig('THREE_D_UI', { spatial_interaction_active: newState, trigger_profile_enabled: newState });
                 updateConfig('GRAPHICS', { spatial_ui_enabled: newState });
@@ -696,13 +724,22 @@ const SettingsSheet = ({
           {activeCategory === 'system' && (
             <>
               <Text style={[styles.sectionHeader, { color: '#00CCFF' }]}>{i18n.t('dimensional_core')}</Text>
-              <SettingItem index={0} icon="sync-outline" label="Registry Audit" action={() => handleNavigation(onUpdateCommandCenter)} colors={colors} />
+              <SettingItem index={0} icon="sync-outline" label="Registry Audit" action={() => navigateSettings('softwareUpdate', onUpdateCommandCenter)} colors={colors} />
               {user?.id === '6c845bf5-9005-4f40-a193-471241951551' && (
                 <TouchableOpacity onLongPress={() => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); Alert.alert('GOD MODE ACTIVE', 'Dimensional terminal unlocked.'); }} delayLongPress={2000}>
                   <SettingItem index={1} icon="terminal-outline" label="System Terminal" action={() => {}} colors={colors} />
                 </TouchableOpacity>
               )}
-              <SettingItem index={2} icon="notifications-outline" label="Push Notifications" action={async () => {
+              <SettingItem
+                index={2}
+                icon="flash-outline"
+                label={i18n.t('instant_pay')}
+                action={() =>
+                  Alert.alert(i18n.t('instant_pay_explainer_title'), i18n.t('instant_pay_explainer_body'))
+                }
+                colors={colors}
+              />
+              <SettingItem index={3} icon="notifications-outline" label="Push Notifications" action={async () => {
                 const newState = !profile?.notifications_enabled;
                 if (newState) {
                   const token = await notificationService.registerForPushNotificationsAsync(user.id);
@@ -728,6 +765,48 @@ const SettingsSheet = ({
                   <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: (profile?.autoplay_enabled !== false) ? 20 : 0 }] }]} />
                 </View>
               } />
+              <SettingItem
+                index={3}
+                icon="flash"
+                label="UltraSpeed"
+                color="#FFD700"
+                action={async () => {
+                  const newState = !profile?.ultra_speed_enabled;
+                  await updateProfile({ ultra_speed_enabled: newState });
+                  updateConfig('SYSTEM', { ultra_speed_enabled: newState });
+                  Haptics.notificationAsync(
+                    newState
+                      ? Haptics.NotificationFeedbackType.Success
+                      : Haptics.NotificationFeedbackType.Warning,
+                  );
+                  if (newState) {
+                    Alert.alert(
+                      'UltraSpeed ON',
+                      'Videos start streaming immediately — even on slow Wi‑Fi or LTE. Posters and links warm up first; full downloads queue so your current clip keeps bandwidth. Still uses more data than normal mode.',
+                    );
+                  }
+                }}
+                colors={colors}
+                rightElement={
+                  <View
+                    style={[
+                      styles.toggleTrack,
+                      {
+                        backgroundColor: profile?.ultra_speed_enabled
+                          ? '#FFD700'
+                          : 'rgba(255,255,255,0.1)',
+                      },
+                    ]}
+                  >
+                    <Animated.View
+                      style={[
+                        styles.toggleThumb,
+                        { transform: [{ translateX: profile?.ultra_speed_enabled ? 20 : 0 }] },
+                      ]}
+                    />
+                  </View>
+                }
+              />
               <SettingItem index={4} icon="swap-vertical-outline" label="Auto-Scroll Feed" action={async () => {
                 const newState = !profile?.auto_scroll_enabled;
                 await updateProfile({ ...profile, auto_scroll_enabled: newState });
@@ -754,11 +833,8 @@ const SettingsSheet = ({
                 icon="speedometer-outline" 
                 label="Smart RAM AI Optimization" 
                 action={() => {
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-                  Alert.alert(
-                    "SMART RAM AI LOCK",
-                    `This safety protocol is locked ON to prevent thermal overheating and optimize physical memory footprint.\n\nDetected Tier: ${profile?.detected_device_tier === 'low-end' ? 'Low-End (Login Device)' : 'High-End Dimension'}\nMemory Profile: ${profile?.device_memory_gb ? profile.device_memory_gb + ' GB RAM' : 'Automatic Detect'}`
-                  );
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  setShowRAMDiagnostics(true);
                 }} 
                 colors={colors} 
                 rightElement={
@@ -829,19 +905,19 @@ const SettingsSheet = ({
                   <Animated.View style={[styles.toggleThumb, { transform: [{ translateX: profile?.is_private_profile ? 20 : 0 }] }]} />
                 </View>
               } />
-              <SettingItem index={2} icon="ban-outline" label="Blocked Nodes" action={() => handleNavigation(() => navigation.navigate('BlockedNodes'))} colors={colors} />
+              <SettingItem index={2} icon="ban-outline" label="Blocked Nodes" action={() => navigateSettings('blockedNodes')} colors={colors} />
               <SettingItem index={3} icon="text-outline" label="Muted Neural Keywords" action={() => {}} colors={colors} />
-              <SettingItem index={4} icon="lock-closed-outline" label="Privacy Settings" action={() => handleNavigation(onPrivacySettings)} colors={colors} />
+              <SettingItem index={4} icon="lock-closed-outline" label="Privacy Settings" action={() => navigateSettings('privacySettings', onPrivacySettings)} colors={colors} />
             </>
           )}
           {activeCategory === 'legal' && (
             <>
               <Text style={[styles.sectionHeader, { color: '#FF3399' }]}>{i18n.t('legal_artifacts')}</Text>
-              <SettingItem index={0} icon="document-text-outline" label="Terms of Service" action={() => handleNavigation(onTOS)} colors={colors} />
-              <SettingItem index={1} icon="shield-checkmark-outline" label="Privacy Policy" action={() => handleNavigation(onPrivacy)} colors={colors} />
-              <SettingItem index={2} icon="people-outline" label="Community Guidelines" action={() => handleNavigation(onGuidelines)} colors={colors} />
-              <SettingItem index={3} icon="code-slash-outline" label="Open Source Registry" action={() => handleNavigation(onOpenSource)} colors={colors} />
-              <SettingItem index={4} icon="shield-checkmark-outline" label="Cookie Registry" action={() => handleNavigation(onCookies)} colors={colors} />
+              <SettingItem index={0} icon="document-text-outline" label="Terms of Service" action={() => navigateSettings('legalTos')} colors={colors} />
+              <SettingItem index={1} icon="shield-checkmark-outline" label="Privacy Policy" action={() => navigateSettings('legalPrivacy')} colors={colors} />
+              <SettingItem index={2} icon="people-outline" label="Community Guidelines" action={() => navigateSettings('legalGuidelines')} colors={colors} />
+              <SettingItem index={3} icon="code-slash-outline" label="Open Source Registry" action={() => navigateSettings('legalOpenSource')} colors={colors} />
+              <SettingItem index={4} icon="shield-checkmark-outline" label="Cookie Registry" action={() => navigateSettings('legalCookies')} colors={colors} />
             </>
           )}
           {activeCategory === 'access' && (
@@ -862,29 +938,60 @@ const SettingsSheet = ({
     </View>
   );
 
+  if (!visible) {
+    return (
+      <Modal visible={false} transparent animationType="none" onRequestClose={onClose}>
+        {null}
+      </Modal>
+    );
+  }
+
   return (
-    <Modal visible={visible} transparent animationType="fade">
-      <Animated.View style={[styles.sheetContainer, { transform: [{ translateY: slideAnim }] }]}>
-        <VideoView
-          player={player}
-          style={StyleSheet.absoluteFill}
-          nativeControls={false}
-        />
-        <NeuralBlur intensity={60} tint="dark" style={StyleSheet.absoluteFill}>
-          <View style={[styles.ambientGlow, { top: -100, left: -100, backgroundColor: vibe.primary + '05' }]} />
-          <View style={[styles.ambientGlow, { bottom: -100, right: -100, backgroundColor: vibe.secondary + '05' }]} />
-          <View style={[styles.header, { paddingTop: insets.top + 20 }]}>
-            <View style={styles.headerTitleWrapper}>
-               <View style={[styles.headerStatusDot, { backgroundColor: '#FF3399' }]} />
-               <Text style={[styles.headerTitle, { color: '#00CCFF' }]}>NEURAL CONFIG V{config.VERSION}</Text>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <Animated.View
+        style={[
+          styles.sheetContainer,
+          Platform.OS === 'android' && styles.sheetContainerAndroid,
+          { transform: [{ translateY: slideAnim }] },
+        ]}
+      >
+        {showFeaturedVideo ? (
+          <VideoView
+            player={player}
+            style={StyleSheet.absoluteFill}
+            nativeControls={false}
+            pointerEvents="none"
+          />
+        ) : null}
+        <NeuralBlur intensity={sheetBlurIntensity} tint="dark" style={styles.sheetBlurRoot} solid={reducedEffects}>
+          <View style={styles.sheetLayout}>
+            <View style={[styles.ambientGlow, { top: -100, left: -100, backgroundColor: vibe.primary + '05' }]} />
+            <View style={[styles.ambientGlow, { bottom: -100, right: -100, backgroundColor: vibe.secondary + '05' }]} />
+            <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
+              <View style={styles.headerTitleWrapper}>
+                <View style={styles.headerStatusDot} />
+                <Text style={styles.headerTitle}>{hubDisplay.headerTitle}</Text>
+              </View>
+              <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={12}>
+                <View style={styles.closeBtnInner}>
+                  <Ionicons name="close" size={22} color="rgba(255,255,255,0.9)" />
+                </View>
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <NeuralBlur intensity={20} tint="light" style={styles.closeBlur}><Ionicons name="close" size={24} color="#fff" /></NeuralBlur>
-            </TouchableOpacity>
-          </View>
-          {activeCategory ? <SubMenuView /> : <RadialView />}
-          <View style={[styles.footerStatus, { paddingBottom: insets.bottom + 10 }]}>
-             <Text style={styles.footerStatusText}>STABLE SYNC • {user?.email?.toUpperCase()}</Text>
+            <View style={styles.sheetBody}>
+              {activeCategory ? subMenuPanel : hubPanel}
+            </View>
+            <View style={[styles.footerStatus, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+              <Text style={styles.footerStatusText} numberOfLines={2}>
+                {hubDisplay.syncLine}
+              </Text>
+            </View>
           </View>
         </NeuralBlur>
       </Animated.View>
@@ -896,7 +1003,7 @@ const SettingsSheet = ({
       {/* Dynamic Immersive Get Started Guide Modal */}
       <Modal visible={showGuide} transparent animationType="fade" onRequestClose={() => setShowGuide(false)}>
         <View style={styles.guideOverlay}>
-          <NeuralBlur intensity={95} tint="dark" style={StyleSheet.absoluteFill}>
+          <NeuralBlur intensity={95} tint="dark" style={StyleSheet.absoluteFill} solid={reducedEffects}>
             <View style={[styles.ambientGlow, { top: -50, left: -50, backgroundColor: currentGuide.color + '15' }]} />
             
             <View style={[styles.guideHeader, { paddingTop: insets.top + 20 }]}>
@@ -960,19 +1067,162 @@ const SettingsSheet = ({
           </NeuralBlur>
         </View>
       </Modal>
+
+      {/* Smart RAM AI 2.0 Diagnostics & Recovery Modal */}
+      <Modal visible={showRAMDiagnostics} transparent animationType="fade" onRequestClose={() => setShowRAMDiagnostics(false)}>
+        <View style={styles.guideOverlay}>
+          <NeuralBlur intensity={95} tint="dark" style={StyleSheet.absoluteFill} solid={reducedEffects}>
+            <View style={[styles.ambientGlow, { top: -50, left: -50, backgroundColor: '#00FFCC15' }]} />
+            <View style={[styles.ambientGlow, { bottom: -50, right: -50, backgroundColor: '#7B2FFF10' }]} />
+            
+            <View style={[styles.guideHeader, { paddingTop: insets.top + 20 }]}>
+              <Text style={[styles.guideStepIndicator, { color: '#00FFCC' }]}>SMART RAM AI v2.0</Text>
+              <TouchableOpacity onPress={() => setShowRAMDiagnostics(false)} style={styles.guideCloseBtn}>
+                <Ionicons name="close" size={24} color="rgba(255,255,255,0.4)" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.guideBody}>
+              <View style={[styles.guideIconContainer, { borderColor: '#00FFCC44', shadowColor: '#00FFCC' }]}>
+                <LinearGradient colors={['#00FFCC22', 'transparent']} style={StyleSheet.absoluteFill} />
+                <Ionicons name="speedometer-outline" size={64} color="#00FFCC" />
+              </View>
+
+              <Text style={[styles.guideTitle, { color: '#00FFCC' }]}>SYSTEM OPTIMIZATION</Text>
+              <Text style={styles.guideSubtitle}>Dynamic Memory & Graphics Guard</Text>
+
+              {/* Status Report Section */}
+              <View style={styles.diagnosticsContainer}>
+                <View style={styles.diagRow}>
+                  <Text style={styles.diagLabel}>Device Memory:</Text>
+                  <Text style={styles.diagValue}>{profile?.device_memory_gb ? profile.device_memory_gb.toFixed(2) + ' GB RAM' : 'Auditing...'}</Text>
+                </View>
+                <View style={styles.diagRow}>
+                  <Text style={styles.diagLabel}>Detected Tier:</Text>
+                  <Text style={[styles.diagValue, { color: profile?.detected_device_tier === 'high-end' ? '#00FFCC' : '#FFD700' }]}>
+                    {profile?.detected_device_tier === 'low-end' ? 'Low-End (Login Device)' : profile?.detected_device_tier === 'mid-range' ? 'Mid-Range Balanced' : 'High-End Dimension'}
+                  </Text>
+                </View>
+                <View style={styles.diagRow}>
+                  <Text style={styles.diagLabel}>Cache Size Limit:</Text>
+                  <Text style={styles.diagValue}>{(cacheInfo.maxSize / (1024 * 1024)).toFixed(0)} MB</Text>
+                </View>
+                <View style={styles.diagRow}>
+                  <Text style={styles.diagLabel}>Current Cache Footprint:</Text>
+                  <Text style={styles.diagValue}>{(cacheInfo.totalSize / (1024 * 1024)).toFixed(1)} MB</Text>
+                </View>
+                <View style={styles.diagRow}>
+                  <Text style={styles.diagLabel}>Fidelity Mode:</Text>
+                  <Text style={styles.diagValue}>{(profile?.fidelity_mode || 'balanced').toUpperCase()}</Text>
+                </View>
+                <View style={styles.diagRow}>
+                  <Text style={styles.diagLabel}>Frame Lock:</Text>
+                  <Text style={styles.diagValue}>{profile?.fps_limit || 60} FPS</Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={[styles.guideFooter, { paddingBottom: insets.bottom + 30 }]}>
+              <TouchableOpacity 
+                style={[styles.guidePrimaryAction, isOptimizing && { opacity: 0.6 }]}
+                disabled={isOptimizing}
+                onPress={async () => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  setIsOptimizing(true);
+                  try {
+                    const result = await useAuthStore.getState().manuallyReoptimizeRAM();
+                    if (result.success) {
+                      const nextInfo = await mediaCache.getCacheSizeInfo();
+                      setCacheInfo(nextInfo);
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      Alert.alert(
+                        "RECOVERY COMPLETED",
+                        `Memory recovery executed successfully!\n\nFreed Storage: ${(result.bytesFreed / (1024 * 1024)).toFixed(1)} MB\nDynamic Tier: ${result.currentTier.toUpperCase()}`
+                      );
+                    } else {
+                      Alert.alert("Failure", result.reason || "Auditing failed.");
+                    }
+                  } catch (e) {
+                    Alert.alert("Error", e.message);
+                  } finally {
+                    setIsOptimizing(false);
+                  }
+                }}
+              >
+                <LinearGradient 
+                  colors={isOptimizing ? ['#333', '#444'] : ['#00FFCC', '#7B2FFF']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.guideActionGradient}
+                >
+                  <Text style={styles.guideActionText}>
+                    {isOptimizing ? 'RECOVERING RAM...' : 'RUN RAM RECOVERY'}
+                  </Text>
+                  <Ionicons name="refresh-outline" size={16} color="#fff" />
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </NeuralBlur>
+        </View>
+      </Modal>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
   sheetContainer: { flex: 1 },
+  sheetContainerAndroid: {
+    backgroundColor: '#050510',
+  },
+  sheetBlurRoot: { flex: 1 },
+  sheetLayout: { flex: 1 },
+  sheetBody: {
+    flex: 1,
+    minHeight: 0,
+  },
+  subMenuScroll: { flex: 1 },
   ambientGlow: { position: 'absolute', width: 400, height: 400, borderRadius: 200 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24, paddingBottom: 20, zIndex: 10 },
-  headerTitleWrapper: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerStatusDot: { width: 6, height: 6, borderRadius: 3, shadowColor: '#00FF99', shadowOpacity: 1, shadowRadius: 4 },
-  headerTitle: { color: '#fff', fontSize: 10, fontWeight: '900', letterSpacing: 3, opacity: 0.8 },
-  closeBtn: { width: 40, height: 40, borderRadius: 20, overflow: 'hidden' },
-  closeBlur: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 22,
+    paddingBottom: 8,
+    zIndex: 10,
+  },
+  headerTitleWrapper: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerStatusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#FF3399',
+    shadowColor: '#FF3399',
+    shadowOpacity: 0.9,
+    shadowRadius: 6,
+  },
+  headerTitle: {
+    color: '#00E5FF',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 2.5,
+  },
+  closeBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  closeBtnInner: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   radialContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   neuralWebOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', pointerEvents: 'none' },
   webRing: { position: 'absolute', borderWidth: 1, borderRadius: 1000, opacity: 0.5 },
@@ -982,23 +1232,28 @@ const styles = StyleSheet.create({
   coreCircle: { width: 240, height: 240, justifyContent: 'center', alignItems: 'center' },
   coreInnerGlow: { ...StyleSheet.absoluteFillObject, borderRadius: 55, borderWidth: 2, borderColor: 'rgba(255,255,255,0.2)' },
   nodeWrapper: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
-  nodeCircle: { width: 80, height: 80, borderRadius: 40, borderWidth: 1.5, justifyContent: 'center', alignItems: 'center', overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.02)' },
+  nodeCircle: { width: 82, height: 82, borderRadius: 41, borderWidth: 1.5, justifyContent: 'center', alignItems: 'center', overflow: 'hidden', backgroundColor: 'rgba(10,10,20,0.6)', elevation: 8 },
   nodeBlur: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
   nodeLabel: { position: 'absolute', bottom: -28, fontSize: 8, fontWeight: '900', letterSpacing: 1.5, textAlign: 'center', width: 100 },
-  radialHint: { position: 'absolute', bottom: 80, color: 'rgba(255,255,255,0.2)', fontSize: 9, fontWeight: '900', letterSpacing: 2 },
-  subMenuContainer: { flex: 1 },
-  subMenuHeaderBlur: { paddingHorizontal: 24, paddingVertical: 15, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  categoryTitle: { color: '#fff', fontSize: 18, fontWeight: '900', letterSpacing: 2 },
+  footerStatus: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingHorizontal: 20,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'rgba(5,5,16,0.92)',
+  },
+  footerStatusText: {
+    color: 'rgba(255,255,255,0.35)',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+    textAlign: 'center',
+  },
+  subMenuContainer: { flex: 1, minHeight: 0 },
+  subMenuTabBarWrap: { flexShrink: 0 },
   holographicList: { gap: 5 },
-  scrollContent: { padding: 24, paddingBottom: 100 },
-  backToOrbit: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  backToOrbitText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
-  tabsScroll: { flexGrow: 0, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.05)' },
-  tabsContent: { paddingHorizontal: 24, paddingVertical: 12, gap: 20 },
-  tabItem: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 4 },
-  activeTabItem: { opacity: 1 },
-  tabLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 1 },
-  activeTabIndicator: { position: 'absolute', bottom: -14, left: 0, right: 0, height: 3, borderRadius: 1.5, shadowOpacity: 0.8, shadowRadius: 4 },
+  scrollContent: { paddingHorizontal: 24, paddingBottom: 24 },
   sectionHeader: { fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 15, marginTop: 20, textTransform: 'uppercase' },
   optionItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 18, paddingHorizontal: 15, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.02)', marginBottom: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.05)' },
   optionLeft: { flexDirection: 'row', alignItems: 'center', gap: 16 },
@@ -1016,8 +1271,6 @@ const styles = StyleSheet.create({
   signOutText: { color: '#FF453a', fontSize: 12, fontWeight: '900', letterSpacing: 2 },
   deleteAccountLink: { alignSelf: 'center', marginTop: 20 },
   deleteAccountText: { color: 'rgba(255,255,255,0.2)', fontSize: 10, fontWeight: '600', textDecorationLine: 'underline' },
-  footerStatus: { position: 'absolute', bottom: 0, left: 0, right: 0, alignItems: 'center' },
-  footerStatusText: { color: 'rgba(255,255,255,0.15)', fontSize: 8, fontWeight: '800', letterSpacing: 2 },
   guideOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.85)',
@@ -1117,6 +1370,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 2,
+  },
+  diagnosticsContainer: {
+    width: '100%',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    padding: 20,
+    marginTop: 25,
+    gap: 12,
+  },
+  diagRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  diagLabel: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  diagValue: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });
 

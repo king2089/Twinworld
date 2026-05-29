@@ -26,7 +26,7 @@ import {
   buildLensList,
 } from './cameraHub50Config';
 import { hub50Styles, SCREEN_WIDTH } from './cameraHub50Styles';
-import { HUB_50_COLORS } from '../commandCenter/hub50Theme';
+import { HUB_60_COLORS } from '../commandCenter/hub60Theme';
 import { safeGoBack } from '../../utils/safeNavigationBack';
 
 /**
@@ -55,7 +55,7 @@ export default function CameraHub50Screen(props) {
   if (!hub.permission || !hub.micPermission) {
     return (
       <View style={[hub50Styles.container, hub50Styles.permissionGate]}>
-        <ActivityIndicator color={HUB_50_COLORS.phosphorCyan} size="large" />
+        <ActivityIndicator color={HUB_60_COLORS.phosphorCyan} size="large" />
       </View>
     );
   }
@@ -63,7 +63,7 @@ export default function CameraHub50Screen(props) {
   if (!hub.permission.granted || !hub.micPermission.granted) {
     return (
       <View style={[hub50Styles.container, hub50Styles.permissionGate]}>
-        <Ionicons name="camera-outline" size={48} color={HUB_50_COLORS.dimText} />
+        <Ionicons name="camera-outline" size={48} color={HUB_60_COLORS.dimText} />
         <Text style={hub50Styles.permissionTitle}>Camera & microphone required</Text>
         <Text style={hub50Styles.permissionBody}>
           Twin World needs access to record, go live, and sync Hub 5.0 capture.
@@ -161,7 +161,7 @@ export default function CameraHub50Screen(props) {
                   onPress={() => hub.navigation.navigate('MusicPicker')}
                   style={hub50Styles.musicPill}
                 >
-                  <Ionicons name="musical-notes" size={16} color={HUB_50_COLORS.phosphorCyan} />
+                  <Ionicons name="musical-notes" size={16} color={HUB_60_COLORS.phosphorCyan} />
                   <Text style={hub50Styles.musicText}>
                     {hub.selectedMusic?.title || 'Add sound'}
                   </Text>
@@ -187,7 +187,7 @@ export default function CameraHub50Screen(props) {
               ))}
               <View style={[hub50Styles.zoomThumb, { bottom: hub.zoom * 100 }]}>
                 <LinearGradient
-                  colors={[HUB_50_COLORS.phosphorCyan, HUB_50_COLORS.phosphorMagenta]}
+                  colors={[HUB_60_COLORS.phosphorCyan, HUB_60_COLORS.phosphorMagenta]}
                   style={StyleSheet.absoluteFill}
                   borderRadius={10}
                 />
@@ -201,7 +201,7 @@ export default function CameraHub50Screen(props) {
           <View style={hub50Styles.rightRail}>
             {!hub.isRecording && (
               <TouchableOpacity onPress={hub.toggleCameraType} style={hub50Styles.sideAction}>
-                <MaterialCommunityIcons name="camera-flip" size={26} color={HUB_50_COLORS.phosphorCyan} />
+                <MaterialCommunityIcons name="camera-flip" size={26} color={HUB_60_COLORS.phosphorCyan} />
                 <Text style={hub50Styles.sideLabel}>{i18n.t('flip')}</Text>
               </TouchableOpacity>
             )}
@@ -211,7 +211,7 @@ export default function CameraHub50Screen(props) {
                   hub.flash === 'on' ? 'flash' : hub.flash === 'auto' ? 'flash-auto' : 'flash-outline'
                 }
                 size={26}
-                color={hub.flash !== 'off' ? HUB_50_COLORS.phosphorAmber : '#fff'}
+                color={hub.flash !== 'off' ? HUB_60_COLORS.phosphorAmber : '#fff'}
               />
               <Text style={hub50Styles.sideLabel}>{i18n.t('flash')}</Text>
             </TouchableOpacity>
@@ -219,7 +219,7 @@ export default function CameraHub50Screen(props) {
               <MaterialCommunityIcons
                 name={hub.timer > 0 ? 'timer-sand' : 'timer-outline'}
                 size={24}
-                color={hub.timer > 0 ? HUB_50_COLORS.phosphorMagenta : '#fff'}
+                color={hub.timer > 0 ? HUB_60_COLORS.phosphorMagenta : '#fff'}
               />
               <Text style={hub50Styles.sideLabel}>{hub.timer > 0 ? `${hub.timer}s` : 'Timer'}</Text>
             </TouchableOpacity>
@@ -232,7 +232,7 @@ export default function CameraHub50Screen(props) {
                   <MaterialCommunityIcons
                     name="view-grid-outline"
                     size={24}
-                    color={hub.showFilters ? HUB_50_COLORS.phosphorCyan : '#fff'}
+                    color={hub.showFilters ? HUB_60_COLORS.phosphorCyan : '#fff'}
                   />
                   <Text style={hub50Styles.sideLabel}>{i18n.t('lenses')}</Text>
                 </TouchableOpacity>
@@ -243,7 +243,7 @@ export default function CameraHub50Screen(props) {
                   <MaterialCommunityIcons
                     name="auto-fix"
                     size={24}
-                    color={hub.isEnhanced ? HUB_50_COLORS.phosphorMagenta : '#fff'}
+                    color={hub.isEnhanced ? HUB_60_COLORS.phosphorMagenta : '#fff'}
                   />
                   <Text style={hub50Styles.sideLabel}>{i18n.t('enhance')}</Text>
                 </TouchableOpacity>
@@ -272,10 +272,10 @@ export default function CameraHub50Screen(props) {
           <View style={hub50Styles.effectsHub}>
             <View style={hub50Styles.hubContainer}>
               <View style={hub50Styles.hubHeader}>
-                <View style={[hub50Styles.hubIndicator, { backgroundColor: HUB_50_COLORS.phosphorGreen }]} />
+                <View style={[hub50Styles.hubIndicator, { backgroundColor: HUB_60_COLORS.phosphorGreen }]} />
                 <Text style={hub50Styles.hubTitle}>NEURAL LENSES · HUB 5.0</Text>
                 <TouchableOpacity onPress={() => hub.setShowFilters(false)} style={hub50Styles.hubClose}>
-                  <Ionicons name="chevron-down" size={20} color={HUB_50_COLORS.dimText} />
+                  <Ionicons name="chevron-down" size={20} color={HUB_60_COLORS.dimText} />
                 </TouchableOpacity>
               </View>
               <ScrollView
@@ -299,7 +299,7 @@ export default function CameraHub50Screen(props) {
                       <MaterialCommunityIcons
                         name={f.icon}
                         size={28}
-                        color={hub.activeFilter === f.id ? f.color : HUB_50_COLORS.dimText}
+                        color={hub.activeFilter === f.id ? f.color : HUB_60_COLORS.dimText}
                       />
                       {f.isAI && (
                         <View style={[hub50Styles.aiBadge, { backgroundColor: f.color }]}>
@@ -310,14 +310,14 @@ export default function CameraHub50Screen(props) {
                     <Text
                       style={[
                         hub50Styles.effectLabel,
-                        hub.activeFilter === f.id && { color: HUB_50_COLORS.phosphorCyan },
+                        hub.activeFilter === f.id && { color: HUB_60_COLORS.phosphorCyan },
                       ]}
                     >
                       {f.id}
                     </Text>
                     {hub.activeFilter === f.id && (
                       <View
-                        style={[hub50Styles.activeDot, { backgroundColor: HUB_50_COLORS.phosphorGreen }]}
+                        style={[hub50Styles.activeDot, { backgroundColor: HUB_60_COLORS.phosphorGreen }]}
                       />
                     )}
                   </TouchableOpacity>
@@ -372,7 +372,7 @@ export default function CameraHub50Screen(props) {
                   {
                     borderColor:
                       hub.cameraMode === 'LIVE'
-                        ? HUB_50_COLORS.phosphorMagenta
+                        ? HUB_60_COLORS.phosphorMagenta
                         : HUB50_CAPTURE_COLORS.shutterBorder,
                   },
                 ]}
@@ -384,8 +384,8 @@ export default function CameraHub50Screen(props) {
                     <LinearGradient
                       colors={
                         hub.cameraMode === 'STORY 2.0'
-                          ? [HUB_50_COLORS.phosphorMagenta, HUB_50_COLORS.phosphorViolet]
-                          : [HUB_50_COLORS.phosphorCyan, HUB_50_COLORS.phosphorMagenta]
+                          ? [HUB_60_COLORS.phosphorMagenta, HUB_60_COLORS.phosphorViolet]
+                          : [HUB_60_COLORS.phosphorCyan, HUB_60_COLORS.phosphorMagenta]
                       }
                       style={[hub50Styles.shutterInner, hub.isRecording && hub50Styles.shutterInnerActive]}
                     />
@@ -400,9 +400,9 @@ export default function CameraHub50Screen(props) {
                 <View style={hub50Styles.effectsPreview}>
                   <LinearGradient
                     colors={[
-                      HUB_50_COLORS.phosphorMagenta,
-                      HUB_50_COLORS.phosphorViolet,
-                      HUB_50_COLORS.phosphorCyan,
+                      HUB_60_COLORS.phosphorMagenta,
+                      HUB_60_COLORS.phosphorViolet,
+                      HUB_60_COLORS.phosphorCyan,
                     ]}
                     style={StyleSheet.absoluteFill}
                   />
@@ -442,7 +442,7 @@ export default function CameraHub50Screen(props) {
         {hub.cameraMode === 'STORY 2.0' && !hub.isRecording && (
           <View style={hub50Styles.storyBadge}>
             <View style={hub50Styles.storyBadgeInner}>
-              <MaterialCommunityIcons name="lightning-bolt" size={16} color={HUB_50_COLORS.phosphorMagenta} />
+              <MaterialCommunityIcons name="lightning-bolt" size={16} color={HUB_60_COLORS.phosphorMagenta} />
               <Text style={hub50Styles.storyBadgeText}>{i18n.t('energy_decay_active')}</Text>
             </View>
           </View>
@@ -451,16 +451,9 @@ export default function CameraHub50Screen(props) {
         {hub.isLive && hub.liveStreamId ? (
           <>
             <LiveObsIngestPanel
-              visible={!!hub.muxIngest?.streamKey || hub.isLive}
+              visible={!!hub.muxIngest?.streamKey}
               rtmpUrl={hub.muxIngest?.rtmpUrl}
               streamKey={hub.muxIngest?.streamKey}
-              broadcastMode={
-                hub.muxIngest?.hlsUrl
-                  ? 'mux_live'
-                  : hub.muxIngest?.streamKey
-                    ? 'mux_waiting'
-                    : 'agora'
-              }
             />
             <CameraHub50Broadcaster
               liveStreamId={hub.liveStreamId}

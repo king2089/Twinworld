@@ -5,6 +5,7 @@ import { supabase } from '../utils/supabase';
 import { SOFTWARE_VERSION, RECENT_UPDATES } from '../config/softwareVersion';
 import { useAuthStore, compareVersions } from '../store/useAuthStore';
 import { getRuntimeConfig } from '../services/runtimeConfig';
+import i18n from '../i18n';
 
 const withTimeout = (promise, ms = 20000) =>
   Promise.race([
@@ -83,18 +84,27 @@ export function useQuantumSync(profile) {
       return;
     }
 
-    setLatestUpdate(update);
+    // Locale parsing with fallback to English ('en')
+    const locale = i18n?.locale?.substring(0, 2) || 'en';
+    const localizedUpdate = {
+      ...update,
+      title: update.title_i18n?.[locale] || update.title_i18n?.['en'] || update.title,
+      description: update.description_i18n?.[locale] || update.description_i18n?.['en'] || update.description,
+      release_notes: update.release_notes_i18n?.[locale] || update.release_notes_i18n?.['en'] || update.release_notes
+    };
+
+    setLatestUpdate(localizedUpdate);
     setUpdateAvailable(true);
     setIsComplete(false);
 
-    if (update.release_notes?.features) {
-      setRemoteFeatures(update.release_notes.features.map(f => {
+    if (localizedUpdate.release_notes?.features) {
+      setRemoteFeatures(localizedUpdate.release_notes.features.map(f => {
         const isObj = typeof f === 'object' && f !== null;
         return {
           title: (isObj ? f.title : f) || 'Neural Enhancement',
           desc: (isObj ? (f.desc || f.description) : null) || "Neural stability improvement.",
           icon: (isObj ? f.icon : null) || "auto-fix",
-          version: update.version || SOFTWARE_VERSION.version,
+          version: localizedUpdate.version || SOFTWARE_VERSION.version,
           ...(isObj ? f : {})
         };
       }));
@@ -102,10 +112,10 @@ export function useQuantumSync(profile) {
       setRemoteFeatures([]);
     }
     
-    setMustUpdate(update.is_mandatory || update.mandatory || false);
+    setMustUpdate(localizedUpdate.is_mandatory || localizedUpdate.mandatory || false);
     
     // Silent Background Manifestation Trigger (Scoped to prevent loops)
-    if (!update.is_mandatory && Platform.OS !== 'web') {
+    if (!localizedUpdate.is_mandatory && Platform.OS !== 'web') {
        triggerSilentDownload();
     }
   }, [triggerSilentDownload]);

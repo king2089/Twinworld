@@ -87,12 +87,26 @@ const NodeListScreen = ({ navigation, route }) => {
           data = profileData;
         }
       } else if (type === 'likers') {
-        const { data: res, error: err } = await supabase
+        const { data: likes, error: likesError } = await supabase
           .from('video_likes')
-          .select('user:profiles!user_id(*)')
-          .eq('video_id', videoId);
-        data = res?.map(r => r.user) || [];
-        error = err;
+          .select('user_id, created_at')
+          .eq('video_id', videoId)
+          .order('created_at', { ascending: false });
+
+        if (likesError) throw likesError;
+
+        const likerIds = [...new Set((likes || []).map((l) => l.user_id).filter(Boolean))];
+        if (likerIds.length > 0) {
+          const { data: profileData, error: profileError } = await supabase
+            .from('profiles')
+            .select('*')
+            .in('id', likerIds);
+          if (profileError) throw profileError;
+          const order = new Map(likerIds.map((id, i) => [id, i]));
+          data = (profileData || []).sort(
+            (a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+          );
+        }
       }
 
       if (error) throw error;
@@ -146,7 +160,7 @@ const NodeListScreen = ({ navigation, route }) => {
     <BlurView intensity={20} tint="dark" style={styles.nodeCard}>
       <TouchableOpacity 
         style={styles.nodeLeft}
-        onPress={() => navigation.navigate('UserProfile', { username: item.username })}
+        onPress={() => navigation.push('UserProfile', { userId: item.id, username: item.username })}
       >
         <Image 
           source={{ uri: item.avatar_url || 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/twin_placeholder.png' }} 

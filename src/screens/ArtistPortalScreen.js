@@ -30,17 +30,26 @@ import { useCreatorStore } from '../store/useCreatorStore';
 import { supabase } from '../utils/supabase';
 import { sqliteCacheService } from '../services/sqliteCacheService';
 import { musicSyndicationService } from '../services/musicSyndicationService';
+import { mapStoreStatusForHonestDistro } from '../utils/artistProgram';
+import { resolveAudioContentType, audioExtensionForContentType } from '../utils/audioMime';
 
 const { width } = Dimensions.get('window');
+const EXTERNAL_DSP_KEYS = ['spotify', 'apple', 'youtube', 'tiktok', 'amazon'];
 
-const ArtistPortalScreen = ({ navigation }) => {
+const ArtistPortalScreen = ({ navigation, route }) => {
   const { colors, vibe } = useTheme();
   const profile = useAuthStore(state => state?.profile);
   const triggerHaptic = useHapticStore.getState().trigger;
   const achievements = useCreatorStore(state => state?.achievements ?? []);
 
   // Phase 2 State Variables
-  const [activeView, setActiveView] = useState('menu'); // 'menu' or 'forge'
+  const [activeView, setActiveView] = useState(
+    route?.params?.initialView === 'forge' ? 'forge' : 'menu',
+  );
+
+  useEffect(() => {
+    if (route?.params?.initialView === 'forge') setActiveView('forge');
+  }, [route?.params?.initialView]);
   const [trackTitle, setTrackTitle] = useState('');
   const [artistName, setArtistName] = useState('');
   const [featuringArtist, setFeaturingArtist] = useState('');
@@ -180,8 +189,9 @@ const ArtistPortalScreen = ({ navigation }) => {
     if (selectedStores.amazon) targets.push('amazon');
 
     const initialStoreStatus = {};
-    targets.forEach(target => {
-      initialStoreStatus[target] = 'PENDING';
+    targets.forEach((target) => {
+      initialStoreStatus[target] =
+        target === 'twin' ? 'PENDING' : 'COMING_SOON';
     });
 
     // Initialize state logs
@@ -222,15 +232,15 @@ const ArtistPortalScreen = ({ navigation }) => {
               const match = nextLog.match(/\[([A-Z_]+)\s+GATEWAY\]/i);
               if (match) {
                 const dspKey = match[1].toLowerCase();
-                if (updatedStoreStatus[dspKey] !== undefined) {
-                  updatedStoreStatus[dspKey] = 'PROCESSING';
+                if (dspKey === 'twin' && updatedStoreStatus.twin !== undefined) {
+                  updatedStoreStatus.twin = 'PROCESSING';
                 }
               }
             }
             return {
               ...t,
               logs: [...t.logs, nextLog],
-              storeStatus: updatedStoreStatus
+              storeStatus: updatedStoreStatus,
             };
           }
           return t;
@@ -246,38 +256,24 @@ const ArtistPortalScreen = ({ navigation }) => {
         
         setActiveReviews(prev => prev.map(t => {
           if (t.id === trackId) {
+            const updatedStoreStatus = { ...t.storeStatus };
+            if (finalStatus === 'APPROVED') {
+              updatedStoreStatus.twin = 'LIVE';
+              EXTERNAL_DSP_KEYS.forEach((k) => {
+                updatedStoreStatus[k] = 'COMING_SOON';
+              });
+            } else if (finalStatus === 'IN_PROGRESS') {
+              updatedStoreStatus.twin = 'PROCESSING';
+            }
             return {
               ...t,
               status: finalStatus,
-              logs: [...t.logs, finalLog]
+              logs: [...t.logs, finalLog],
+              storeStatus: updatedStoreStatus,
             };
           }
           return t;
         }));
-
-        // Register Live Status Pollers for active stores (Option B webhooks!)
-        targets.forEach(target => {
-          if (target !== 'twin') {
-            musicSyndicationService.registerWebhookStatusListener(trackId, target, (update) => {
-              setActiveReviews(prev => prev.map(t => {
-                if (t.id === trackId) {
-                  const updatedStoreStatus = { ...t.storeStatus };
-                  if (update.status === 'LIVE_ON_STORE') {
-                    updatedStoreStatus[update.dsp] = 'LIVE';
-                  } else if (update.status === 'PROCESSING') {
-                    updatedStoreStatus[update.dsp] = 'PROCESSING';
-                  }
-                  return {
-                    ...t,
-                    logs: [...t.logs, `[${update.dsp.toUpperCase()} WEBHOOK]: Status -> ${update.status} (${update.detail})`],
-                    storeStatus: updatedStoreStatus
-                  };
-                }
-                return t;
-              }));
-            });
-          }
-        });
 
         // Update in Supabase
         try {
@@ -339,10 +335,10 @@ const ArtistPortalScreen = ({ navigation }) => {
         const reviewTracks = tracksData.filter(t => ['PENDING_REVIEW', 'IN_PROGRESS'].includes(t.status));
         setAllReleases(tracksData);
         setActiveReviews(reviewTracks.map(t => {
-          const targets = ['twin', 'spotify', 'apple', 'youtube', 'tiktok', 'amazon'];
+          const targets = ['twin', ...EXTERNAL_DSP_KEYS];
           const storeStatus = {};
-          targets.forEach(target => {
-            storeStatus[target] = t.status === 'APPROVED' ? 'LIVE' : (t.status === 'IN_PROGRESS' ? 'PROCESSING' : 'PENDING');
+          targets.forEach((target) => {
+            storeStatus[target] = mapStoreStatusForHonestDistro(target, t.status);
           });
           return {
             id: t.id,
@@ -539,12 +535,13 @@ const ArtistPortalScreen = ({ navigation }) => {
 
       // 1. Upload audio track
       setUploadProgress(30);
+      const audioContentType = resolveAudioContentType(audioFile.name, audioFile.mimeType);
       const audioPublicUrl = await uploadToStorage(
         audioFile.uri,
         'artist_audio_vault',
         'tracks',
-        audioFile.name?.split('.').pop() || 'mp3',
-        'audio/mpeg'
+        audioExtensionForContentType(audioContentType, audioFile.name),
+        audioContentType
       );
 
       // 2. Upload cover art if chosen (using the 'avatars' bucket to support image MIME types)
@@ -886,13 +883,14 @@ const ArtistPortalScreen = ({ navigation }) => {
                                     name={icon} 
                                     size={14} 
                                     color={
-                                      status === 'LIVE' ? '#00FF99' : (status === 'PROCESSING' ? '#00CCFF' : 'rgba(255,255,255,0.3)')
+                                      status === 'LIVE' ? '#00FF99' : (status === 'PROCESSING' ? '#00CCFF' : status === 'COMING_SOON' ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.3)')
                                     } 
                                   />
                                   <Text style={[
                                     styles.platformLabelText,
                                     status === 'LIVE' && { color: '#00FF99' },
-                                    status === 'PROCESSING' && { color: '#00CCFF' }
+                                    status === 'PROCESSING' && { color: '#00CCFF' },
+                                    status === 'COMING_SOON' && { color: 'rgba(255,255,255,0.45)' },
                                   ]}>
                                     {label}
                                   </Text>
@@ -904,6 +902,7 @@ const ArtistPortalScreen = ({ navigation }) => {
                                     styles.platformBarFill,
                                     status === 'LIVE' && { width: '100%', backgroundColor: '#00FF99' },
                                     status === 'PROCESSING' && { width: '50%', backgroundColor: '#00CCFF' },
+                                    status === 'COMING_SOON' && { width: '15%', backgroundColor: 'rgba(255,255,255,0.08)' },
                                     status === 'PENDING' && { width: '10%', backgroundColor: 'rgba(255,255,255,0.1)' }
                                   ]} />
                                 </View>

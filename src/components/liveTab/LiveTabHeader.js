@@ -5,6 +5,7 @@ import { BlurView } from 'expo-blur';
 import FeedTabSwitcher from '../feed/FeedTabSwitcher';
 import NeuralMenuIcon from '../NeuralMenuIcon';
 import LiveEyebrow from './LiveEyebrow';
+import GlowNotchPill from '../GlowNotchPill';
 
 /**
  * Live tab top chrome: menu + feed tabs.
@@ -15,11 +16,11 @@ export default function LiveTabHeader({
   activeTab,
   onTabChange,
   onMenu,
-  liveCount = 0,
   chromeOpacity,
   chromeHeight,
   paddingTop = 0,
   activeFollowingColor = '#fff',
+  showGlowNotch = false,
 }) {
   const wrapStyle = chromeOpacity && chromeHeight
     ? {
@@ -30,14 +31,20 @@ export default function LiveTabHeader({
 
   return (
     <Animated.View style={[styles.wrap, wrapStyle]} pointerEvents="box-none">
-      <BlurView intensity={24} tint="dark" style={[styles.blur, { paddingTop }]}>
-        <View style={styles.row1}>
+      <BlurView intensity={24} tint="dark" style={[styles.blur, !showGlowNotch && paddingTop > 0 && { paddingTop }]}>
+        <View style={[styles.row1, showGlowNotch && paddingTop > 0 && { paddingTop }]}>
           <TouchableOpacity onPress={onMenu} style={styles.menuBtn} accessibilityLabel={i18n.t('menu')}>
             <NeuralMenuIcon size={22} color="#fff" />
           </TouchableOpacity>
         </View>
 
-        {activeTab === 'live' ? <LiveEyebrow liveCount={liveCount} /> : null}
+        {showGlowNotch ? (
+          <View style={styles.notchRow}>
+            <GlowNotchPill />
+          </View>
+        ) : null}
+
+        {activeTab === 'live' ? <LiveEyebrow /> : null}
 
         <View style={styles.row2}>
           <FeedTabSwitcher
@@ -70,4 +77,10 @@ const styles = StyleSheet.create({
   },
   menuBtn: { padding: 6 },
   row2: { paddingHorizontal: 8 },
+  notchRow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 32,
+    paddingBottom: 6,
+  },
 });

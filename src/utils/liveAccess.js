@@ -15,3 +15,14 @@ export function canAccessLiveFeatures(user, profile) {
 
   return false;
 }
+
+/** Legacy alias for components */
+export function canJoinLiveFeatures(user) {
+  // Pass user as both user and profile since auth store often merges them
+  return canAccessLiveFeatures(user, user);
+}
+
+/** Alias for camera/broadcasting */
+export function canBroadcastLiveFeatures(user, profile) {
+  return canAccessLiveFeatures(user, profile);
+}

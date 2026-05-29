@@ -5,11 +5,10 @@ import {
   Text, 
   StyleSheet, 
   TouchableOpacity, 
-  Dimensions, 
-  Image, 
   StatusBar, 
   Alert,
   Platform,
+  AppState,
   ActivityIndicator,
   FlatList,
   ScrollView
@@ -24,6 +23,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useVideoStore } from '../store/useVideoStore';
 import { useNeuralStore } from '../store/useNeuralStore';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useWindowDimensions } from 'react-native';
 import { useHapticStore } from '../services/hapticService';
 import { useTheme } from '../hooks/useTheme';
 import { BlurView } from 'expo-blur';
@@ -45,11 +45,12 @@ import { useLiveComments } from '../hooks/useLiveComments';
 import { agoraService, RtcSurfaceView } from '../services/agoraService';
 import { LiveHUD } from '../components/LiveHUD';
 import { canAccessLiveFeatures } from '../utils/liveAccess';
+import { isCreatorEconomyProfile } from '../components/commandCenter/commandCenterConfig';
+import { isShortsProgramOwner } from '../config/shortsCreatorsProgramConfig';
+import { TWIN_SHORT_MAX_SECONDS, TWIN_SHORT_QUICK_SECONDS } from '../config/twinShortConfig';
 import * as ExpoAudio from 'expo-audio';
-const { useAudioPlayer } = ExpoAudio;
+const { useAudioPlayer, setAudioModeAsync, InterruptionModeIOS } = ExpoAudio;
 import { supabase } from '../utils/supabase';
-
-const { width, height } = Dimensions.get('window');
 
 /**
  * Camera Hub 2.0: Next-Gen Neural Capture [v2.9.5]
@@ -60,7 +61,7 @@ const { width, height } = Dimensions.get('window');
 // Encapsulates heavy live hooks to prevent capture-thread freezing
 const BroadcasterNode = ({ liveStreamId, user, profile, recordingDuration, isLive, onClose, onFlipCamera }) => {
   const { viewerCount, connected: presenceConnected } = useObserveLiveViewers(liveStreamId);
-  const { comments, reactions, sendReaction } = useLiveComments(liveStreamId, {
+  const { comments, reactions, sendReaction, sendComment } = useLiveComments(liveStreamId, {
     id: user?.id,
     username: profile?.username ?? 'user',
   });
@@ -75,6 +76,7 @@ const BroadcasterNode = ({ liveStreamId, user, profile, recordingDuration, isLiv
       comments={comments}
       reactions={reactions}
       onReaction={sendReaction}
+      onComment={sendComment}
       onClose={onClose}
       onFlipCamera={onFlipCamera}
     />
@@ -87,6 +89,12 @@ const CameraScreen = ({ navigation, route }) => {
   const postVideo = useVideoStore(state => state?.postVideo);
   const config = useNeuralStore(state => state?.config);
   const insets = useSafeAreaInsets();
+  const { width: layoutWidth, height: layoutHeight } = useWindowDimensions();
+  const isLowEndDevice = useNeuralStore(
+    (s) =>
+      s.config.GRAPHICS?.rendering_quality === 'low' ||
+      s.config.GRAPHICS?.fidelity_mode === 'performance',
+  );
   const { vibe } = useTheme();
   const triggerHaptic = useHapticStore.getState().trigger;
   
@@ -104,11 +112,18 @@ const CameraScreen = ({ navigation, route }) => {
   const [isUploading, setIsUploading] = useState(false);
   const [zoom, setZoom] = useState(0);
   const canAccessLive = canAccessLiveFeatures(user, profile);
-  const modes = canAccessLive ? ['STORY 2.0', 'CREATE', 'LIVE'] : ['STORY 2.0', 'CREATE'];
+  const canCreateShorts = isCreatorEconomyProfile(profile) || isShortsProgramOwner(user?.id);
+  const modes = canAccessLive
+    ? ['STORY 2.0', 'CREATE', 'SHORTS', 'LIVE']
+    : ['STORY 2.0', 'CREATE', 'SHORTS'];
   const requestedMode = route.params?.initialMode;
-  const initialMode =
-    canAccessLive && requestedMode === 'LIVE' ? 'LIVE' : requestedMode === 'STORY 2.0' ? 'STORY 2.0' : 'CREATE';
-  const [cameraMode, setCameraMode] = useState(initialMode); // 'STORY 2.0', 'CREATE', 'LIVE'
+  const initialMode = (() => {
+    if (canAccessLive && requestedMode === 'LIVE') return 'LIVE';
+    if (requestedMode === 'STORY 2.0') return 'STORY 2.0';
+    if (requestedMode === 'SHORTS') return 'SHORTS';
+    return 'CREATE';
+  })();
+  const [cameraMode, setCameraMode] = useState(initialMode);
   const [videoDuration, setVideoDuration] = useState('60s'); // '10m', '60s', '15s'
   const [activeFilter, setActiveFilter] = useState('NONE');
   const [showFilters, setShowFilters] = useState(false);
@@ -125,9 +140,25 @@ const CameraScreen = ({ navigation, route }) => {
   const recordingTimer = useRef(null);
   const countdownTimer = useRef(null);
   const isComponentMounted = useRef(true);
+  const appStateRef = useRef(AppState.currentState);
 
   useEffect(() => {
     return () => { isComponentMounted.current = false; };
+  }, []);
+
+  // Reset isCameraReady when app backgrounds so a stale `true` never lets
+  // recordAsync fire on a paused camera session after foreground return.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (
+        appStateRef.current === 'active' &&
+        (nextState === 'background' || nextState === 'inactive')
+      ) {
+        if (isComponentMounted.current) setIsCameraReady(false);
+      }
+      appStateRef.current = nextState;
+    });
+    return () => sub.remove();
   }, []);
 
   const toggleFlash = () => {
@@ -203,6 +234,12 @@ const CameraScreen = ({ navigation, route }) => {
     }
   }, [canAccessLive, cameraMode, isLive, stopLive]);
 
+  useEffect(() => {
+    if (cameraMode === 'SHORTS' && videoDuration === '10m') {
+      setVideoDuration('60s');
+    }
+  }, [cameraMode, videoDuration]);
+
   const orbStyle = useAnimatedStyle(() => ({
     transform: [{ scale: orbScale.value * (isRecording ? neuralPulse.value : 1) }],
   }));
@@ -223,11 +260,11 @@ const CameraScreen = ({ navigation, route }) => {
   }, [cameraMode]);
 
   const modeIndicatorStyle = useAnimatedStyle(() => {
-    const tabWidth = width / modes.length;
+    const tabWidth = layoutWidth / modes.length;
     return {
       transform: [{ translateX: tabWidth * modeIndicator.value }],
     };
-  });
+  }, [layoutWidth, modes.length]);
 
   useEffect(() => {
     if (isRecording) {
@@ -306,15 +343,53 @@ const CameraScreen = ({ navigation, route }) => {
         }
       }
 
-      const recordOptions = {
-        maxDuration: videoDuration === '15s' ? 15 : (videoDuration === '60s' ? 60 : 600),
-        mute: false,
+      if (setAudioModeAsync) {
+        try {
+          await setAudioModeAsync({
+            allowsRecording: true,
+            playsInSilentMode: true,
+            // InterruptionModeIOS.MixWithOthers = 0 (must be number, not string)
+            interruptionModeIOS: InterruptionModeIOS?.MixWithOthers ?? 0,
+            shouldDuckAndroid: true,
+          });
+        } catch (e) {
+          console.warn('[Camera] Audio mode setup:', e?.message);
+        }
+      }
+
+      const maxDuration =
+        cameraMode === 'SHORTS'
+          ? videoDuration === '15s'
+            ? TWIN_SHORT_QUICK_SECONDS
+            : TWIN_SHORT_MAX_SECONDS
+          : videoDuration === '15s'
+            ? 15
+            : videoDuration === '60s'
+              ? 60
+              : 600;
+
+      // Attempt with audio first; fall back to muted if AVAudioSession rejects
+      const attemptRecord = async (mute) => {
+        setIsRecording(true);
+        setIsPreparing(false);
+        try {
+          const video = await cameraRef.current.recordAsync({ maxDuration, mute });
+          if (video?.uri) handleVideoCaptured(video.uri);
+        } catch (err) {
+          setIsRecording(false);
+          if (!mute) {
+            // Audio session rejected — retry silently rather than hard-failing
+            console.warn('[Camera] Audio recording failed, retrying muted:', err.message);
+            setIsPreparing(true);
+            await new Promise(r => setTimeout(r, 200));
+            await attemptRecord(true);
+          } else {
+            throw err; // muted also failed — surface to outer catch
+          }
+        }
       };
-      
-      setIsRecording(true);
-      setIsPreparing(false);
-      const video = await cameraRef.current.recordAsync(recordOptions);
-      if (video?.uri) handleVideoCaptured(video.uri);
+
+      await attemptRecord(false);
     } catch (err) {
       console.error('[Camera] Recording Failed:', err.message);
       setIsRecording(false);
@@ -359,9 +434,12 @@ const CameraScreen = ({ navigation, route }) => {
   const stopLiveBroadcasting = async () => {
     if (!isLive) return;
     try {
-      await stopLive();
+      const summaryStats = await stopLive();
       setIsRecording(false);
       triggerHaptic('medium');
+      if (summaryStats) {
+        navigation.navigate('LiveSummary', summaryStats);
+      }
     } catch (err) {}
   };
 
@@ -375,10 +453,11 @@ const CameraScreen = ({ navigation, route }) => {
 
       triggerHaptic('impactLight');
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['videos'], // Correct Expo 51 MediaType enum value
+        mediaTypes: ['videos'],
         allowsEditing: true,
         quality: 1,
-        videoMaxDuration: 600, // Up to 10m for Hub 2.0
+        videoMaxDuration:
+          cameraMode === 'SHORTS' ? TWIN_SHORT_MAX_SECONDS : 600,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
@@ -392,17 +471,28 @@ const CameraScreen = ({ navigation, route }) => {
   };
 
   const handleVideoCaptured = (uri) => {
-    navigation.navigate('PostEdit', { 
-      videoUri: uri, 
+    navigation.navigate('PostEdit', {
+      videoUri: uri,
       selectedMusic: selectedMusic,
       isStory: cameraMode === 'STORY 2.0',
-      activeFilter: activeFilter
+      isTwinShort: cameraMode === 'SHORTS',
+      activeFilter: activeFilter,
     });
   };
 
-  if (!permission || !permission.granted || !micPermission || !micPermission.granted) return <View style={styles.container} />;
+  const selectCameraMode = (mode) => {
+    if (mode === 'SHORTS' && !canCreateShorts) {
+      Alert.alert(
+        i18n.t('twin_short_creator_title'),
+        i18n.t('twin_short_creator_body'),
+      );
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setCameraMode(mode);
+  };
 
-  const LENS_ASSET = 'file:///Users/kendallgipson/.gemini/antigravity/brain/be281ed5-741f-4e88-840f-4354f18490a4/premium_lens_previews_1778803984878.png';
+  if (!permission || !permission.granted || !micPermission || !micPermission.granted) return <View style={styles.container} />;
 
   const FILTERS = [
     { id: 'NONE', icon: 'circle-outline', color: '#666' },
@@ -426,16 +516,18 @@ const CameraScreen = ({ navigation, route }) => {
           zOrderMediaOverlay={false} 
         />
       ) : (
-        <CameraView 
-          ref={cameraRef}
-          style={StyleSheet.absoluteFill} 
-          onCameraReady={() => setIsCameraReady(true)}
-          facing={cameraType}
-          flash={flash}
-          enableTorch={flash === 'on' && isRecording}
-          mode={videoDuration === 'PHOTO' ? 'picture' : 'video'}
-          zoom={zoom}
-        />
+        <View style={styles.cameraStage}>
+          <CameraView
+            ref={cameraRef}
+            style={styles.cameraPreview}
+            onCameraReady={() => setIsCameraReady(true)}
+            facing={cameraType}
+            flash={flash}
+            enableTorch={flash === 'on' && isRecording}
+            mode={videoDuration === 'PHOTO' ? 'picture' : 'video'}
+            zoom={zoom}
+          />
+        </View>
       )}
 
       {/* Sentient Enhancement Overlay */}
@@ -474,12 +566,13 @@ const CameraScreen = ({ navigation, route }) => {
         <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.2)' }]} pointerEvents="none" />
       )}
 
-      {/* Blue-Pink Atmospheric Glow */}
-      <LinearGradient 
-        colors={['rgba(0, 204, 255, 0.15)', 'transparent', 'rgba(255, 51, 153, 0.15)']} 
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
+      {!isLowEndDevice ? (
+        <LinearGradient
+          colors={['rgba(0, 204, 255, 0.15)', 'transparent', 'rgba(255, 51, 153, 0.15)']}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+      ) : null}
 
       <Animated.View style={[StyleSheet.absoluteFill, uiStyle]} pointerEvents="box-none">
         
@@ -532,8 +625,8 @@ const CameraScreen = ({ navigation, route }) => {
 
         {/* ZOOM TELEMETRY HUD */}
         {!isRecording && (
-          <View 
-            style={styles.zoomHUD}
+          <View
+            style={[styles.zoomHUD, { top: layoutHeight * 0.32 }]}
             onStartShouldSetResponder={() => true}
             onMoveShouldSetResponder={() => true}
             onResponderMove={(evt) => {
@@ -728,9 +821,9 @@ const CameraScreen = ({ navigation, route }) => {
           <View style={[styles.bottomHUD, { paddingBottom: insets.bottom + 10 }]}>
             
             {/* Duration Selector */}
-            {!isRecording && cameraMode === 'CREATE' && (
+            {!isRecording && (cameraMode === 'CREATE' || cameraMode === 'SHORTS') && (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.durationSelector}>
-                {['10m', '60s', '15s'].map(d => (
+                {(cameraMode === 'SHORTS' ? ['60s', '15s'] : ['10m', '60s', '15s']).map((d) => (
                   <TouchableOpacity key={d} onPress={() => setVideoDuration(d)}>
                     <Text style={[styles.durationText, videoDuration === d && styles.durationActive]}>{d}</Text>
                   </TouchableOpacity>
@@ -742,10 +835,7 @@ const CameraScreen = ({ navigation, route }) => {
               {/* Clips Icon Node */}
               <TouchableOpacity onPress={pickVideo} style={styles.uploadContainer}>
                 <View style={styles.galleryPreview}>
-                  <Image 
-                    source={{ uri: 'file:///Users/kendallgipson/.gemini/antigravity/brain/be281ed5-741f-4e88-840f-4354f18490a4/premium_gallery_thumb_1778804015623.png' }} 
-                    style={styles.galleryThumb} 
-                  />
+                  <Ionicons name="images" size={18} color="#fff" />
                 </View>
                 <Text style={styles.uploadText}>{i18n.t('clips')}</Text>
               </TouchableOpacity>
@@ -758,11 +848,17 @@ const CameraScreen = ({ navigation, route }) => {
                 style={[styles.shutterContainer, { borderColor: cameraMode === 'LIVE' ? '#FF3399' : 'rgba(0, 204, 255, 0.4)' }]}
               >
                 <Animated.View style={[styles.shutterOuter, orbStyle]}>
-                   <LinearGradient 
-                     colors={cameraMode === 'STORY 2.0' ? ['#FF3399', '#7B2FFF'] : ['#00CCFF', '#FF3399']} 
-                     start={{ x: 0, y: 0 }} 
-                     end={{ x: 1, y: 1 }} 
-                     style={[styles.shutterInner, isRecording && styles.shutterInnerActive]} 
+                   <LinearGradient
+                     colors={
+                       cameraMode === 'STORY 2.0'
+                         ? ['#FF3399', '#7B2FFF']
+                         : cameraMode === 'SHORTS'
+                           ? ['#00F5FF', '#FF3399']
+                           : ['#00CCFF', '#FF3399']
+                     }
+                     start={{ x: 0, y: 0 }}
+                     end={{ x: 1, y: 1 }}
+                     style={[styles.shutterInner, isRecording && styles.shutterInnerActive]}
                    />
                 </Animated.View>
               </TouchableOpacity>
@@ -782,15 +878,21 @@ const CameraScreen = ({ navigation, route }) => {
 
             {/* Main Mode Switcher */}
             <View style={styles.mainModes}>
-              <Animated.View style={[styles.modeIndicator, modeIndicatorStyle, { width: width / modes.length - 40, left: (width / modes.length - (width / modes.length - 40)) / 2 }]} />
-              {modes.map((m, i) => (
-                <TouchableOpacity 
-                  key={m} 
-                  style={[styles.modeTab, { width: width / modes.length }]}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setCameraMode(m);
-                  }}
+              <Animated.View
+                style={[
+                  styles.modeIndicator,
+                  modeIndicatorStyle,
+                  {
+                    width: layoutWidth / modes.length - 40,
+                    left: (layoutWidth / modes.length - (layoutWidth / modes.length - 40)) / 2,
+                  },
+                ]}
+              />
+              {modes.map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={styles.modeTab}
+                  onPress={() => selectCameraMode(m)}
                 >
                   <Text style={[styles.modeLabel, cameraMode === m && styles.modeLabelActive]}>{m}</Text>
                 </TouchableOpacity>
@@ -801,10 +903,21 @@ const CameraScreen = ({ navigation, route }) => {
         )}
 
         {cameraMode === 'STORY 2.0' && !isRecording && (
-          <View style={{ position: 'absolute', top: height * 0.15, width: '100%', alignItems: 'center', pointerEvents: 'none' }}>
+          <View style={{ position: 'absolute', top: insets.top + 72, width: '100%', alignItems: 'center', pointerEvents: 'none' }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255, 51, 153, 0.2)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#FF3399' }}>
               <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FF3399" />
               <Text style={{ color: '#FF3399', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginLeft: 6 }}>{i18n.t('energy_decay_active')}</Text>
+            </View>
+          </View>
+        )}
+
+        {cameraMode === 'SHORTS' && !isRecording && (
+          <View style={{ position: 'absolute', top: insets.top + 72, width: '100%', alignItems: 'center', pointerEvents: 'none' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0, 245, 255, 0.15)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#00F5FF' }}>
+              <MaterialCommunityIcons name="movie-open-play-outline" size={16} color="#00F5FF" />
+              <Text style={{ color: '#00F5FF', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginLeft: 6 }}>
+                {i18n.t('twin_short_title')}
+              </Text>
             </View>
           </View>
         )}
@@ -831,6 +944,8 @@ const CameraScreen = ({ navigation, route }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
+  cameraStage: { ...StyleSheet.absoluteFillObject, backgroundColor: '#000', overflow: 'hidden' },
+  cameraPreview: { flex: 1, width: '100%' },
   topActions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20 },
   recordingHUD: { flex: 1, alignItems: 'center', gap: 8 },
   recordingProgressBarContainer: { width: '100%', height: 4, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' },
@@ -855,13 +970,13 @@ const styles = StyleSheet.create({
   aiCastTitle: { color: '#fff', fontSize: 13, fontWeight: '900' },
   aiCastSubtitle: { color: 'rgba(255,255,255,0.5)', fontSize: 9, fontWeight: '700', textTransform: 'uppercase' },
   
-  zoomHUD: { position: 'absolute', left: 20, top: height * 0.35, width: 40, alignItems: 'center', gap: 10, zIndex: 10 },
+  zoomHUD: { position: 'absolute', left: 20, width: 40, alignItems: 'center', gap: 10, zIndex: 10 },
   zoomTrack: { width: 4, height: 120, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
   zoomTick: { width: 8, height: 1, backgroundColor: 'rgba(255,255,255,0.2)', marginVertical: 8 },
   zoomThumb: { position: 'absolute', width: 20, height: 20, borderRadius: 10, left: -8, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.5, shadowRadius: 4, zIndex: 2 },
   zoomText: { color: '#fff', fontSize: 11, fontWeight: '900', textShadowColor: '#000', textShadowRadius: 4 },
 
-  rightRail: { position: 'absolute', right: 20, top: height * 0.25, gap: 18, alignItems: 'center' },
+  rightRail: { position: 'absolute', right: 20, top: '28%', gap: 18, alignItems: 'center' },
   sideAction: { alignItems: 'center', gap: 2 },
   sideIconShadow: { textShadowColor: '#FF3399', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 8 },
   sideLabel: { color: '#fff', fontSize: 10, fontWeight: '900', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.8, shadowRadius: 2 },
@@ -873,7 +988,17 @@ const styles = StyleSheet.create({
 
   shutterRow: { flexDirection: 'row', alignItems: 'center', width: '100%', justifyContent: 'space-around', paddingHorizontal: 20, marginVertical: 10 },
   uploadContainer: { alignItems: 'center', gap: 5, width: 60 },
-  galleryPreview: { width: 34, height: 34, borderRadius: 8, overflow: 'hidden', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.8)' },
+  galleryPreview: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
   galleryThumb: { width: '100%', height: '100%' },
   uploadText: { color: '#fff', fontSize: 10, fontWeight: '900', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.8, shadowRadius: 2 },
   
@@ -892,16 +1017,14 @@ const styles = StyleSheet.create({
   filterImg: { width: '100%', height: '100%' },
 
   mainModes: { flexDirection: 'row', paddingVertical: 15, alignItems: 'center', justifyContent: 'center', width: '100%', position: 'relative' },
-  modeTab: { width: width / 3, alignItems: 'center', justifyContent: 'center' },
-  modeIndicator: { 
-    position: 'absolute', 
-    width: 60, 
-    height: 30, 
-    borderRadius: 15, 
-    backgroundColor: 'rgba(0, 204, 255, 0.2)', 
-    borderWidth: 1, 
+  modeTab: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  modeIndicator: {
+    position: 'absolute',
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(0, 204, 255, 0.2)',
+    borderWidth: 1,
     borderColor: 'rgba(0, 204, 255, 0.4)',
-    left: (width / 3 - 60) / 2
   },
   modeLabel: { color: 'rgba(255,255,255,0.4)', fontSize: 13, fontWeight: '900', letterSpacing: 1 },
   modeLabelActive: { color: '#00CCFF', textShadowColor: '#FF3399', textShadowRadius: 10, textShadowOffset: { width: 0, height: 0 } },

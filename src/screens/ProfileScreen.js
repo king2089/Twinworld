@@ -20,9 +20,6 @@ import { getBlockStatusForProfile } from '../utils/blockUserHelpers';
 import { supabase } from '../utils/supabase';
 import { useHubStore } from '../store/useHubStore';
 import SettingsSheet from '../components/SettingsSheet';
-import { openLegalManifest } from '../config/legalContent';
-import { canAccessCoinsHub } from '../utils/walletAccess';
-import { canBroadcastLiveFeatures, canJoinLiveFeatures } from '../utils/liveAccess';
 import { useTheme } from '../hooks/useTheme';
 import { LinearGradient } from 'expo-linear-gradient';
 import ProfileVideoPreview from '../components/ProfileVideoPreview';
@@ -32,7 +29,7 @@ import SafeAvatar from '../components/SafeAvatar';
 import Hud50ProfileHero from '../components/profile/Hud50ProfileHero';
 import { useGlowInTheDark, useGlowPhosphor } from '../hooks/useGlowInTheDark';
 import { useGlowAudioPulse } from '../hooks/useGlowAudioPulse';
-import { HUB_50_COLORS } from '../components/commandCenter/hub50Theme';
+import { HUB_60_COLORS } from '../components/commandCenter/hub60Theme';
 import { DEFAULT_AVATAR } from '../constants/media';
 import { twinAIService } from '../services/twinAIService';
 import { FlashList } from '@shopify/flash-list';
@@ -41,6 +38,7 @@ import {
   RETURN_TO_COMMAND_CENTER_PARAM,
   navigateBackToCommandCenter,
 } from '../utils/commandCenterNavigation';
+import { VideoView, useVideoPlayer } from 'expo-video';
 
 // Version 2.9.8 "GAME_HUB_2_0_9"
 const CURRENT_VERSION = '2.9.9';
@@ -102,12 +100,7 @@ const ProfileScreen = ({ navigation, route }) => {
   const coverHeight = useMemo(() => insets.top + PROFILE_COVER_HEIGHT, [insets.top]);
   const tabBarPad = useMainTabBarInset();
   const setHiddenByScroll = useTabBarStore((s) => s.setHiddenByScroll);
-  const { user, signOut, profile: authProfile, remoteConfig } = useAuthStore();
-  const canBroadcastLive = useMemo(
-    () => canBroadcastLiveFeatures(user, authProfile, remoteConfig),
-    [user, authProfile, remoteConfig],
-  );
-  const canJoinLive = useMemo(() => canJoinLiveFeatures(user), [user]);
+  const { user, signOut, profile: authProfile } = useAuthStore();
   const { 
     profileVideos, 
     fetchProfileVideos, 
@@ -182,6 +175,19 @@ const ProfileScreen = ({ navigation, route }) => {
   const [twinMessages, setTwinMessages] = useState([]);
   const [twinInputText, setTwinInputText] = useState('');
   const [twinIsTyping, setTwinIsTyping] = useState(false);
+
+  const isOwnProfile = !targetUserId || targetUserId === user?.id;
+  const effectiveUserId = targetUserId || user?.id;
+  const profile = isOwnProfile ? authProfile : remoteProfile;
+
+  const isCoverVideo = profile?.cover_url?.match(/\.(mp4|mov)$/i);
+  const coverPlayer = useVideoPlayer(isCoverVideo ? profile.cover_url : null, (player) => {
+    if (player) {
+      player.loop = true;
+      player.muted = true;
+      player.play();
+    }
+  });
 
   const achievements = useMemo(() => [
     {
@@ -282,9 +288,6 @@ const ProfileScreen = ({ navigation, route }) => {
     }
   };
   
-  const isOwnProfile = !targetUserId || targetUserId === user?.id;
-  const effectiveUserId = targetUserId || user?.id;
-  const profile = isOwnProfile ? authProfile : remoteProfile;
   const blockStatus = useMemo(
     () => getBlockStatusForProfile(user?.id, effectiveUserId, blockedUserIds, blockedByUserIds),
     [user?.id, effectiveUserId, blockedUserIds, blockedByUserIds],
@@ -641,33 +644,6 @@ const ProfileScreen = ({ navigation, route }) => {
     Animated.spring(tabIndicatorAnim, { toValue: index, useNativeDriver: true, friction: 8 }).start();
   };
 
-  const handleOpenStore = useCallback(() => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (isOwnProfile) {
-      if (canAccessCoinsHub(profile, user)) {
-        navigation.navigate('CoinStore');
-        return;
-      }
-      handleTabChange('hub', 0);
-      return;
-    }
-    if (blockStatus.isBlockActive) return;
-    handleTabChange('hub', 0);
-  }, [
-    isOwnProfile,
-    profile,
-    user,
-    navigation,
-    blockStatus.isBlockActive,
-  ]);
-
-  const storeActionLabel = useMemo(() => {
-    if (isOwnProfile) {
-      return canAccessCoinsHub(profile, user) ? 'TWIN SHOP' : 'HUB';
-    }
-    return 'STORE';
-  }, [isOwnProfile, profile, user]);
-
   const headerOpacity = scrollY.interpolate({
     inputRange: [0, 150],
     outputRange: [0, 1],
@@ -892,33 +868,23 @@ const ProfileScreen = ({ navigation, route }) => {
             onPress={async () => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               if (isOwnProfile) {
-                if (canBroadcastLive) {
-                  navigation.navigate('TwinLive');
-                } else if (canJoinLive) {
-                  navigation.navigate('MainTabs', {
-                    screen: 'Home',
-                    params: { initialFeedType: 'live' },
+                navigation.navigate('TwinLive');
+              } else {
+                if (activeLiveStreamId) {
+                  navigation.navigate('JoinLive', {
+                    liveRoomId: activeLiveStreamId,
+                    userId: user?.id,
+                    streamerId: profile?.id,
+                    streamerName: profile?.username || profile?.full_name || 'Streamer',
+                    streamerAvatar: profile?.avatar_url,
+                    streamerBio: profile?.bio,
                   });
                 } else {
                   Alert.alert(
-                    'Live',
-                    'Sign in to watch live streams. Hosting opens for beta testers first.',
+                    "NOT LIVE",
+                    `${profile?.username || 'User'} is not live right now. Check back later!`
                   );
                 }
-              } else if (activeLiveStreamId && canJoinLive) {
-                navigation.navigate('JoinLive', {
-                  liveRoomId: activeLiveStreamId,
-                  userId: user?.id,
-                  streamerId: profile?.id,
-                  streamerName: profile?.username || profile?.full_name || 'Streamer',
-                  streamerAvatar: profile?.avatar_url,
-                  streamerBio: profile?.bio,
-                });
-              } else {
-                Alert.alert(
-                  'NOT LIVE',
-                  `${profile?.username || 'User'} is not live right now. Check back later!`,
-                );
               }
             }}
           >
@@ -934,9 +900,7 @@ const ProfileScreen = ({ navigation, route }) => {
                 </View>
               ) : null}
             </View>
-            <Text style={styles.actionItemLabel}>
-              {isOwnProfile && !canBroadcastLive ? 'WATCH LIVE' : 'LIVE ROOM'}
-            </Text>
+            <Text style={styles.actionItemLabel}>LIVE ROOM</Text>
           </TouchableOpacity>
 
           <View style={styles.actionDivider} />
@@ -956,19 +920,11 @@ const ProfileScreen = ({ navigation, route }) => {
             </TouchableOpacity>
           )}
           <View style={styles.actionDivider} />
-          <TouchableOpacity
-            style={styles.actionItem}
-            onPress={handleOpenStore}
-            disabled={!isOwnProfile && blockStatus.isBlockActive}
-          >
+          <TouchableOpacity style={styles.actionItem}>
             <View style={styles.actionIconWrapper}>
-              <MaterialCommunityIcons
-                name={isOwnProfile && canAccessCoinsHub(profile, user) ? 'storefront-outline' : 'shopping-outline'}
-                size={20}
-                color={isOwnProfile && canAccessCoinsHub(profile, user) ? '#FFD700' : '#00CCFF'}
-              />
+              <MaterialCommunityIcons name="shopping-outline" size={20} color="#00CCFF" />
             </View>
-            <Text style={styles.actionItemLabel}>{storeActionLabel}</Text>
+            <Text style={styles.actionItemLabel}>STORE</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -988,7 +944,7 @@ const ProfileScreen = ({ navigation, route }) => {
                 style={[
                   styles.newTabText,
                   activeTab === tab && styles.newTabTextActive,
-                  activeTab === tab && glowInTheDark && { color: HUB_50_COLORS.phosphorGreen },
+                  activeTab === tab && glowInTheDark && { color: HUB_60_COLORS.phosphorGreen },
                 ]}
               >
                 {tab.replace('_', ' ').toUpperCase()}
@@ -997,7 +953,7 @@ const ProfileScreen = ({ navigation, route }) => {
                 <Animated.View
                   style={[
                     styles.activeTabUnderline,
-                    glowInTheDark && { backgroundColor: HUB_50_COLORS.phosphorGreen },
+                    glowInTheDark && { backgroundColor: HUB_60_COLORS.phosphorGreen },
                   ]}
                 />
               )}
@@ -1306,7 +1262,7 @@ const ProfileScreen = ({ navigation, route }) => {
           gridGlow && {
             borderWidth: 1.5,
             borderColor: phosphor.feedBorderColor,
-            ...phosphor.glowShadow(HUB_50_COLORS.phosphorGreen, 6),
+            ...phosphor.glowShadow(HUB_60_COLORS.phosphorGreen, 6),
           },
         ]}
         onPress={() => navigation.navigate('VideoDetail', { videoId: item.id, video: item })}
@@ -1373,7 +1329,7 @@ const ProfileScreen = ({ navigation, route }) => {
               style={[
                 styles.ambientGlowBlue,
                 {
-                  backgroundColor: profile?.vibe_color || HUB_50_COLORS.phosphorCyan,
+                  backgroundColor: profile?.vibe_color || HUB_60_COLORS.phosphorCyan,
                   opacity: 0.35,
                 },
               ]}
@@ -1382,7 +1338,7 @@ const ProfileScreen = ({ navigation, route }) => {
               style={[
                 styles.ambientGlowPink,
                 {
-                  backgroundColor: HUB_50_COLORS.phosphorViolet,
+                  backgroundColor: HUB_60_COLORS.phosphorViolet,
                   opacity: phosphor.ambientOpacity.secondary,
                 },
               ]}
@@ -1425,13 +1381,23 @@ const ProfileScreen = ({ navigation, route }) => {
           extrapolate: 'clamp'
         })
       }]}>
-        <Image 
-          source={{ uri: profile?.cover_url || 'https://images.unsplash.com/photo-1614850523296-d8c1af93d400?q=80&w=2670&auto=format&fit=crop' }} 
-          style={StyleSheet.absoluteFill}
-          pointerEvents="none"
-        />
-        <BlurView intensity={30} tint="dark" style={StyleSheet.absoluteFill} pointerEvents="none" />
-        <LinearGradient colors={['transparent', 'rgba(0,0,0,0.8)']} style={StyleSheet.absoluteFill} pointerEvents="none" />
+        {isCoverVideo ? (
+          <VideoView 
+            player={coverPlayer} 
+            style={StyleSheet.absoluteFill} 
+            nativeControls={false} 
+            contentFit="cover" 
+            pointerEvents="none" 
+          />
+        ) : (
+          <Image 
+            source={{ uri: profile?.cover_url || 'https://images.unsplash.com/photo-1614850523296-d8c1af93d400?q=80&w=2670&auto=format&fit=crop' }} 
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+        )}
+        <BlurView intensity={15} tint="dark" style={StyleSheet.absoluteFill} pointerEvents="none" />
+        <LinearGradient colors={['transparent', 'rgba(0,0,0,0.95)']} style={StyleSheet.absoluteFill} pointerEvents="none" />
         {renderProfileTopNav()}
       </Animated.View>
 
@@ -1560,14 +1526,10 @@ const ProfileScreen = ({ navigation, route }) => {
         onEditProfile={() => navigation.navigate('EditProfile')}
         onHelpCenter={() => navigation.navigate('HelpCenter')}
         onCreatorPortal={() => navigation.navigate('CreatorStudio')}
-        onArtistPortal={() => navigation.navigate('ArtistPortal')}
+        onArtistPortal={() => navigation.navigate('ArtistProgram')}
         onCreatorAnalytics={() => navigation.navigate('CreatorAnalytics')}
         onFrequencyPulse={() => navigation.navigate('FrequencyPulse')}
         onPrivacySettings={() => navigation.navigate('PrivacySettings')}
-        onTOS={() => navigation.navigate('LegalViewer', { type: 'tos' })}
-        onPrivacy={() => openLegalManifest(navigation, 'PRIVACY_POLICY')}
-        onGuidelines={() => openLegalManifest(navigation, 'COMMUNITY_GUIDELINES')}
-        onLegalManifest={(key) => openLegalManifest(navigation, key)}
         onSystemsStatus={() => navigation.navigate('SystemsStatus')}
         onUpdateCommandCenter={() => navigation.navigate('SoftwareUpdate')}
         navigation={navigation}

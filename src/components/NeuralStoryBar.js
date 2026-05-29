@@ -29,10 +29,12 @@ const NeuralStoryBar = ({ navigation }) => {
   }, [user?.id]);
 
   const handlePress = (userStories) => {
+    const segments = userStories.segments || userStories.stories || [];
+    if (!segments.length) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     navigation.navigate('StoryViewer', {
-      stories: userStories.stories,
-      initialStoryId: userStories.stories[0].id
+      stories: segments,
+      initialStoryId: segments[0].id,
     });
   };
 

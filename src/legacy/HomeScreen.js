@@ -3,8 +3,10 @@ import { View, StyleSheet, Dimensions, StatusBar, Text, TouchableOpacity, Animat
 import i18n from '../i18n';
 import FeedTabSwitcher from '../components/feed/FeedTabSwitcher';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import ForYouFeed from '../components/ForYouFeed';
+import { useMainTabBarInset } from '../hooks/useMainTabBarInset';
+import TwinShortScreen from '../screens/TwinShortScreen';
 import { useVideoStore } from '../store/useVideoStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTheme } from '../hooks/useTheme';
@@ -13,9 +15,14 @@ import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import CommandCenter from '../components/CommandCenter';
+import GlowNotchAura from '../components/GlowNotchAura';
+import GlowNotchLightShield from '../components/GlowNotchLightShield';
+import GlowNotchPill from '../components/GlowNotchPill';
+import GlowPresetSheet from '../components/commandCenter/GlowPresetSheet';
+import { useGlowPresetApply } from '../hooks/useGlowPresetApply';
 import NeuralMenuIcon from '../components/NeuralMenuIcon';
 import { useQuantumSync } from '../updates/useQuantumSync';
-import { canBroadcastLiveFeatures, canJoinLiveFeatures } from '../utils/liveAccess';
+import { canJoinLiveFeatures } from '../utils/liveAccess';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import { OPEN_COMMAND_CENTER_PARAM } from '../utils/commandCenterNavigation';
@@ -91,13 +98,14 @@ const HomeScreen = ({ navigation, route }) => {
   const videos = useVideoStore(state => state?.videos ?? []);
   const discoverVideos = useVideoStore(state => state?.discoverVideos ?? []);
   const discoverLoading = useVideoStore(state => state?.discoverLoading ?? false);
+  const discoverFeedHasMore = useVideoStore(state => state?.discoverFeedHasMore ?? false);
   const fetchVideos = useVideoStore(state => state?.fetchVideos);
   const fetchDiscoverVideos = useVideoStore(state => state?.fetchDiscoverVideos);
   const loading = useVideoStore(state => state?.loading ?? false);
+  const feedHasMore = useVideoStore(state => state?.feedHasMore ?? false);
   const liveStreams = useVideoStore(state => state?.liveStreams ?? []);
   const liveLoading = useVideoStore(state => state?.liveLoading ?? false);
   const fetchLiveStreams = useVideoStore(state => state?.fetchLiveStreams);
-  const removeLiveStream = useVideoStore(state => state?.removeLiveStream);
   const setGlobalPause = useVideoStore(state => state?.setGlobalPause);
   const portalActive = useVideoStore(state => state?.portalActive);
   
@@ -106,7 +114,6 @@ const HomeScreen = ({ navigation, route }) => {
   const profile = useAuthStore(state => state?.profile);
   const remoteConfig = useAuthStore(state => state?.remoteConfig);
   const canJoinLive = canJoinLiveFeatures(user);
-  const canBroadcastLive = canBroadcastLiveFeatures(user, profile, remoteConfig);
   const [feedType, setFeedType] = useState('foryou');
   const [seekVideoId, setSeekVideoId] = useState(null);
   const [scrollToStreamId, setScrollToStreamId] = useState(null);
@@ -114,7 +121,12 @@ const HomeScreen = ({ navigation, route }) => {
   const liveFeedFocusedRef = useRef(false);
   const prevLiveIdsRef = useRef(new Set());
   const [menuVisible, setMenuVisible] = useState(false);
+  const [glowPresetSheet, setGlowPresetSheet] = useState({ visible: false, mode: 'day' });
+  const isHomeFocused = useIsFocused();
+  const { applyDayGlow, applyNightGlow } = useGlowPresetApply();
   const insets = useSafeAreaInsets();
+  const feedOverlayBottomPad = useMainTabBarInset(8);
+  const showFeedNotchGlow = isHomeFocused && !menuVisible;
   const liveSortMode = useLiveRoomStore((s) => s.liveSortMode);
   const liveRailFilter = useLiveRoomStore((s) => s.liveRailFilter);
   const setLiveRailFilter = useLiveRoomStore((s) => s.setLiveRailFilter);
@@ -124,33 +136,10 @@ const HomeScreen = ({ navigation, route }) => {
   const { chromeOpacity, chromeHeight, onFeedScroll } = useLiveFeedChrome();
   const liveLayout = useLiveLayout();
   const showAppleMusicLink = Platform.OS === 'ios' && !profile?.apple_music_connected;
-  const [followingHostIds, setFollowingHostIds] = useState([]);
-
   const homeTabs = useMemo(() => {
-    const tabs = ['following', 'foryou'];
-    if (canJoinLive) tabs.unshift('live');
+    const tabs = ['following', 'foryou', 'twin_short'];
     return [...new Set(tabs)];
-  }, [canJoinLive]);
-
-  useEffect(() => {
-    if (!user?.id) {
-      setFollowingHostIds([]);
-      return undefined;
-    }
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase
-        .from('follows')
-        .select('following_id')
-        .eq('follower_id', user.id);
-      if (!cancelled) {
-        setFollowingHostIds((data || []).map((f) => f.following_id).filter(Boolean));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.id]);
+  }, []);
   const { updateAvailable, latestUpdate } = useQuantumSync(profile);
 
   // Kinetic Audio Management: Kill audio when navigating away
@@ -179,17 +168,11 @@ const HomeScreen = ({ navigation, route }) => {
   useFocusEffect(
     useCallback(() => {
       const tab = route.params?.initialFeedType;
-      if (tab && ['live', 'following', 'foryou', 'discovery'].includes(tab)) {
+      if (tab && ['live', 'following', 'foryou', 'twin_short'].includes(tab)) {
         setFeedType(tab);
         navigation.setParams({ initialFeedType: undefined });
       }
-      const liveId = route.params?.initialLiveStreamId;
-      if (liveId && canJoinLive) {
-        setFeedType('live');
-        focusLiveInFeedRef.current?.(String(liveId));
-        navigation.setParams({ initialLiveStreamId: undefined });
-      }
-    }, [route.params?.initialFeedType, route.params?.initialLiveStreamId, canJoinLive, navigation])
+    }, [route.params?.initialFeedType, navigation])
   );
 
   useFocusEffect(
@@ -209,8 +192,8 @@ const HomeScreen = ({ navigation, route }) => {
 
   const filteredLiveStreams = useMemo(() => {
     const real = filterRealLiveStreams(liveStreams, liveFilterOpts);
-    return sortLiveStreams(real, liveSortMode, followingHostIds);
-  }, [liveStreams, liveSortMode, liveFilterOpts, followingHostIds]);
+    return sortLiveStreams(real, liveSortMode);
+  }, [liveStreams, liveSortMode, liveFilterOpts]);
 
   const liveFeedList = useMemo(() => {
     if (liveRailFilter === 'following') {
@@ -299,7 +282,8 @@ const HomeScreen = ({ navigation, route }) => {
       return;
     }
     if (feedType === 'discovery') {
-      fetchDiscoverVideos();
+      // Discovery = NEW uploads only (chronological)
+      fetchDiscoverVideos('New', user?.id);
     } else if (feedType === 'live') {
       fetchLiveStreams({ viewerId: user?.id });
       fetchFollowingLiveStreams?.(user?.id);
@@ -329,12 +313,6 @@ const HomeScreen = ({ navigation, route }) => {
           'postgres_changes',
           { event: '*', schema: 'public', table: 'live_streams' },
           (payload) => {
-            if (
-              payload.eventType === 'UPDATE' &&
-              (payload.new?.ended_at || payload.new?.status === 'ended')
-            ) {
-              removeLiveStream?.(payload.new.id);
-            }
             fetchLiveStreams({ viewerId: user?.id });
             if (payload.eventType === 'INSERT' && payload.new?.id) {
               focusLiveInFeedRef.current(payload.new.id);
@@ -345,7 +323,7 @@ const HomeScreen = ({ navigation, route }) => {
       return () => {
         supabase.removeChannel(channel);
       };
-    }, [feedType, canJoinLive, fetchLiveStreams, removeLiveStream, user?.id]),
+    }, [feedType, canJoinLive, fetchLiveStreams, user?.id]),
   );
 
   const handleFeedTypeChange = (type) => {
@@ -370,8 +348,8 @@ const HomeScreen = ({ navigation, route }) => {
             tabs={homeTabs}
             activeTab={feedType}
             onTabChange={handleFeedTypeChange}
-            liveCount={feedType === 'live' ? railStreams.length : 0}
-            paddingTop={insets.top + Spacing.sm}
+            paddingTop={insets.top + (showFeedNotchGlow ? 4 : Spacing.sm)}
+            showGlowNotch={showFeedNotchGlow}
             chromeOpacity={feedType === 'live' ? chromeOpacity : undefined}
             chromeHeight={feedType === 'live' ? chromeHeight : undefined}
             activeFollowingColor={colors.textPrimary}
@@ -381,16 +359,43 @@ const HomeScreen = ({ navigation, route }) => {
             }}
           />
         ) : (
-          <BlurView intensity={20} tint="dark" style={[styles.topNav, { paddingTop: insets.top + Spacing.md }]}>
-            <TouchableOpacity
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                setMenuVisible(true);
-              }}
-              style={styles.menuBtn}
-            >
-              <NeuralMenuIcon size={24} color="#fff" />
-            </TouchableOpacity>
+          <BlurView
+            intensity={20}
+            tint="dark"
+            style={[
+              styles.topNav,
+              showFeedNotchGlow && styles.topNavGlow,
+              !showFeedNotchGlow && { paddingTop: insets.top + Spacing.md },
+            ]}
+          >
+            {showFeedNotchGlow ? (
+              <View style={[styles.topNavMenuRow, { paddingTop: insets.top + 4 }]}>
+                <TouchableOpacity
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    setMenuVisible(true);
+                  }}
+                  style={styles.menuBtn}
+                >
+                  <NeuralMenuIcon size={24} color="#fff" />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={() => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  setMenuVisible(true);
+                }}
+                style={[styles.menuBtn, styles.menuBtnFloated]}
+              >
+                <NeuralMenuIcon size={24} color="#fff" />
+              </TouchableOpacity>
+            )}
+            {showFeedNotchGlow ? (
+              <View style={styles.notchRow}>
+                <GlowNotchPill />
+              </View>
+            ) : null}
             <FeedTabSwitcher
               tabs={homeTabs}
               activeTab={feedType}
@@ -442,49 +447,48 @@ const HomeScreen = ({ navigation, route }) => {
           { transform: [{ scale: feedScale }] },
         ]}
       >
-        <ForYouFeed
-          videos={feedVideos}
-          loading={
-            feedType === 'live'
-              ? liveLoading && !liveFeedList.length
-              : feedType === 'discovery'
-                ? discoverLoading
+        {feedType === 'twin_short' ? (
+          <TwinShortScreen navigation={navigation} route={{}} isNested={true} />
+        ) : (
+          <ForYouFeed
+            extraBottomPadding={feedOverlayBottomPad}
+            videos={feedVideos}
+            loading={
+              feedType === 'live'
+                ? liveLoading && !liveFeedList.length
                 : loading
-          }
-          fullScreen={feedType === 'live' && canJoinLive}
-          activeTab={feedType}
-          navigation={navigation}
-          scrollToStreamId={scrollToStreamId}
-          onScrollToStreamHandled={() => setScrollToStreamId(null)}
-          scrollToStreamKey={scrollNonce}
-          onFeedScrollOffset={feedType === 'live' ? onFeedScroll : undefined}
-          useLiveFeedCard={feedType === 'live'}
-          skipInternalFetch
-          source={feedType === 'live' ? 'feed_live' : feedType === 'foryou' ? 'feed_for_you' : feedType === 'following' ? 'feed_following' : 'feed_discovery'}
-          emptyTitle={feedType === 'live' ? "No Live Streams Right Now" : "Feed is empty"}
-          emptySubtitle={feedType === 'live' ? "Check back later to watch creators live!" : "Be the first to post a vibe! 🍀"}
-          initialVideoId={feedType === 'foryou' ? seekVideoId : null}
-          onInitialVideoHandled={() => setSeekVideoId(null)}
-          onRefresh={() => {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            if (feedType === 'discovery') {
-              fetchDiscoverVideos(undefined, user?.id);
-            } else if (feedType === 'live') {
-              fetchLiveStreams({ viewerId: user?.id });
-            } else {
-              fetchVideos(feedType, user?.id);
             }
-          }}
-          onEndReached={() => {
-            if (feedType === 'discovery') {
-              if (!discoverLoading) fetchDiscoverVideos(undefined, user?.id);
-            } else if (feedType === 'live') {
-              if (!liveLoading) fetchLiveStreams({ viewerId: user?.id });
-            } else {
-              if (!loading) fetchVideos(feedType, user?.id);
-            }
-          }}
-        />
+            fullScreen={feedType === 'live' && canJoinLive}
+            activeTab={feedType}
+            navigation={navigation}
+            scrollToStreamId={scrollToStreamId}
+            onScrollToStreamHandled={() => setScrollToStreamId(null)}
+            scrollToStreamKey={scrollNonce}
+            onFeedScrollOffset={feedType === 'live' ? onFeedScroll : undefined}
+            useLiveFeedCard={feedType === 'live'}
+            skipInternalFetch
+            source={feedType === 'live' ? 'feed_live' : feedType === 'foryou' ? 'feed_for_you' : feedType === 'following' ? 'feed_following' : 'twin_short'}
+            emptyTitle={feedType === 'live' ? "No Live Streams Right Now" : "Feed is empty"}
+            emptySubtitle={feedType === 'live' ? "Check back later to watch creators live!" : "Be the first to post a vibe! 🍀"}
+            initialVideoId={feedType === 'foryou' ? seekVideoId : null}
+            onInitialVideoHandled={() => setSeekVideoId(null)}
+            onRefresh={() => {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              if (feedType === 'live') {
+                fetchLiveStreams({ viewerId: user?.id });
+              } else {
+                fetchVideos(feedType, user?.id);
+              }
+            }}
+            onEndReached={() => {
+              if (feedType === 'live') {
+                if (!liveLoading) fetchLiveStreams({ viewerId: user?.id });
+              } else {
+                if (!loading && feedHasMore) fetchVideos(feedType, user?.id, true);
+              }
+            }}
+          />
+        )}
       </Animated.View>
 
       {feedType === 'live' && canJoinLive ? (
@@ -505,15 +509,8 @@ const HomeScreen = ({ navigation, route }) => {
                 if (f === 'following') fetchFollowingLiveStreams?.(user?.id);
               }}
               liveCount={railStreams.length}
-              showGoLive={canBroadcastLive}
               loading={liveLoading}
-              onGoLive={() => {
-                if (canBroadcastLive) {
-                  navigation.navigate('Camera', { initialMode: 'LIVE' });
-                } else {
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-                }
-              }}
+              onGoLive={() => navigation.navigate('Camera', { initialMode: 'LIVE' })}
               onRefresh={() => {
                 fetchLiveStreams({ viewerId: user?.id });
                 fetchFollowingLiveStreams?.(user?.id);
@@ -524,6 +521,28 @@ const HomeScreen = ({ navigation, route }) => {
       ) : null}
 
       <PortalManifestation active={portalActive} />
+
+      {showFeedNotchGlow ? (
+        <>
+          <GlowNotchAura enabled />
+          <GlowNotchLightShield
+            enabled
+            topOffset={4}
+            onDoubleTap={() => {
+              const mode = profile?.glow_preset === 'night_glow' ? 'night' : 'day';
+              setGlowPresetSheet({ visible: true, mode });
+            }}
+          />
+          <GlowPresetSheet
+            visible={glowPresetSheet.visible}
+            mode={glowPresetSheet.mode}
+            profile={profile}
+            onClose={() => setGlowPresetSheet((s) => ({ ...s, visible: false }))}
+            onApplyDay={(opts) => applyDayGlow(opts, 'feed_notch_double_tap')}
+            onApplyNight={(opts) => applyNightGlow(opts, 'feed_notch_double_tap')}
+          />
+        </>
+      ) : null}
 
       <CommandCenter 
         visible={menuVisible} 
@@ -550,6 +569,13 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 10,
   },
+  notchRow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 32,
+    paddingBottom: 6,
+    width: '100%',
+  },
   liveChromeOverlay: {
     position: 'absolute',
     left: 0,
@@ -565,6 +591,15 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255,255,255,0.05)',
   },
+  topNavGlow: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
+  topNavMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 36,
+  },
   tabContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -575,10 +610,12 @@ const styles = StyleSheet.create({
   },
   menuBtn: {
     padding: 10,
+    zIndex: 20,
+  },
+  menuBtnFloated: {
     position: 'absolute',
     left: 10,
     top: Platform.OS === 'ios' ? 0 : 5,
-    zIndex: 20,
   },
   tabIndicator: {
     position: 'absolute',

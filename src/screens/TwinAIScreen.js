@@ -15,7 +15,8 @@ import {
   Animated,
   Image,
   useWindowDimensions,
-  Alert
+  Alert,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -36,9 +37,25 @@ import { useNeuralStore } from '../store/useNeuralStore';
 import { useTheme } from '../hooks/useTheme';
 import { useThemeStore } from '../store/useThemeStore';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
-import { canAccessLiveFeatures } from '../utils/liveAccess';
+import { canBroadcastLiveFeatures } from '../utils/liveAccess';
 import { useHapticStore } from '../services/hapticService';
 import LikeParticleBurst from '../components/LikeParticleBurst';
+import TwinAI50Header from '../components/twinAI50/TwinAI50Header';
+import TwinAI50MessageBubble from '../components/twinAI50/TwinAI50MessageBubble';
+import TwinAI50Composer from '../components/twinAI50/TwinAI50Composer';
+import TwinAI50QuickActions from '../components/twinAI50/TwinAI50QuickActions';
+import { twinAI50Colors, HUB_60_GRADIENTS } from '../components/twinAI50/twinAI50Theme';
+import { applyTwinAITriggers, parseTwinAIActionChips } from '../utils/twinAITriggers';
+import { buildMailtoUrl, SUPPORT_EMAIL } from '../config/supportContact';
+import { navigateFromTwinAI } from '../utils/twinAINavigation';
+import {
+  normalizeResetEmail,
+  isValidResetDob,
+  logPasswordResetRequest,
+  verifyResetDob,
+  completePasswordReset,
+} from '../services/passwordResetService';
+import { fetchTwinAISupportContext, submitSupportTicket } from '../services/twinAISupportService';
 
 const WaveBarItem = ({ color }) => {
   const scaleVal = useRef(new Animated.Value(1)).current;
@@ -67,8 +84,11 @@ const TwinAIScreen = ({ navigation, route }) => {
   const { width, height } = useWindowDimensions();
   const { colors, isDark, vibe } = useTheme();
   const { user, profile } = useAuthStore();
-  const canAccessLive = canAccessLiveFeatures(user, profile);
+  const canBroadcastLive = canBroadcastLiveFeatures(user, profile);
   const mode = route.params?.mode || 'default';
+  const isSupportHub = mode === 'support' || !!route.params?.supportHub;
+  const isLoggedIn = !!(user?.id);
+  const isGuestSupportHub = isSupportHub && !isLoggedIn;
   
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -106,6 +126,8 @@ const TwinAIScreen = ({ navigation, route }) => {
   // Store dynamic system updates to feed Twin AI's consciousness
   const [dynamicUpdates, setDynamicUpdates] = useState([]);
   const [bursts, setBursts] = useState([]);
+  const [supportSnapshot, setSupportSnapshot] = useState(null);
+  const [lastUserPrompt, setLastUserPrompt] = useState('');
 
   // Proactive Agent & Curation States
   const [curationWeights, setCurationWeights] = useState({
@@ -192,7 +214,7 @@ const TwinAIScreen = ({ navigation, route }) => {
   };
 
   const handleGoLiveNow = (slot) => {
-    if (!canAccessLive) return;
+    if (!canBroadcastLive) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     Alert.alert(
       "Manifesting Broadcast",
@@ -343,7 +365,7 @@ const TwinAIScreen = ({ navigation, route }) => {
           </ScrollView>
         </BlurView>
 
-        {canAccessLive && (
+        {canBroadcastLive && (
         <BlurView intensity={35} tint="dark" style={styles.agentCard}>
           <View style={styles.agentCardHeader}>
             <View style={styles.agentTitleRow}>
@@ -574,7 +596,16 @@ const TwinAIScreen = ({ navigation, route }) => {
 
     loadMemory();
     sqliteCacheService.initializeCache();
-  }, []);
+    if (isLoggedIn && profile?.id && isSupportHub) {
+      fetchTwinAISupportContext(profile.id).then(setSupportSnapshot);
+    }
+  }, [isSupportHub, isLoggedIn, profile?.id]);
+
+  useEffect(() => {
+    if (!isLoggedIn && activeTab !== 'chat') {
+      setActiveTab('chat');
+    }
+  }, [isLoggedIn, activeTab]);
 
   const loadMemory = async () => {
     try {
@@ -587,9 +618,11 @@ const TwinAIScreen = ({ navigation, route }) => {
           {
             id: 'welcome',
             role: 'assistant',
-            content: mode === 'support' 
-              ? `Welcome to Support Hub, ${profile?.username || 'Creator'}. I am Twin AI Support. How can I synchronize your account or resolve your neural nodes today?`
-              : `Welcome to your neural interface, ${profile?.username || 'Creator'}. I am Twin AI. How shall we calibrate your dimension today?`,
+            content: isGuestSupportHub
+              ? 'Welcome to Twin AI Support. I can help you sign in or reset your password. Tap a quick action below or describe your issue.'
+              : isSupportHub
+                ? `Welcome, ${profile?.username || 'Creator'}. I can help with wallet, payouts, AI tools, and app settings.`
+                : `Welcome to Twin AI 5.0, ${profile?.username || 'Creator'}. How shall we calibrate your dimension today?`,
             timestamp: new Date()
           }
         ]);
@@ -700,8 +733,125 @@ const TwinAIScreen = ({ navigation, route }) => {
     }
   };
 
-  const addAIMessage = (text) => {
-    setMessages(prev => [...prev, { id: Date.now().toString(), role: 'assistant', content: text, timestamp: new Date() }]);
+  const addAIMessage = (text, extra = {}) => {
+    setMessages(prev => [...prev, {
+      id: Date.now().toString(),
+      role: 'assistant',
+      content: text,
+      timestamp: new Date(),
+      ...extra,
+    }]);
+  };
+
+  const clearChatThread = () => {
+    Alert.alert(
+      i18n.t('twin_ai50_clear_title'),
+      i18n.t('twin_ai50_clear_body'),
+      [
+        { text: i18n.t('cancel'), style: 'cancel' },
+        {
+          text: i18n.t('twin_ai50_clear_confirm'),
+          style: 'destructive',
+          onPress: () => {
+            const welcome = {
+              id: 'welcome',
+              role: 'assistant',
+              content: isGuestSupportHub
+                ? 'Support ready. Need help signing in or resetting your password?'
+                : isSupportHub
+                  ? `Support Hub ready, ${profile?.username || 'Creator'}. What do you need help with?`
+                  : `Neural link cleared. ${profile?.username || 'Creator'}, how can I help?`,
+              timestamp: new Date(),
+            };
+            setMessages([welcome]);
+            setResetMode(null);
+          },
+        },
+      ],
+    );
+  };
+
+  const submitReportWithText = async (text) => {
+    if (!text?.trim()) return;
+    try {
+      await submitSupportTicket({
+        userId: profile?.id,
+        category: 'in_app',
+        message: text.trim(),
+        metadata: { screen: 'TwinAI', support_hub: isSupportHub },
+      });
+      addAIMessage(i18n.t('twin_ai50_report_sent'));
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e) {
+      addAIMessage(i18n.t('twin_ai50_report_failed'));
+    }
+  };
+
+  const openSupportEmail = () => {
+    Linking.openURL(buildMailtoUrl(SUPPORT_EMAIL, { subject: 'Twin World Support Request' })).catch(() => {
+      addAIMessage(`Email us at ${SUPPORT_EMAIL} and we will respond as soon as possible.`);
+    });
+  };
+
+  const openReportIssue = () => {
+    if (Platform.OS === 'ios') {
+      Alert.prompt(
+        i18n.t('twin_ai50_report_title'),
+        i18n.t('twin_ai50_report_body'),
+        async (text) => submitReportWithText(text),
+      );
+    } else {
+      addAIMessage(i18n.t('twin_ai50_report_android_hint'));
+    }
+  };
+
+  const handleTwinAIActionChip = (chip) => {
+    if (chip.trigger === 'NAV_PASSWORD_RESET') {
+      setResetMode('EMAIL');
+      addAIMessage(i18n.t('twin_ai50_reset_start'));
+      return;
+    }
+    if (chip.nav) {
+      navigateFromTwinAI(navigation, chip.nav);
+      return;
+    }
+    if (chip.action === 'OPEN_EMAIL_SUPPORT') {
+      openSupportEmail();
+      return;
+    }
+    if (chip.action === 'REPORT_ISSUE') {
+      openReportIssue();
+    }
+  };
+
+  const handleSupportQuickAction = (action) => {
+    if (action.trigger === 'NAV_PASSWORD_RESET') {
+      setResetMode('EMAIL');
+      addAIMessage(i18n.t('twin_ai50_reset_start'));
+      return;
+    }
+    if (action.nav) {
+      navigateFromTwinAI(navigation, action.nav);
+      return;
+    }
+    if (action.action === 'REPORT_ISSUE') {
+      openReportIssue();
+      return;
+    }
+    if (action.message) {
+      synchronizeNeuralLink(action.message);
+    }
+  };
+
+  const twinAITriggerHandlers = {
+    navigation,
+    setResetMode,
+    addAIMessage,
+    triggerBurst,
+    width,
+    height,
+    onReportIssue: openReportIssue,
+    isLoggedIn,
   };
 
   const synchronizeNeuralLink = async (overrideInput) => {
@@ -716,77 +866,102 @@ const TwinAIScreen = ({ navigation, route }) => {
     };
 
     setMessages(prev => [...prev, userMessage]);
+    setLastUserPrompt(currentInput);
     if (!overrideInput) setInput('');
     setIsTyping(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
+    if (/^report:\s*/i.test(currentInput) && profile?.id) {
+      await submitReportWithText(currentInput.replace(/^report:\s*/i, ''));
+      setIsTyping(false);
+      return;
+    }
+
     // Conversational Reset Flow
     if (resetMode === 'EMAIL') {
        try {
-         await require('../utils/supabase').supabase.from('password_reset_logs').insert({
-           email: currentInput,
-           status: 'PENDING'
-         });
-         setResetEmail(currentInput);
-         setResetMode('DOB');
-         setTimeout(() => {
-           addAIMessage("Core identity recorded. For account security restoration, please enter your Date of Birth (YYYY-MM-DD format).");
+         const result = await logPasswordResetRequest(currentInput);
+         if (!result?.ok) {
+           addAIMessage(result?.message || 'No account found for that email. Check spelling and try again.');
            setIsTyping(false);
-         }, 1500);
-       } catch (err) {
-         console.error("Log failed:", err);
-         addAIMessage("Identity sync failed. Please ensure the email matches your Twin World profile.");
-         setIsTyping(false);
-       }
-       return;
-    }
-
-    if (resetMode === 'DOB') {
-       const dobRegex = /^\d{4}-\d{2}-\d{2}$/;
-       if (!dobRegex.test(currentInput)) {
-         setTimeout(() => {
-           addAIMessage("Verification failed: Malformed date. Please specify Date of Birth exactly as YYYY-MM-DD (e.g. 1998-05-18).");
-           setIsTyping(false);
-         }, 1000);
-         return;
-       }
-       setResetDob(currentInput);
-       setResetMode('PASSWORD');
-       setTimeout(() => {
-         addAIMessage("Security parameters verified. Now, please enter your NEW access password.");
-         setIsTyping(false);
-       }, 1500);
-       return;
-    }
-
-    if (resetMode === 'PASSWORD') {
-       try {
-         const { data, error } = await require('../utils/supabase').supabase.rpc('reset_password_neural_bridge', {
-           target_email: resetEmail,
-           target_dob: resetDob,
-           new_password: currentInput
-         });
-
-         if (error) throw error;
-
-         if (data.includes('SUCCESS')) {
-           setResetMode(null);
-           setResetEmail('');
-           setResetDob('');
-           addAIMessage("Neural Handshake Complete. Your password has been synchronized across all worlds. You can now login.");
-         } else {
-           addAIMessage(data);
+           return;
          }
+         const email = result.email || normalizeResetEmail(currentInput);
+         setResetEmail(email);
+         setResetMode('DOB');
+         addAIMessage(
+           `Account found for ${email}. Enter your date of birth exactly as YYYY-MM-DD (same as signup, e.g. 1989-11-01).`,
+         );
        } catch (err) {
-         console.error(err);
-         addAIMessage("Sync Failed: Date of birth verification mismatch. Please retry from the start.");
-         setResetMode(null);
+         console.error('Reset email verify failed:', err);
+         addAIMessage(err?.message || 'Identity sync failed. Please ensure the email matches your Twin World account.');
        }
        setIsTyping(false);
        return;
     }
 
-    if (currentInput.toLowerCase().includes('password') || currentInput.toLowerCase().includes('reset')) {
+    if (resetMode === 'DOB') {
+       const dob = currentInput.trim();
+       if (!isValidResetDob(dob)) {
+         addAIMessage('Verification failed: Use date of birth as YYYY-MM-DD (e.g. 1989-11-01).');
+         setIsTyping(false);
+         return;
+       }
+       try {
+         const result = await verifyResetDob(resetEmail, dob);
+         if (!result?.ok) {
+           addAIMessage(result?.message || 'Date of birth does not match our records. Try again.');
+           setIsTyping(false);
+           return;
+         }
+         setResetDob(dob);
+         setResetMode('PASSWORD');
+         addAIMessage('Date of birth verified and saved. Enter your NEW password (8+ characters).');
+       } catch (err) {
+         console.error('Reset DOB verify failed:', err);
+         addAIMessage(err?.message || 'Could not verify date of birth. Check the format and try again.');
+       }
+       setIsTyping(false);
+       return;
+    }
+
+    if (resetMode === 'PASSWORD') {
+       if ((currentInput || '').length < 8) {
+         addAIMessage('Password must be at least 8 characters.');
+         setIsTyping(false);
+         return;
+       }
+       try {
+         const data = await completePasswordReset(resetEmail, resetDob, currentInput);
+
+         if (typeof data === 'string' && data.includes('SUCCESS')) {
+           setResetMode(null);
+           setResetEmail('');
+           setResetDob('');
+           addAIMessage('Password updated. You can sign in now with your new password.');
+         } else {
+           addAIMessage(typeof data === 'string' ? data : 'Password reset could not be completed.');
+           if (typeof data === 'string' && data.includes('email_not_found')) {
+             setResetMode('EMAIL');
+             setResetDob('');
+           } else if (typeof data === 'string' && (data.includes('dob') || data.includes('birth'))) {
+             setResetMode('DOB');
+           }
+         }
+       } catch (err) {
+         console.error('Reset password failed:', err);
+         addAIMessage(err?.message || 'Password reset failed. Start again from your email.');
+         setResetMode('EMAIL');
+         setResetDob('');
+       }
+       setIsTyping(false);
+       return;
+    }
+
+    if (
+      !isLoggedIn &&
+      (currentInput.toLowerCase().includes('password') || currentInput.toLowerCase().includes('reset'))
+    ) {
        setResetMode('EMAIL');
        setTimeout(() => {
          addAIMessage("I can assist with your neural access. Please enter the email associated with your Twin World identity.");
@@ -813,54 +988,37 @@ const TwinAIScreen = ({ navigation, route }) => {
         content: m.content
       }));
       
+      const chatContext = isSupportHub ? 'support' : mode;
       const response = await twinAIService.getChatCompletion(
         [...history, { role: 'user', content: userMessage.content + contextMemoryEnhancement }],
-        mode,
-        { 
-          followerCount, 
-          mood: currentMood, 
-          userId: profile?.id, 
-          userSoftwareVersion: profile?.software_version || 1.0, 
-          recentUpdates: dynamicUpdates, 
+        chatContext,
+        {
+          followerCount,
+          mood: currentMood,
+          userId: profile?.id,
+          userSoftwareVersion: profile?.software_version || 1.0,
+          recentUpdates: dynamicUpdates,
           hardwareTier: 'HIGH',
           personality: aiPersonality,
-          languages: profile?.languages || []
+          languages: profile?.languages || [],
+          supportSnapshot: isLoggedIn && isSupportHub ? supportSnapshot : undefined,
+          isLoggedIn,
         }
       );
 
       if (Math.random() > 0.7) {
         setCurrentMood(MOODS[Math.floor(Math.random() * MOODS.length)]);
       }
-      
-      let aiResponseText = response;
-      let isColorTrigger = false;
 
-      if (response.includes('[TRIGGER:CHANGE_COLOR]')) {
-        isColorTrigger = true;
-        aiResponseText = "I have dynamically shifted your Command Center menu colors. Enjoy your new vibrant atmosphere.";
-        // Generate random neon color
-        const randomColors = ['#FF3399', '#00CCFF', '#FFD700', '#00FF99', '#7B2FFF'];
-        const newColor = randomColors[Math.floor(Math.random() * randomColors.length)];
-        const { setVibeColor } = useThemeStore.getState();
-        setVibeColor(newColor);
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }
-
-      if (response.includes('[TRIGGER:RESONATE]')) {
-        aiResponseText = aiResponseText.replace('[TRIGGER:RESONATE]', '').trim();
-        useHapticStore.getState().trigger('resonance');
-      }
-
-      if (response.includes('[TRIGGER:BLOOM]')) {
-        aiResponseText = aiResponseText.replace('[TRIGGER:BLOOM]', '').trim();
-        triggerBurst(width / 2, height / 2);
-      }
+      const aiResponseText = applyTwinAITriggers(response, twinAITriggerHandlers);
+      const actionChips = parseTwinAIActionChips(response, { isLoggedIn });
 
       const aiMessage = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: aiResponseText,
-        timestamp: new Date()
+        content: aiResponseText || response,
+        timestamp: new Date(),
+        actionChips,
       };
 
       setMessages(prev => [...prev, aiMessage]);
@@ -871,12 +1029,17 @@ const TwinAIScreen = ({ navigation, route }) => {
       }
     } catch (error) {
       console.error('Twin AI Interface Error:', error);
+      const detail = error?.message || 'Unknown error';
       const errorMessage = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
-        content: "I've encountered a temporary neural desync. Please try again in a few moments.",
+        content: isSupportHub
+          ? "I couldn't reach the AI service. Check your connection, then try again. You can also use a quick action above."
+          : "I've encountered a temporary neural desync. Please try again.",
+        errorDetail: detail.slice(0, 280),
         timestamp: new Date(),
-        isError: true
+        isError: true,
+        actionChips: [{ id: 'retry', label: 'Try again', action: 'RETRY' }],
       };
       setMessages(prev => [...prev, errorMessage]);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
@@ -887,69 +1050,22 @@ const TwinAIScreen = ({ navigation, route }) => {
 
   const handleSend = synchronizeNeuralLink;
 
-  const renderMessage = ({ item }) => {
-    const isAI = item.role === 'assistant';
-    
-    return (
-      <Animated.View style={[
-        styles.messageWrapper,
-        { 
-          alignSelf: isAI ? 'flex-start' : 'flex-end',
-          opacity: fadeAnim 
+  const renderMessage = ({ item }) => (
+    <TwinAI50MessageBubble
+      item={item}
+      profile={profile}
+      accentColor={isSupportHub ? twinAI50Colors.phosphorGreen : vibe.primary}
+      fadeAnim={fadeAnim}
+      actionChips={item.actionChips || []}
+      onActionChipPress={(chip) => {
+        if (chip.action === 'RETRY' && lastUserPrompt) {
+          synchronizeNeuralLink(lastUserPrompt);
+          return;
         }
-      ]}>
-        <View style={[styles.messageHeader, { justifyContent: isAI ? 'flex-start' : 'flex-end' }]}>
-            {item.role === 'user' && profile?.id === SYSTEM_SETTINGS.OWNER_ID && (
-              <View style={[styles.ownerBadge, { backgroundColor: vibe.primary + '22' }]}>
-                <MaterialCommunityIcons name="crown" size={10} color={vibe.primary} />
-                <Text style={[styles.ownerBadgeText, { color: vibe.primary }]}>{i18n.t('master_creator')}</Text>
-              </View>
-            )}
-            <Text style={styles.timestamp}>
-              {item.timestamp ? (
-                typeof item.timestamp === 'string' 
-                  ? formatSmartTime(item.timestamp)
-                  : formatSmartTime(item.timestamp)
-              ) : ''}
-            </Text>
-        </View>
-        <BlurView 
-          intensity={isAI ? 15 : 45} 
-          tint={isAI ? "light" : "dark"} 
-          style={[
-            styles.messageContainer,
-            isAI ? styles.aiMessage : styles.userMessage,
-            item.isError && styles.errorMessage,
-            { borderColor: isAI ? 'rgba(255,255,255,0.1)' : vibe.primary + '33' }
-          ]}
-        >
-          {isAI && (
-            <LinearGradient
-              colors={['#00CCFF22', '#FF339922']}
-              start={{x: 0, y: 0}}
-              end={{x: 1, y: 1}}
-              style={styles.aiBorderGradient}
-            />
-          )}
-          {isAI && (
-            <View style={styles.aiAvatarSmall}>
-               <Image 
-                 source={require('../../assets/twinai.webp')} 
-                 style={styles.aiAvatarImage} 
-               />
-               <View style={styles.aiOnlineMini} />
-            </View>
-          )}
-          <Text style={[styles.messageText, { color: isAI ? '#fff' : '#fff' }]}>
-            {item.content}
-          </Text>
-          {item.attachment && (
-            <Image source={{ uri: item.attachment }} style={styles.attachmentImage} />
-          )}
-        </BlurView>
-      </Animated.View>
-    );
-  };
+        handleTwinAIActionChip(chip);
+      }}
+    />
+  );
 
   useEffect(() => {
     if (activeTab === 'memories' && profile?.id) {
@@ -1130,7 +1246,7 @@ const TwinAIScreen = ({ navigation, route }) => {
         resizeMode="cover"
       />
       <LinearGradient
-        colors={['rgba(0,0,0,0.8)', 'rgba(0,0,0,0.4)', 'rgba(0,0,0,0.9)']}
+        colors={[...HUB_60_GRADIENTS.header, 'rgba(0,0,0,0.92)']}
         style={StyleSheet.absoluteFill}
       />
       
@@ -1141,54 +1257,38 @@ const TwinAIScreen = ({ navigation, route }) => {
       }]} />
 
       <SafeAreaView style={styles.safeArea}>
-        <BlurView intensity={25} tint="dark" style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <Ionicons name="chevron-back" size={24} color="#fff" />
-          </TouchableOpacity>
-          <View style={styles.headerTitleContainer}>
-            <View style={[styles.aiHeaderAvatar, activeTab === 'struggles' && { borderColor: '#FF3399' }]}>
-               <Image 
-                 source={require('../../assets/twinai.webp')} 
-                 style={styles.aiHeaderAvatarImage} 
-               />
-               <View style={styles.headerStatusIndicator} />
-            </View>
-            <View style={{ marginLeft: 12 }}>
-              <Text style={styles.headerTitle}>{i18n.t('twin_ai')}</Text>
-              <View style={styles.statusRow}>
-                 <View style={[styles.moodPulse, { backgroundColor: getMoodColor() }]} />
-                 <Text style={styles.statusText}>{isTyping ? 'THINKING...' : currentMood.toUpperCase()}</Text>
-                 <View style={styles.iqBadge}>
-                   <Ionicons name="flash" size={8} color="#00FF99" />
-                   <Text style={styles.iqText}>{neuralIntelligence}% SMART</Text>
-                 </View>
-              </View>
-            </View>
-          </View>
-          <TouchableOpacity 
-            onPress={async () => {
-              const { status } = await Audio.requestPermissionsAsync();
-              if (status !== 'granted') {
-                Alert.alert('Neural Link Denied', 'Vocal synchronization requires microphone access. 🌌');
-                return;
-              }
-              setVocalSync(!vocalSync);
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            }} 
-            style={styles.headerAction}
-          >
-             <MaterialCommunityIcons 
-               name={vocalSync ? "microphone" : "microphone-off"} 
-               size={22} 
-               color={vocalSync ? vibe.primary : "rgba(255,255,255,0.4)"} 
-             />
-             {vocalSync && <View style={[styles.activeIndicator, { backgroundColor: vibe.primary }]} />}
-          </TouchableOpacity>
-        </BlurView>
+        <TwinAI50Header
+          onBack={() => navigation.goBack()}
+          isSupportHub={isSupportHub}
+          isGuestSupportHub={isGuestSupportHub}
+          currentMood={currentMood}
+          isTyping={isTyping}
+          neuralIntelligence={neuralIntelligence}
+          vocalSync={vocalSync}
+          accentColor={isSupportHub ? twinAI50Colors.phosphorGreen : vibe.primary}
+          onClearChat={activeTab === 'chat' ? clearChatThread : null}
+          onToggleVocal={async () => {
+            const { status } = await Audio.requestPermissionsAsync();
+            if (status !== 'granted') {
+              Alert.alert(i18n.t('twin_ai50_mic_denied_title'), i18n.t('twin_ai50_mic_denied_body'));
+              return;
+            }
+            setVocalSync(!vocalSync);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+          }}
+        />
 
-        {renderTabSwitcher()}
+        {isLoggedIn && renderTabSwitcher()}
 
-        {activeTab === 'chat' && renderPersonalitySelector()}
+        {activeTab === 'chat' && isSupportHub && (
+          <TwinAI50QuickActions
+            visible
+            isLoggedIn={isLoggedIn}
+            onAction={handleSupportQuickAction}
+          />
+        )}
+
+        {activeTab === 'chat' && !isSupportHub && renderPersonalitySelector()}
 
         {activeTab === 'chat' ? (
           <>
@@ -1197,7 +1297,7 @@ const TwinAIScreen = ({ navigation, route }) => {
               data={messages}
               renderItem={renderMessage}
               keyExtractor={item => item.id}
-              contentContainerStyle={styles.messageList}
+              contentContainerStyle={[styles.messageList, { paddingHorizontal: 4 }]}
               onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
               showsVerticalScrollIndicator={false}
             />
@@ -1225,40 +1325,15 @@ const TwinAIScreen = ({ navigation, route }) => {
               </View>
             )}
 
-            <KeyboardAvoidingView 
-              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-              keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
-            >
-              <View style={styles.inputArea}>
-                <BlurView intensity={40} tint="dark" style={styles.inputBlur}>
-                  <TouchableOpacity 
-                    style={styles.uploadButton}
-                    onPress={pickImage}
-                  >
-                    <Ionicons name="add-circle-outline" size={24} color={vibe.primary} />
-                  </TouchableOpacity>
-                  <TextInput
-                    style={styles.input}
-                    value={input}
-                    onChangeText={setInput}
-                    placeholder="Synchronize a vibration..."
-                    placeholderTextColor="rgba(255,255,255,0.4)"
-                    multiline
-                  />
-                  <TouchableOpacity 
-                    style={[styles.sendButton, { backgroundColor: input.trim() ? vibe.primary : 'rgba(255,255,255,0.05)' }]}
-                    onPress={() => synchronizeNeuralLink()}
-                    disabled={!input.trim() || isTyping}
-                  >
-                    <Ionicons 
-                      name="arrow-up" 
-                      size={24} 
-                      color={input.trim() ? "#000" : "rgba(255,255,255,0.2)"} 
-                    />
-                  </TouchableOpacity>
-                </BlurView>
-              </View>
-            </KeyboardAvoidingView>
+            <TwinAI50Composer
+              input={input}
+              onChangeText={setInput}
+              onSend={() => synchronizeNeuralLink()}
+              onPickImage={pickImage}
+              isTyping={isTyping}
+              accentColor={isSupportHub ? twinAI50Colors.phosphorGreen : vibe.primary}
+              placeholder={isSupportHub ? i18n.t('twin_ai50_support_placeholder') : undefined}
+            />
           </>
         ) : activeTab === 'struggles' ? (
           renderAIStruggles()

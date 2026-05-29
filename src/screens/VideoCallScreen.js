@@ -1,5 +1,5 @@
 import i18n from '../i18n';
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { 
   View, 
   Text, 
@@ -20,6 +20,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallStore } from '../store/useCallStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { canAccessCoinsHub } from '../utils/walletAccess';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -35,6 +36,9 @@ import QuickGiftStrip from '../components/QuickGiftStrip';
 import LikeParticleBurst from '../components/LikeParticleBurst';
 import { useWalletStore } from '../store/useWalletStore';
 import { useLivePresence } from '../hooks/useLivePresence';
+import { VideoView } from 'expo-video';
+import { useStableVideoPlayer } from '../hooks/useStableVideoPlayer';
+import { getMuxHlsUrl } from '../config/muxConfig';
 
 import { usePerformance } from '../hooks/usePerformance';
 import Animated, { 
@@ -50,11 +54,20 @@ import Animated, {
   runOnJS 
 } from 'react-native-reanimated';
 import { DEFAULT_AVATAR } from '../constants/media';
-import { buildPeerCallChannelName } from '../utils/callChannel';
+import {
+  buildPeerCallChannelName,
+  parseCallSignal,
+  peerUserForVideoCall,
+} from '../utils/callChannel';
+import { exitPeerCall } from '../utils/safeNavigationBack';
+import PeerCallChromeV2 from '../components/communications/PeerCallChromeV2';
+import { buildLiveChannelName, normalizeAgoraChannelName } from '../utils/agoraChannel';
 
 // Neural Dimension Protocol Active: v2.9.4-PROD
 
 const CHANNEL_NAME = 'clover_vibe_call';
+const PEER_RINGTONE_URL =
+  'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3';
 
 const GIFT_CATEGORIES = ['Classic', 'Luxury', 'Cyber', 'Anime'];
 
@@ -155,7 +168,7 @@ const VideoCallScreen = ({ route, navigation }) => {
   const { width, height } = useWindowDimensions();
   const sessionParams = route.params?.session || route.params;
   const {
-    otherUser,
+    otherUser: routeOtherUser,
     channelName: routeChannelName,
     mode,
     streamId,
@@ -165,19 +178,31 @@ const VideoCallScreen = ({ route, navigation }) => {
     rtcToken,
     role,
     signalingComplete,
+    mux_hls_url: muxHlsUrlParam,
+    mux_playback_id: muxPlaybackIdParam,
   } = sessionParams;
+  const otherUser = peerUserForVideoCall(routeOtherUser) || routeOtherUser;
   const { user, profile } = useAuthStore();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   
   // Feature 2: Call Handshake Signaling
-  const { activeCall, clearCall } = useCallStore();
+  const { activeCall, clearCall, endCall } = useCallStore();
   const [callStatus, setCallStatus] = useState('initiating'); // initiating, ringing, active, declined, timeout
   const [isAudioOnly, setIsAudioOnly] = useState(mode === 'audio');
 
   const channelToUse = isLive
-    ? (routeChannelName || `live_${streamId}`)
-    : (routeChannelName || buildPeerCallChannelName(user?.id, otherUser?.id));
+    ? (normalizeAgoraChannelName(routeChannelName) || buildLiveChannelName(streamId))
+    : (
+      normalizeAgoraChannelName(routeChannelName) ||
+      buildPeerCallChannelName(user?.id, otherUser?.id)
+    );
+
+  const muxHlsUrl = isLive
+    ? (muxHlsUrlParam || getMuxHlsUrl(muxPlaybackIdParam) || null)
+    : null;
+
+  const [liveJoinTimedOut, setLiveJoinTimedOut] = useState(false);
 
   const { 
     isJoined, 
@@ -193,6 +218,7 @@ const VideoCallScreen = ({ route, navigation }) => {
     isVideoOff: agoraIsVideoOff,
     isSpeakerPhone: agoraIsSpeakerPhone,
     switchCamera: agoraSwitchCamera,
+    enableLocalVideo: agoraEnableLocalVideo,
     toggleBeauty,
     toggleVirtualBackground,
     networkQuality,
@@ -212,6 +238,54 @@ const VideoCallScreen = ({ route, navigation }) => {
   const LOCAL_VIDEO_SOURCE = VideoSourceType?.VideoSourceCamera ?? 0;
 
   const remoteUid = remoteUsers[0] || 0;
+  const remoteConnected = remoteUid !== 0;
+  const peerRemoteConnected =
+    remoteConnected || (!isLive && isSimulation && isJoined);
+  const useMuxFallback = isLive && Boolean(muxHlsUrl && !remoteConnected);
+  const { player: muxPlayer, showPlayer: showMuxPlayer } = useStableVideoPlayer(muxHlsUrl, {
+    enabled: useMuxFallback,
+    loop: true,
+    autoPlay: true,
+  });
+  const hasInitiated = useRef(false);
+  const isEndingCall = useRef(false);
+  const remoteMediaSyncedRef = useRef(false);
+  const ringPlayer = useAudioPlayer(PEER_RINGTONE_URL);
+  const setPeerCallActive = useCallStore((s) => s.setPeerCallActive);
+
+  useEffect(() => {
+    if (!isLive) setPeerCallActive(true);
+    return () => {
+      if (!isLive) setPeerCallActive(false);
+      try {
+        ringPlayer.pause();
+      } catch (_) {}
+    };
+  }, [isLive, setPeerCallActive, ringPlayer]);
+
+  const leavePeerCallScreen = useCallback(() => {
+    if (isLive) return;
+    exitPeerCall(navigation, { otherUser });
+  }, [navigation, otherUser, isLive]);
+
+  useEffect(() => {
+    if (!isLive || remoteUid !== 0) {
+      setLiveJoinTimedOut(false);
+      return;
+    }
+    const timer = setTimeout(() => setLiveJoinTimedOut(true), 15000);
+    return () => clearTimeout(timer);
+  }, [isLive, remoteUid, isJoined]);
+
+  const retryLiveJoin = useCallback(async () => {
+    setLiveJoinTimedOut(false);
+    hasInitiated.current = false;
+    if (isLive && sessionParams.role) {
+      await initWithSession({ rtcToken, role: sessionParams.role });
+    } else if (isLive) {
+      await init(2, rtcToken);
+    }
+  }, [isLive, sessionParams.role, rtcToken, initWithSession, init]);
 
   const [callDuration, setCallDuration] = useState(0);
   const [isFocusSwapped, setIsFocusSwapped] = useState(false); // Feature 3
@@ -255,6 +329,8 @@ const VideoCallScreen = ({ route, navigation }) => {
   const handleTouchEnd = (e) => {
     const deltaX = e.nativeEvent.pageX - touchStartX.current;
     const deltaY = e.nativeEvent.pageY - touchStartY.current;
+
+    if (!isLive) return;
 
     // Detect horizontal swipe (swipe right to hide HUD, swipe left to restore)
     if (Math.abs(deltaX) > 60 && Math.abs(deltaY) < 50) {
@@ -321,12 +397,19 @@ const VideoCallScreen = ({ route, navigation }) => {
     if (activeCall?.status === 'declined') {
       setCallStatus('declined');
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      setTimeout(() => navigation.goBack(), 2000);
+      setTimeout(() => leavePeerCallScreen(), 2000);
     } else if (activeCall?.status === 'accepted') {
       setCallStatus('active');
       stopRingingSound();
+    } else if (activeCall?.status === 'ended') {
+      if (isEndingCall.current) return;
+      isEndingCall.current = true;
+      stopRingingSound();
+      leave();
+      clearCall();
+      leavePeerCallScreen();
     }
-  }, [activeCall?.status]);
+  }, [activeCall?.status, leavePeerCallScreen, clearCall, leave]);
   
   // Feature 4: Neural Sync Telemetry
   useEffect(() => {
@@ -341,14 +424,15 @@ const VideoCallScreen = ({ route, navigation }) => {
     setSyncPercent(`${Math.round(targetValue * 100)}%`);
     
     // Feature: Automated Manifestation Recovery
-    if (remoteUsers.length > 0 && callStatus !== 'active') {
+    if ((remoteUsers.length > 0 || (!isLive && isSimulation && isJoined)) && callStatus !== 'active') {
       setCallStatus('active');
       stopRingingSound();
     }
 
-    if (!isLive && remoteUsers.length > 0) {
-      agoraToggleAudio(false);
-      agoraToggleSpeaker(true);
+    if (!isLive && remoteUsers.length > 0 && !remoteMediaSyncedRef.current) {
+      remoteMediaSyncedRef.current = true;
+      if (agoraIsMuted) agoraToggleAudio(false);
+      if (!agoraIsSpeakerPhone) agoraToggleSpeaker(true);
     }
 
     // Spatial audio only for live streams (breaks 1:1 call routing on device speakers)
@@ -359,8 +443,6 @@ const VideoCallScreen = ({ route, navigation }) => {
   }, [networkQuality, isFocusSwapped, remoteUid, isLive]);
 
   // Feature 1: Dual-Channel Signaling (Push + Realtime Fallback)
-  const hasInitiated = useRef(false);
-
   useEffect(() => {
     if (!user?.id || hasInitiated.current) return;
     if (!isLive && !otherUser?.id) return; // Skip peer calls without a target
@@ -381,9 +463,6 @@ const VideoCallScreen = ({ route, navigation }) => {
         await init(isLive && !isHost ? 2 : 1, rtcToken);
       }
 
-      if (isAudioOnly) {
-        agoraToggleVideo(true);
-      }
       playStartupSound();
       
       // Feature 3: Caller Ringing feedback (Only for peer calls)
@@ -504,67 +583,83 @@ const VideoCallScreen = ({ route, navigation }) => {
     };
   }, [isLive, streamId]);
 
+  const remoteUsersRef = useRef(remoteUsers);
+  const isSimulationRef = useRef(isSimulation);
+
   useEffect(() => {
+    remoteUsersRef.current = remoteUsers;
+    isSimulationRef.current = isSimulation;
+  }, [remoteUsers, isSimulation]);
 
-    // Feature 4: Handshake Timeout
+  // Feature 4: Handshake timeout (refs avoid stale closure when remote joins)
+  useEffect(() => {
+    if (isLive || !otherUser?.id) return undefined;
+
     const timeoutTimer = setTimeout(() => {
-      if (!isLive && !remoteUsers[0] && !isSimulation) {
-        setCallStatus('timeout');
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-        // Decrement before navigating away on timeout
-        if (isLive && streamId) {
-          supabase.rpc('decrement_live_viewers', { stream_id: streamId })
-            .then(() => {})
-            .catch(() => {});
-        }
+      if (remoteUsersRef.current[0] || isSimulationRef.current) return;
+      setCallStatus('timeout');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
 
-        // C: Missed Call Notification
-        if (otherUser?.id && !isLive) {
-          notificationService.sendPushNotification(
-            otherUser.id,
-            'Missed Call',
-            `Missed call from @${user.username || profile?.username || 'Someone'}`,
-            { 
-              type: 'missed_call',
-              caller: { 
-                id: user.id, 
-                username: user.username || profile?.username, 
-                avatar: profile?.avatar_url 
-              }
+      if (otherUser?.id) {
+        notificationService.sendPushNotification(
+          otherUser.id,
+          'Missed Call',
+          `Missed call from @${user?.username || profile?.username || 'Someone'}`,
+          {
+            type: 'missed_call',
+            caller: {
+              id: user?.id,
+              username: user?.username || profile?.username,
+              avatar: profile?.avatar_url,
             },
-            user.id
-          ).catch(err => console.error('[VideoCall] Missed Call Signaling Failure:', err));
-        }
-
-        setTimeout(() => navigation.goBack(), 3000);
+          },
+          user?.id
+        ).catch((err) => console.error('[VideoCall] Missed Call Signaling Failure:', err));
       }
-    }, 30000); // 30s timeout
 
+      setTimeout(() => leavePeerCallScreen(), 3000);
+    }, 30000);
+
+    return () => clearTimeout(timeoutTimer);
+  }, [isLive, otherUser?.id, user?.id, profile?.username, leavePeerCallScreen]);
+
+  useEffect(() => {
     const timer = setInterval(() => {
-      if (isJoined && (remoteUsers[0] || isSimulation)) {
-        setCallDuration(prev => prev + 1);
-        if (callStatus !== 'active') setCallStatus('active');
+      if (isJoined && (remoteUsersRef.current[0] || isSimulationRef.current)) {
+        setCallDuration((prev) => prev + 1);
+        setCallStatus((prev) => (prev !== 'active' ? 'active' : prev));
       }
     }, 1000);
 
-    controlsY.value = withTiming(0, { duration: 800, easing: Easing.out(Easing.quad) });
-    controlsOpacity.value = withTiming(1, { duration: 800 });
+    return () => clearInterval(timer);
+  }, [isJoined]);
 
-    // Mock animation removed in favor of real telemetry
-
-    return () => {
-      clearInterval(timer);
-      clearTimeout(timeoutTimer);
-      stopRingingSound();
-    };
-  }, []);
+  useEffect(() => {
+    if (!isLive) {
+      controlsY.value = 0;
+      controlsOpacity.value = 1;
+    } else {
+      controlsY.value = withTiming(0, { duration: 800, easing: Easing.out(Easing.quad) });
+      controlsOpacity.value = withTiming(1, { duration: 800 });
+    }
+    return () => stopRingingSound();
+  }, [isLive]);
 
   function playRingingSound() {
-    console.log('--- Outgoing Ringtone Sound Bypassed ---');
+    if (isLive) return;
+    try {
+      ringPlayer.loop = true;
+      ringPlayer.seekTo(0);
+      ringPlayer.play();
+    } catch (e) {
+      if (__DEV__) console.warn('[VideoCall] Ringtone play:', e?.message);
+    }
   }
 
   function stopRingingSound() {
-    console.log('--- Ringtone Sound Stop Bypassed ---');
+    try {
+      ringPlayer.pause();
+    } catch (_) {}
   }
 
   async function playStartupSound() {
@@ -577,54 +672,91 @@ const VideoCallScreen = ({ route, navigation }) => {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const isEndingCall = useRef(false);
+  useEffect(() => () => {
+    isEndingCall.current = false;
+  }, []);
 
   const handleEndCall = async () => {
     if (isEndingCall.current) return;
-    try {
-      isEndingCall.current = true;
-    } catch (e) {
-      console.warn('[NeuralLink] isEndingCall Ref Mutation Guarded');
-    }
+    isEndingCall.current = true;
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-    
-    // Kinetic Vault Cleanup Protocol
-    try {
-      const cacheDir = FileSystem.cacheDirectory;
-      if (cacheDir) {
-        const dirInfo = await FileSystem.getInfoAsync(cacheDir);
-        if (dirInfo.exists) {
-          const files = await FileSystem.readDirectoryAsync(cacheDir);
-          const videoArtifacts = files.filter(f => f.endsWith('.mp4') || f.endsWith('.tmp') || f.includes('neural_'));
-          
-          await Promise.all(videoArtifacts.map(async (file) => {
-            const filePath = `${cacheDir}${file}`;
-            await FileSystem.deleteAsync(filePath, { idempotent: true });
-          }));
-          console.log(`[KineticVault] Purged ${videoArtifacts.length} temporary neural artifacts.`);
-        }
-      }
-    } catch (cleanupErr) {
-      console.log('[KineticVault] Cache cleanup bypassed:', cleanupErr.message);
-    }
+    stopRingingSound();
 
-    // Leave presence channel (hook's leave — also cleans up on unmount automatically)
-    await presenceLeave();
+    const callType = isAudioOnly ? 'audio' : 'video';
+    if (!isLive && user?.id && otherUser?.id) {
+      await endCall(user, otherUser.id, callType);
+    }
+    clearCall();
+    setPeerCallActive(false);
 
     leave();
-    
+    presenceLeave().catch(() => {});
+
     if (isLive && isHost) {
       navigation.replace('LiveSummary', {
         duration: callDuration,
         viewerCount: liveViewerCount,
-        coinsEarned: 0, // We can wire this to wallet stats later
-        newFollowers: 0
+        coinsEarned: 0,
+        newFollowers: 0,
       });
+      const cacheDir = FileSystem.cacheDirectory;
+      if (cacheDir) {
+        FileSystem.getInfoAsync(cacheDir)
+          .then((dirInfo) => {
+            if (!dirInfo.exists) return null;
+            return FileSystem.readDirectoryAsync(cacheDir);
+          })
+          .then((files) => {
+            if (!files?.length) return;
+            const videoArtifacts = files.filter(
+              (f) => f.endsWith('.mp4') || f.endsWith('.tmp') || f.includes('neural_')
+            );
+            return Promise.all(
+              videoArtifacts.map((file) =>
+                FileSystem.deleteAsync(`${cacheDir}${file}`, { idempotent: true })
+              )
+            );
+          })
+          .catch(() => {});
+      }
     } else {
-      navigation.goBack();
+      leavePeerCallScreen();
     }
   };
+
+  // Peer call: end on both devices when the other party hangs up
+  useEffect(() => {
+    if (isLive || !user?.id || !otherUser?.id) return undefined;
+
+    const channel = supabase
+      .channel(`peer_call_end_${user.id}_${otherUser.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `receiver_id=eq.${user.id}`,
+        },
+        (payload) => {
+          const signal = parseCallSignal(payload.new?.content);
+          if (signal?.action !== 'ENDED' && signal?.action !== 'DECLINED') return;
+          if (payload.new?.sender_id !== otherUser.id) return;
+          if (isEndingCall.current) return;
+          isEndingCall.current = true;
+          stopRingingSound();
+          leave();
+          clearCall();
+          leavePeerCallScreen();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isLive, user?.id, otherUser?.id, leavePeerCallScreen, clearCall, leave]);
 
   const handleSendChatMessage = async (text) => {
     if (!text.trim()) return;
@@ -697,8 +829,9 @@ const VideoCallScreen = ({ route, navigation }) => {
       if (e.message.includes('FRAUD_SENTRY')) {
         Alert.alert('FRAUD SENTRY', 'Velocity limit reached. Please stabilize before further manifestations.');
       } else if (e.message.includes('insufficient')) {
-        Alert.alert('NEURAL DEFICIT', 'Insufficient Twin Coins. Visit the bank to top up.', [
-          { text: 'GO TO BANK', onPress: () => navigation.navigate('CoinStore') },
+        const bankTarget = canAccessCoinsHub(profile, user) ? 'CoinStore' : 'Wallet';
+        Alert.alert('NEURAL DEFICIT', 'Insufficient Twin Coins. Recharge to send this gift.', [
+          { text: bankTarget === 'CoinStore' ? 'TWIN BANK' : 'WALLET', onPress: () => navigation.navigate(bankTarget) },
           { text: 'CANCEL', style: 'cancel' }
         ]);
       }
@@ -751,14 +884,44 @@ const VideoCallScreen = ({ route, navigation }) => {
     : { uri: otherUser?.avatar || otherUser?.avatar_url || DEFAULT_AVATAR };
 
   const renderRemoteView = () => {
-    const remoteConnected = remoteUid !== 0;
-    const showPlaceholder =
-      isSimulation ||
-      !isJoined ||
-      (!isAudioOnly && !remoteConnected);
+    const muxFallbackActive = useMuxFallback && showMuxPlayer;
+
+    if (muxFallbackActive) {
+      return (
+        <View style={StyleSheet.absoluteFill}>
+          <VideoView
+            player={muxPlayer}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            nativeControls={false}
+          />
+          <LinearGradient
+            colors={['rgba(0,0,0,0.15)', 'transparent', 'rgba(0,0,0,0.35)']}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
+        </View>
+      );
+    }
+
+    const showPlaceholder = (() => {
+      if (isSimulation || !isJoined) return true;
+      if (isLive) return !remoteConnected && !useMuxFallback;
+      if (!remoteConnected) return true;
+      if (isAudioOnly) return true;
+      return false;
+    })();
 
     if (showPlaceholder) {
       if (isLive) {
+        const statusLine = joinError
+          ? 'CONNECTION FAILED'
+          : liveJoinTimedOut
+            ? 'HOST NOT ON CAMERA YET'
+            : isJoined
+              ? 'WAITING FOR HOST VIDEO…'
+              : 'CONNECTING…';
+
         return (
           <View style={styles.livePlaceholderContainer}>
             <Image 
@@ -779,13 +942,22 @@ const VideoCallScreen = ({ route, navigation }) => {
                 />
               </Animated.View>
               
-              <Text style={styles.livePlaceholderText}>JOINING LIVE...</Text>
-              <Text style={styles.livePlaceholderSubtext}>{otherUser?.username?.toUpperCase() ?? 'TWINWORLD'}</Text>
+              <Text style={styles.livePlaceholderText}>{statusLine}</Text>
+              <Text style={styles.livePlaceholderSubtext}>
+                @{otherUser?.username ?? 'host'} · {liveJoinTimedOut ? 'Ask them to open Camera → LIVE' : 'Hang tight'}
+              </Text>
               
               {joinError ? (
                 <View style={styles.liveErrorPill}>
-                  <Text style={styles.liveErrorText}>Connection Failed: {joinError}</Text>
+                  <Text style={styles.liveErrorText}>{joinError}</Text>
+                  <TouchableOpacity onPress={retryLiveJoin} style={styles.liveRetryBtn}>
+                    <Text style={styles.liveRetryText}>RETRY</Text>
+                  </TouchableOpacity>
                 </View>
+              ) : liveJoinTimedOut ? (
+                <TouchableOpacity onPress={retryLiveJoin} style={styles.liveRetryBtn}>
+                  <Text style={styles.liveRetryText}>RETRY CONNECTION</Text>
+                </TouchableOpacity>
               ) : (
                 <View style={{ marginTop: 30 }}>
                   <ActivityIndicator size="large" color="#FF2D55" />
@@ -798,67 +970,43 @@ const VideoCallScreen = ({ route, navigation }) => {
 
       return (
         <View style={styles.blackoutContainer}>
-          <Image 
+          <Image
             source={remoteAvatar}
-            style={StyleSheet.absoluteFill} 
-            blurRadius={isAudioOnly ? 20 : 40} 
-            onError={(e) => console.log('VideoCall Bg Avatar Load Error:', e.nativeEvent.error)}
+            style={StyleSheet.absoluteFill}
+            blurRadius={50}
+            resizeMode="cover"
           />
           <LinearGradient
-            colors={['rgba(0,0,0,0.4)', 'rgba(0,0,0,0.8)']}
+            colors={['rgba(0,0,0,0.55)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.7)']}
             style={StyleSheet.absoluteFill}
           />
-          <View style={styles.remotePlaceholder}>
-            <Animated.View style={[styles.avatarAura, avatarAuraStyle]}>
-              <Image 
-                source={remoteAvatar}
-                style={styles.connectingAvatar} 
-                resizeMode="cover"
-                onError={(e) => console.log('VideoCall Connect Avatar Load Error:', e.nativeEvent.error)}
-              />
-            </Animated.View>
-            <Text style={styles.waitingText}>
-              {isSimulation ? 'SIMULATION MODE — NATIVE BUILD REQUIRED' :
-               isAudioOnly && remoteConnected ? 'VOICE CALL ACTIVE' :
-               isAudioOnly ? 'CONNECTING AUDIO' :
-               callStatus === 'ringing' ? 'RINGING' : 
-               callStatus === 'declined' ? 'CALL DECLINED' : 
-               callStatus === 'timeout' ? 'USER UNAVAILABLE' : 
-               'CONNECTING'} {otherUser?.username?.toUpperCase() ?? ''}
-            </Text>
-            {joinError ? (
-              <Text style={styles.waitingSubtext}>{joinError}</Text>
-            ) : null}
-            {(!isJoined || callStatus === 'initiating') && (
-              <ActivityIndicator size="large" color="#00CCFF" style={{ marginTop: 20 }} />
-            )}
-          </View>
         </View>
       );
     }
 
-    if (isAudioOnly && remoteConnected) {
-      return (
-        <View style={styles.blackoutContainer}>
-          <Image source={remoteAvatar} style={StyleSheet.absoluteFill} blurRadius={20} />
-          <LinearGradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0.85)']} style={StyleSheet.absoluteFill} />
-          <View style={styles.remotePlaceholder}>
-            <Animated.View style={[styles.avatarAura, avatarAuraStyle]}>
-              <Image source={remoteAvatar} style={styles.connectingAvatar} resizeMode="cover" />
-            </Animated.View>
-            <Text style={styles.waitingText}>VOICE LINK ACTIVE</Text>
-            <Text style={styles.waitingSubtext}>@{otherUser?.username || 'Twin Node'}</Text>
-          </View>
-        </View>
-      );
-    }
-
-    if (RtcSurfaceView && remoteConnected) {
+    if (RtcSurfaceView && remoteConnected && !isAudioOnly) {
       return (
         <RtcSurfaceView
-          canvas={{ uid: remoteUid }}
+          canvas={{ uid: remoteUid, sourceType: REMOTE_VIDEO_SOURCE }}
           style={StyleSheet.absoluteFill}
         />
+      );
+    }
+
+    if (!isLive && remoteConnected) {
+      return (
+        <View style={styles.blackoutContainer}>
+          <Image
+            source={remoteAvatar}
+            style={StyleSheet.absoluteFill}
+            blurRadius={isAudioOnly ? 40 : 20}
+            resizeMode="cover"
+          />
+          <LinearGradient
+            colors={['rgba(0,0,0,0.55)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.7)']}
+            style={StyleSheet.absoluteFill}
+          />
+        </View>
       );
     }
 
@@ -956,18 +1104,85 @@ const VideoCallScreen = ({ route, navigation }) => {
     );
   };
 
+  const peerDisplayName = useMemo(() => {
+    const raw = (otherUser?.username || 'Twin Node').replace(/^@/, '').trim();
+    if (raw.includes(' ')) return raw;
+    return raw
+      .split(/[._-]/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  }, [otherUser?.username]);
+
+  const peerStatusLabel = useMemo(() => {
+    if (joinError) return joinError;
+    if (callStatus === 'declined') return 'Call declined';
+    if (callStatus === 'timeout') return 'No answer';
+    if (peerRemoteConnected || callStatus === 'active') return formatTime(callDuration);
+    if (callStatus === 'ringing' || callStatus === 'initiating') return 'Calling...';
+    return 'Connecting...';
+  }, [callStatus, peerRemoteConnected, callDuration, joinError]);
+
+  const localVideoActive = !agoraIsVideoOff;
+  const showPeerHero = !isLive && (!peerRemoteConnected || !localVideoActive);
+  const showLocalPip = !isLive && localVideoActive && (RtcSurfaceView || isSimulation);
+
+  const renderPeerCallChrome = () => (
+    <PeerCallChromeV2
+      insets={insets}
+      isAudioOnly={isAudioOnly}
+      peerDisplayName={peerDisplayName}
+      peerStatusLabel={peerStatusLabel}
+      remoteAvatar={remoteAvatar}
+      showPeerHero={showPeerHero}
+      showLocalPip={showLocalPip}
+      peerRemoteConnected={peerRemoteConnected}
+      callStatus={callStatus}
+      showLocalPipNode={isFocusSwapped ? renderRemoteView() : renderLocalView()}
+      agoraIsVideoOff={agoraIsVideoOff}
+      agoraIsMuted={agoraIsMuted}
+      agoraIsSpeakerPhone={agoraIsSpeakerPhone}
+      onEndCall={handleEndCall}
+      onToggleVideo={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        agoraToggleVideo();
+      }}
+      onToggleAudio={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        agoraToggleAudio();
+      }}
+      onFlipCamera={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        agoraSwitchCamera();
+      }}
+      onEnableCamera={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        agoraEnableLocalVideo();
+      }}
+      onToggleSpeaker={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        agoraToggleSpeaker();
+      }}
+      onSwapPip={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        setIsFocusSwapped(!isFocusSwapped);
+      }}
+      onMinimize={() => navigation.goBack()}
+    />
+  );
+
   return (
-    <View 
-      style={styles.container} 
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
-    >
+    <View style={styles.container} pointerEvents="box-none">
       <StatusBar hidden />
       
       {/* Background Layer: Remote user usually, or local if swapped */}
-      <View style={StyleSheet.absoluteFill}>
+      <View
+        style={StyleSheet.absoluteFill}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
         {isFocusSwapped ? renderLocalView() : renderRemoteView()}
-        {showEffects && <HolographicGrid />}
+        {showEffects && isLive && <HolographicGrid />}
         
         {/* Like Particle Engine Render Layer */}
         {likeBursts.map(burst => (
@@ -986,9 +1201,9 @@ const VideoCallScreen = ({ route, navigation }) => {
         pointerEvents="none"
       />
 
-      {/* Feature 4: Neural Sync Integrity Bar / Live Stream Header */}
+      {/* Live stream header */}
+      {isLive && (
       <Animated.View style={cleanModeTopStyle}>
-        {isLive ? (
           <View style={[styles.liveHeaderContainer, { top: insets.top + 10 }]}>
             <View style={styles.liveHeaderLeft}>
               <TouchableOpacity onPress={handleEndCall} style={styles.liveBackBtn}>
@@ -1019,20 +1234,11 @@ const VideoCallScreen = ({ route, navigation }) => {
               <Ionicons name="ellipsis-vertical" size={22} color="#fff" />
             </TouchableOpacity>
           </View>
-        ) : (
-          <View style={[styles.syncBarContainer, { top: insets.top + 10 }]}>
-            <View style={styles.syncBarHeader}>
-              <Text style={styles.syncLabel}>{i18n.t('neural_sync')}</Text>
-              <Animated.Text style={[styles.syncPercent, syncPercentColorStyle]}>
-                {syncPercent}
-              </Animated.Text>
-            </View>
-            <View style={styles.syncTrack}>
-              <Animated.View style={[styles.syncFill, syncFillStyle]} />
-            </View>
-          </View>
-        )}
       </Animated.View>
+      )}
+
+      {/* Peer call UI (FaceTime-style) */}
+      {!isLive && renderPeerCallChrome()}
 
       {/* Floating Reactions Hub (Feature 2) */}
       <View style={styles.reactionOverlay} pointerEvents="none">
@@ -1055,50 +1261,7 @@ const VideoCallScreen = ({ route, navigation }) => {
         </Animated.View>
       )}
 
-      {/* Feature 3: PIP Focus Swapping - Peer Call only */}
-      {!isLive && (
-        <Animated.View style={[{ top: insets.top + 60, position: 'absolute', right: 16 }, cleanModeTopStyle]}>
-          <TouchableOpacity 
-            style={styles.pipContainer}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              setIsFocusSwapped(!isFocusSwapped);
-            }}
-            activeOpacity={0.9}
-          >
-            <View style={styles.pipInner}>
-              {isFocusSwapped ? renderRemoteView() : renderLocalView()}
-              <View style={styles.pipOverlay}>
-                <Ionicons name="swap-horizontal" size={16} color="#fff" />
-              </View>
-            </View>
-          </TouchableOpacity>
-        </Animated.View>
-      )}
-
-      {/* Header Info - Peer Call only */}
-      {!isLive && (
-        <Animated.View style={[{ top: insets.top + 60, position: 'absolute', left: 16 }, cleanModeTopStyle]}>
-          <View style={styles.header}>
-            <BlurView intensity={20} tint="dark" style={styles.headerBlur}>
-              <View style={styles.userInfo}>
-                <Text style={styles.userName}>{otherUser?.username || 'Twin Node'}</Text>
-                <View style={styles.statusRow}>
-                  <View style={[styles.liveDot, { backgroundColor: isJoined ? '#34C759' : '#FF3B30' }]} />
-                  <Text style={styles.duration}>
-                    {callStatus === 'active' ? formatTime(callDuration) : 
-                     callStatus === 'ringing' ? 'RINGING...' : 
-                     callStatus === 'declined' ? 'DECLINED' : 
-                     callStatus === 'timeout' ? 'TIMEOUT' : 'CALIBRATING...'}
-                  </Text>
-                </View>
-              </View>
-            </BlurView>
-          </View>
-        </Animated.View>
-      )}
-
-      {/* Vibe / Bottom Deck Controller */}
+      {/* Live bottom deck */}
       {isLive ? (
         /* High-Fidelity Bottom Live Chat Deck matching YouTube screenshot */
         <Animated.View style={[[styles.liveChatDeck, { bottom: insets.bottom + 10 }], cleanModeBottomStyle]}>
@@ -1225,110 +1388,10 @@ const VideoCallScreen = ({ route, navigation }) => {
             </Modal>
           )}
         </Animated.View>
-      ) : (
-        /* Standard call controls */
-        <Animated.View style={cleanModeBottomStyle}>
-          {/* Vibe Reactions Row (Feature 2) */}
-          <View style={[styles.vibeRow, { bottom: insets.bottom + 120 }]}>
-            <TouchableOpacity 
-              style={[styles.vibeBtn, showGifts && { borderColor: '#FFD700' }]}
-              onPress={() => setShowGifts(!showGifts)}
-            >
-              <BlurView intensity={30} tint="light" style={styles.vibeBlur}>
-                <MaterialCommunityIcons name="gift" size={22} color={showGifts ? "#FFD700" : "#fff"} />
-              </BlurView>
-            </TouchableOpacity>
+      ) : null}
 
-            {['heart', 'pulse', 'sparkles', 'flame'].map((vibe) => (
-              <TouchableOpacity 
-                key={vibe} 
-                style={styles.vibeBtn}
-                onPress={() => triggerVibe(vibe)}
-              >
-                <BlurView intensity={30} tint="light" style={styles.vibeBlur}>
-                  <Ionicons 
-                    name={vibe === 'pulse' ? 'pulse' : vibe === 'sparkles' ? 'sparkles' : vibe === 'flame' ? 'flame' : 'heart'} 
-                    size={22} 
-                    color="#fff" 
-                  />
-                </BlurView>
-              </TouchableOpacity>
-            ))}
-
-
-          </View>
-
-          {/* Controls Hub */}
-          <Animated.View style={[
-            styles.controlsContainer,
-            { bottom: insets.bottom + 20 },
-            controlsContainerStyle,
-          ]}>
-            <BlurView intensity={40} tint="dark" style={styles.controlsBlur}>
-              <View style={styles.controlsRow}>
-                <TouchableOpacity 
-                  style={[styles.controlBtn, agoraIsVideoOff && styles.controlBtnActive]} 
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    agoraToggleVideo();
-                  }}
-                >
-                  <Ionicons 
-                    name={agoraIsVideoOff ? "videocam-off" : "videocam"} 
-                    size={26} 
-                    color={agoraIsVideoOff ? "#fff" : "rgba(255,255,255,0.8)"} 
-                  />
-                </TouchableOpacity>
-
-                <TouchableOpacity 
-                  style={[styles.controlBtn, agoraIsMuted && styles.controlBtnActive]} 
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    agoraToggleAudio();
-                  }}
-                >
-                  <Ionicons 
-                    name={agoraIsMuted ? "mic-off" : "mic"} 
-                    size={26} 
-                    color={agoraIsMuted ? "#fff" : "rgba(255,255,255,0.8)"} 
-                  />
-                </TouchableOpacity>
-
-                <TouchableOpacity 
-                  style={[styles.controlBtn, !agoraIsSpeakerPhone && styles.controlBtnActive]} 
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    agoraToggleSpeaker();
-                  }}
-                >
-                  <Ionicons name={agoraIsSpeakerPhone ? "volume-high" : "volume-mute"} size={26} color="rgba(255,255,255,0.8)" />
-                </TouchableOpacity>
-
-                <TouchableOpacity 
-                  style={[styles.controlBtn, showSettings && styles.controlBtnActive]} 
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                    setShowSettings(!showSettings);
-                  }}
-                >
-                  <Ionicons name="options" size={24} color={showSettings ? "#fff" : "rgba(255,255,255,0.8)"} />
-                </TouchableOpacity>
-
-                <TouchableOpacity 
-                  style={styles.endCallBtn} 
-                  onPress={handleEndCall}
-                >
-                  <LinearGradient colors={['#FF3B30', '#FF3399']} style={StyleSheet.absoluteFill} />
-                  <Ionicons name="call" size={28} color="#fff" />
-                </TouchableOpacity>
-              </View>
-            </BlurView>
-          </Animated.View>
-        </Animated.View>
-      )}
-
-      {/* Segmented Gifting Tabs Drawer */}
-      {renderGiftSheet()}
+      {/* Segmented Gifting Tabs Drawer (live only) */}
+      {isLive && renderGiftSheet()}
 
       {/* Settings Hub Modal Manifestation */}
       {showSettings && (
@@ -1496,6 +1559,21 @@ const styles = StyleSheet.create({
     color: '#FF3B30',
     fontSize: 12,
     fontWeight: '800',
+    textAlign: 'center',
+  },
+  liveRetryBtn: {
+    marginTop: 14,
+    backgroundColor: '#FF2D55',
+    paddingHorizontal: 22,
+    paddingVertical: 10,
+    borderRadius: 22,
+    alignSelf: 'center',
+  },
+  liveRetryText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 1.5,
   },
   header: {
     position: 'absolute',
@@ -1691,7 +1769,119 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     transform: [{ rotate: '135deg' }],
-    overflow: 'hidden'
+    overflow: 'hidden',
+  },
+  peerCallHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    zIndex: 100,
+  },
+  peerCallHeaderBtn: {
+    width: 44,
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  peerCallHeaderCenter: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  peerCallHeaderTitle: {
+    textAlign: 'center',
+    color: '#fff',
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  peerCallHeaderSubtitle: {
+    marginTop: 2,
+    color: 'rgba(255,255,255,0.55)',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  peerCallHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  peerCallHero: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '28%',
+    alignItems: 'center',
+    zIndex: 50,
+  },
+  peerCallAvatar: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: '#1a1a1a',
+  },
+  peerCallHeroName: {
+    marginTop: 20,
+    color: '#fff',
+    fontSize: 26,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+    paddingHorizontal: 24,
+  },
+  peerCallHeroStatus: {
+    marginTop: 8,
+    color: 'rgba(255,255,255,0.65)',
+    fontSize: 16,
+    fontWeight: '400',
+    textAlign: 'center',
+  },
+  peerPip: {
+    position: 'absolute',
+    right: 16,
+    width: 100,
+    height: 140,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#111',
+    zIndex: 90,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+  },
+  peerCallControlsRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    zIndex: 100,
+  },
+  peerCallControlBtn: {
+    flex: 1,
+    maxWidth: 62,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(60,60,67,0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  peerCallControlBtnActive: {
+    backgroundColor: 'rgba(255,255,255,0.22)',
+  },
+  peerCallControlBtnDisabled: {
+    opacity: 0.85,
+  },
+  peerCallEndBtn: {
+    backgroundColor: '#FF3B30',
+    flex: 1,
+    maxWidth: 62,
   },
   settingsOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 1000, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.6)' },
   settingsCard: { width: SCREEN_WIDTH - 80, padding: 30, borderRadius: 32, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', overflow: 'hidden' },

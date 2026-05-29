@@ -20,16 +20,18 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { useStripe } from '@stripe/stripe-react-native';
 import { BlurView } from 'expo-blur';
-import { COIN_PACKS } from '../config/coinPacks';
+import { COIN_PACKS, estimateBoostReachFromPack } from '../config/coinPacks';
+import { REACH_FORMULA_LABEL } from '../config/visibilityBoostConfig';
 import { economicService } from '../services/economicService';
+import { canAccessCoinsHub } from '../utils/walletAccess';
 
 const { width, height } = Dimensions.get('window');
 
 const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 
-const CoinStoreScreen = ({ navigation }) => {
+const CoinStoreScreen = ({ navigation, route }) => {
   const { vibe, isDark } = useTheme();
-  const { user } = useAuthStore();
+  const { user, profile } = useAuthStore();
   const { coins, purchaseCoins, fetchWallet } = useWalletStore();
   const [loading, setLoading] = useState(false);
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
@@ -41,6 +43,10 @@ const CoinStoreScreen = ({ navigation }) => {
   const bgAnim2 = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (!canAccessCoinsHub(profile, user)) {
+      navigation.replace('Wallet');
+      return;
+    }
     if (user?.id) fetchWallet(user.id);
     
     // Entrance animation
@@ -63,7 +69,26 @@ const CoinStoreScreen = ({ navigation }) => {
         Animated.timing(bgAnim2, { toValue: 0, duration: 12000, useNativeDriver: true })
       ])
     ).start();
-  }, [user?.id]);
+  }, [user?.id, profile, navigation]);
+
+  useEffect(() => {
+    const focusPackId = route?.params?.focusPackId;
+    if (!focusPackId) return;
+    const pack = COIN_PACKS.find((p) => p.id === focusPackId);
+    if (!pack) return;
+    // Lightweight one-tap flow: show a confirm prompt and let Stripe handle payment sheet.
+    const t = setTimeout(() => {
+      Alert.alert(
+        'Quick Recharge',
+        `Buy ${pack.coins.toLocaleString()} TC for $${pack.price}?`,
+        [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Buy', onPress: () => handlePurchase(pack) },
+        ],
+      );
+    }, 350);
+    return () => clearTimeout(t);
+  }, [route?.params?.focusPackId]);
 
   const handlePurchase = async (pack) => {
     if (!user?.id) return;
@@ -181,12 +206,14 @@ const CoinStoreScreen = ({ navigation }) => {
 
           <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
             <Text style={styles.sectionTitle}>SELECT PACKAGE</Text>
+            <Text style={styles.sectionHint}>{REACH_FORMULA_LABEL}</Text>
           </Animated.View>
 
           {/* Vertical Pack List */}
           <View style={styles.packsContainer}>
             {COIN_PACKS.map((pack, index) => {
-              const isPopular = pack.popular;
+              const isPopular = pack.popular || pack.bestValue;
+              const showBonus = pack.bonusMultiplier > 1;
               return (
                 <Animated.View 
                   key={pack.id} 
@@ -218,7 +245,12 @@ const CoinStoreScreen = ({ navigation }) => {
                       {isPopular && (
                         <View style={styles.popularBadge}>
                           <LinearGradient colors={[vibe.primary, vibe.secondary]} style={StyleSheet.absoluteFill} />
-                          <Text style={styles.popularText}>BEST VALUE</Text>
+                          <Text style={styles.popularText}>{pack.bestValue ? '2X · MAX PACK' : 'BEST VALUE'}</Text>
+                        </View>
+                      )}
+                      {showBonus && !pack.bestValue && (
+                        <View style={[styles.popularBadge, { right: 8, left: undefined, top: 8 }]}>
+                          <Text style={styles.popularText}>{pack.tag}</Text>
                         </View>
                       )}
                       
@@ -229,9 +261,15 @@ const CoinStoreScreen = ({ navigation }) => {
                         >
                           <MaterialCommunityIcons name={pack.icon} size={30} color={isPopular ? '#fff' : vibe.primary} />
                         </LinearGradient>
-                        <View>
+                        <View style={{ flex: 1 }}>
                           <Text style={styles.packCoins}>{pack.coins.toLocaleString()} TC</Text>
-                          <Text style={styles.packDesc}>Manifestation Grade {pack.id.slice(-1)}</Text>
+                          {showBonus ? (
+                            <Text style={styles.packDesc}>
+                              was {pack.baseCoins.toLocaleString()} · {pack.tag}
+                            </Text>
+                          ) : (
+                            <Text style={styles.packDesc}>~{estimateBoostReachFromPack(pack)} reach @ PULSE boost</Text>
+                          )}
                         </View>
                       </View>
 
@@ -332,7 +370,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   historyText: { color: '#fff', fontSize: 12, fontWeight: '800', marginRight: 8, letterSpacing: 1 },
-  sectionTitle: { color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: '900', letterSpacing: 4, marginBottom: 16, marginLeft: 8 },
+  sectionTitle: { color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: '900', letterSpacing: 4, marginBottom: 8, marginLeft: 8 },
+  sectionHint: { color: 'rgba(255,255,255,0.28)', fontSize: 9, fontWeight: '600', marginBottom: 16, marginLeft: 8, lineHeight: 14 },
   packsContainer: { gap: 16 },
   packWrapper: { position: 'relative', borderRadius: 24 },
   popularBorder: {

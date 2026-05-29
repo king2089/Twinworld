@@ -3,6 +3,7 @@ import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import { supabase } from '../utils/supabase';
 import Constants from 'expo-constants';
+import i18n from '../i18n';
 
 // Configure how notifications should be handled when the app is running
 Notifications.setNotificationHandler({
@@ -17,6 +18,37 @@ Notifications.setNotificationHandler({
 console.log('[Neural Link] Notification Protocol Manifested.');
 
 const notificationService = {
+  _normalizeLocale(l) {
+    const raw = String(l || '').slice(0, 2).toLowerCase();
+    return ['en', 'es', 'fr', 'ja'].includes(raw) ? raw : 'en';
+  },
+
+  async _getUserLocale(userId) {
+    try {
+      const { data } = await supabase
+        .from('profiles')
+        .select('languages')
+        .eq('id', userId)
+        .maybeSingle();
+      const main = Array.isArray(data?.languages) ? data.languages[0] : null;
+      return this._normalizeLocale(main);
+    } catch (_) {
+      return 'en';
+    }
+  },
+
+  _tForLocale(locale, key, params = {}) {
+    const prev = i18n.locale;
+    try {
+      i18n.locale = this._normalizeLocale(locale);
+      return i18n.t(key, params);
+    } catch (_) {
+      return i18n.t(key, params);
+    } finally {
+      i18n.locale = prev;
+    }
+  },
+
   async registerForPushNotificationsAsync(userId) {
     let token;
 
@@ -142,9 +174,21 @@ const notificationService = {
   },
 
   // Feature 1: Trigger remote push notification for calls/messages
-  async sendPushNotification(receiverId, title, body, data = {}, actorId = null) {
+  async sendPushNotification(receiverId, title, body, data = {}, actorId = null, options = {}) {
+    const { skipExpoPush = false } = options;
     try {
-      console.log(`[Neural Link] Sending Push Notification to ${receiverId}: ${title}`);
+      // If caller passes i18n descriptors, localize to receiver language.
+      const receiverLocale = await this._getUserLocale(receiverId);
+      const resolvedTitle =
+        title && typeof title === 'object' && title.key
+          ? this._tForLocale(receiverLocale, title.key, title.params || {})
+          : title;
+      const resolvedBody =
+        body && typeof body === 'object' && body.key
+          ? this._tForLocale(receiverLocale, body.key, body.params || {})
+          : body;
+
+      console.log(`[Neural Link] Sending Push Notification to ${receiverId}: ${resolvedTitle}`);
       
       // Neural Identity Safeguard: Resolve actorId from session if null
       let finalActorId = actorId;
@@ -158,7 +202,7 @@ const notificationService = {
         actor_id: finalActorId,
         sender_id: finalActorId,
         type: data.type || 'message',
-        message: `${title}: ${body}`,
+        message: `${resolvedTitle}: ${resolvedBody}`,
         metadata: data,
         video_id: data.video_id || null,
         is_read: false
@@ -173,13 +217,21 @@ const notificationService = {
         .eq('id', receiverId)
         .single();
 
-      if (profile?.push_token && profile.notifications_enabled !== false) {
+      const { data: { session } } = await supabase.auth.getSession();
+      const isSelfNotify = session?.user?.id && receiverId === session.user.id;
+
+      if (
+        !skipExpoPush &&
+        !isSelfNotify &&
+        profile?.push_token &&
+        profile.notifications_enabled !== false
+      ) {
         // Expo Push API Payload
         const message = {
           to: profile.push_token,
           sound: 'default',
-          title: title,
-          body: body,
+          title: resolvedTitle,
+          body: resolvedBody,
           data: data,
         };
 

@@ -1,115 +1,115 @@
 import i18n from '../i18n';
-import React, { useEffect, useState } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  TouchableOpacity, 
+import React, { useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
   Image,
+  Platform,
   Dimensions,
-  Platform
 } from 'react-native';
-import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withSpring, 
-  withRepeat, 
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSpring,
+  withRepeat,
   withTiming,
   Easing,
   interpolate,
-  withSequence
+  FadeIn,
+  FadeOut,
 } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useCallStore } from '../store/useCallStore';
+import { normalizeAgoraChannelName, peerUserForVideoCall } from '../utils/callChannel';
+import { ensureCallPermissions } from '../utils/peerCallFlow';
 import { useAuthStore } from '../store/useAuthStore';
 import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { COMMS_V2, COMMS_UI_VERSION } from '../config/communicationsUiV2';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const { height: SCREEN_H } = Dimensions.get('window');
 
 const IncomingCallModal = () => {
   const { incomingCall, clearCall, declineCall, acceptCall } = useCallStore();
   const { user } = useAuthStore();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  
-  const slideY = useSharedValue(-200);
+
+  const sheetY = useSharedValue(SCREEN_H);
   const pulse = useSharedValue(1);
-  const opacity = useSharedValue(0);
-  const auraScale = useSharedValue(1);
+  const ringScale = useSharedValue(1);
 
   useEffect(() => {
     let hapticInterval;
 
     if (incomingCall) {
-      // Manifestation sequence
-      slideY.value = withSpring(insets.top + 10, { damping: 15, stiffness: 100 });
-      opacity.value = withTiming(1, { duration: 500 });
-      
+      sheetY.value = withSpring(0, { damping: 22, stiffness: 180 });
       hapticInterval = setInterval(() => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      }, 1500);
-
+      }, 1800);
       pulse.value = withRepeat(
-        withTiming(1.05, { duration: 1000, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1.04, { duration: 900, easing: Easing.inOut(Easing.ease) }),
         -1,
         true
       );
-      
-      auraScale.value = withRepeat(
-        withTiming(1.4, { duration: 2000, easing: Easing.out(Easing.quad) }),
+      ringScale.value = withRepeat(
+        withTiming(1.35, { duration: 1600, easing: Easing.out(Easing.quad) }),
         -1,
         false
       );
     } else {
-      slideY.value = withTiming(-200, { duration: 400, easing: Easing.in(Easing.quad) });
-      opacity.value = withTiming(0, { duration: 300 });
+      sheetY.value = withTiming(SCREEN_H, { duration: 320 });
       pulse.value = withTiming(1);
     }
 
     return () => {
       if (hapticInterval) clearInterval(hapticInterval);
     };
-  }, [incomingCall, insets.top]);
+  }, [incomingCall, insets.bottom]);
 
-  const animatedContainerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: slideY.value }],
-    opacity: opacity.value,
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: sheetY.value }],
   }));
 
-  const animatedAvatarStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulse.value }]
+  const avatarStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pulse.value }],
   }));
 
-  const auraStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: auraScale.value }],
-    opacity: interpolate(auraScale.value, [1, 1.4], [0.6, 0])
+  const ringStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: ringScale.value }],
+    opacity: interpolate(ringScale.value, [1, 1.35], [0.55, 0]),
   }));
 
   if (!incomingCall) return null;
 
+  const isAudio = incomingCall.call_type === 'audio';
+  const avatarUri =
+    incomingCall.caller_avatar ||
+    'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/assets/default-avatar.png';
+
   const handleAccept = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const callData = { ...incomingCall };
-    const isAudio = callData.call_type === 'audio';
-    
-    // Smooth exit before navigation
-    slideY.value = withTiming(-200, { duration: 300 });
-    opacity.value = withTiming(0, { duration: 200 });
-    
+    sheetY.value = withTiming(SCREEN_H, { duration: 280 });
+
     setTimeout(async () => {
+      const permitted = await ensureCallPermissions(callData.call_type);
+      if (!permitted) return;
       await acceptCall(user, callData.sender_id, callData.call_type);
       clearCall();
+      useCallStore.getState().setPeerCallActive(true);
       navigation.navigate('VideoCall', {
-        otherUser: {
+        otherUser: peerUserForVideoCall({
           id: callData.sender_id,
           username: callData.caller_name,
           avatar: callData.caller_avatar,
-        },
-        channelName: callData.channel_name,
+        }),
+        channelName: normalizeAgoraChannelName(callData.channel_name),
         mode: isAudio ? 'audio' : 'video',
         signalingComplete: true,
       });
@@ -123,173 +123,181 @@ const IncomingCallModal = () => {
   };
 
   return (
-    <Animated.View style={[styles.container, animatedContainerStyle]}>
-      <BlurView intensity={Platform.OS === 'ios' ? 80 : 100} tint="dark" style={styles.blur}>
-        <LinearGradient
-          colors={['rgba(0,204,255,0.1)', 'transparent']}
-          style={styles.absoluteFill}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-        />
-        
-        <View style={styles.content}>
-          <View style={styles.avatarWrapper}>
-            <Animated.View style={[styles.aura, auraStyle]} />
-            <Animated.View style={[styles.avatarGlow, animatedAvatarStyle]}>
-              <Image 
-                source={{ uri: incomingCall.caller_avatar || 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/assets/default-avatar.png' }} 
-                style={styles.avatar} 
-              />
-            </Animated.View>
-          </View>
-          
-          <View style={styles.info}>
-            <View style={styles.badge}>
-              <View style={styles.liveDot} />
-              <Text style={styles.badgeText}>{i18n.t('neural_link')}</Text>
-            </View>
-            <Text style={styles.name} numberOfLines={1}>@{incomingCall.caller_name}</Text>
-            <Text style={styles.status}>
-              {incomingCall.call_type === 'audio' ? 'Voice call' : i18n.t('is_calling')}
-            </Text>
+    <Animated.View
+      entering={FadeIn.duration(200)}
+      exiting={FadeOut.duration(200)}
+      style={styles.overlay}
+      pointerEvents="box-none"
+    >
+      <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={handleDecline} />
+      <Animated.View style={[styles.sheet, sheetStyle, { paddingBottom: insets.bottom + 16 }]}>
+        <BlurView intensity={Platform.OS === 'ios' ? 90 : 100} tint="dark" style={styles.sheetBlur}>
+          <LinearGradient
+            colors={['rgba(0,212,255,0.12)', 'transparent', 'rgba(255,61,154,0.08)']}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.handle} />
+          <View style={styles.versionRow}>
+            <Text style={styles.versionText}>Incoming · v{COMMS_UI_VERSION}</Text>
           </View>
 
+          <View style={styles.avatarBlock}>
+            <Animated.View style={[styles.ring, ringStyle]} />
+            <Animated.View style={[styles.avatarWrap, avatarStyle]}>
+              <LinearGradient colors={COMMS_V2.gradient} style={styles.avatarRing}>
+                <Image source={{ uri: avatarUri }} style={styles.avatar} />
+              </LinearGradient>
+            </Animated.View>
+          </View>
+
+          <Text style={styles.name} numberOfLines={1}>
+            @{incomingCall.caller_name}
+          </Text>
+          <Text style={styles.subtitle}>
+            {isAudio ? 'Voice call' : 'Video call'}
+          </Text>
+
           <View style={styles.actions}>
-            <TouchableOpacity onPress={handleDecline} style={[styles.btn, styles.declineBtn]} activeOpacity={0.7}>
-              <Ionicons name="close" size={24} color="#fff" />
+            <TouchableOpacity
+              style={styles.declineCol}
+              onPress={handleDecline}
+              activeOpacity={0.85}
+            >
+              <View style={styles.declineCircle}>
+                <Ionicons name="close" size={28} color="#fff" />
+              </View>
+              <Text style={styles.actionLabel}>Decline</Text>
             </TouchableOpacity>
-            
-            <TouchableOpacity onPress={handleAccept} style={[styles.btn, styles.acceptBtn]} activeOpacity={0.7}>
-              <LinearGradient
-                colors={['#00CCFF', '#0066FF']}
-                style={StyleSheet.absoluteFill}
-              />
-              <Ionicons
-                name={incomingCall.call_type === 'audio' ? 'call' : 'videocam'}
-                size={24}
-                color="#fff"
-              />
+
+            <TouchableOpacity
+              style={styles.acceptCol}
+              onPress={handleAccept}
+              activeOpacity={0.85}
+            >
+              <LinearGradient colors={COMMS_V2.gradient} style={styles.acceptCircle}>
+                <Ionicons name={isAudio ? 'call' : 'videocam'} size={28} color="#fff" />
+              </LinearGradient>
+              <Text style={[styles.actionLabel, styles.acceptLabel]}>Accept</Text>
             </TouchableOpacity>
           </View>
-        </View>
-      </BlurView>
+        </BlurView>
+      </Animated.View>
     </Animated.View>
   );
 };
 
 const styles = StyleSheet.create({
-  absoluteFill: {
-    ...StyleSheet.absoluteFillObject
-  },
-  container: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
     zIndex: 10000,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.5,
-        shadowRadius: 20,
-      },
-      android: {
-        elevation: 20,
-      }
-    })
+    justifyContent: 'flex-end',
   },
-  blur: {
-    borderRadius: 24,
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  sheet: {
+    marginHorizontal: 10,
+    borderRadius: COMMS_V2.radiusLg,
     overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(0,204,255,0.3)',
-    padding: 12,
+    maxHeight: SCREEN_H * 0.52,
   },
-  content: {
-    flexDirection: 'row',
+  sheetBlur: {
+    paddingTop: 10,
+    paddingHorizontal: 24,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COMMS_V2.glassBorder,
+    borderRadius: COMMS_V2.radiusLg,
+    overflow: 'hidden',
   },
-  avatarWrapper: {
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    marginBottom: 12,
+  },
+  versionRow: { marginBottom: 8 },
+  versionText: {
+    color: COMMS_V2.pink,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  avatarBlock: {
+    width: 120,
+    height: 120,
     justifyContent: 'center',
     alignItems: 'center',
-    width: 64,
-    height: 64,
+    marginBottom: 16,
   },
-  aura: {
+  ring: {
     position: 'absolute',
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 112,
+    height: 112,
+    borderRadius: 56,
     borderWidth: 2,
-    borderColor: '#00CCFF',
+    borderColor: COMMS_V2.pink,
   },
-  avatarGlow: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    borderWidth: 2,
-    borderColor: '#00CCFF',
-    backgroundColor: '#05050F',
-    overflow: 'hidden',
+  avatarWrap: { zIndex: 2 },
+  avatarRing: {
+    padding: 3,
+    borderRadius: 56,
   },
   avatar: {
-    width: '100%',
-    height: '100%',
-  },
-  info: {
-    flex: 1,
-    marginLeft: 14,
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 2,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#00CCFF',
-    marginRight: 6,
-  },
-  badgeText: {
-    color: '#00CCFF',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1.5,
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: '#111',
   },
   name: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-    fontFamily: Platform.OS === 'ios' ? 'System' : 'sans-serif-condensed',
+    color: COMMS_V2.textPrimary,
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
-  status: {
-    color: 'rgba(255,255,255,0.6)',
-    fontSize: 13,
-    marginTop: -2,
+  subtitle: {
+    color: COMMS_V2.textSecondary,
+    fontSize: 15,
+    fontWeight: '500',
+    marginTop: 4,
+    marginBottom: 28,
   },
   actions: {
     flexDirection: 'row',
-    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 48,
+    width: '100%',
+    paddingBottom: 8,
   },
-  btn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+  declineCol: { alignItems: 'center' },
+  acceptCol: { alignItems: 'center' },
+  declineCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: 'rgba(255,69,58,0.22)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,69,58,0.55)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginLeft: 10,
-    overflow: 'hidden',
+    marginBottom: 8,
   },
-  declineBtn: {
-    backgroundColor: 'rgba(255, 59, 48, 0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.5)',
+  acceptCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 8,
   },
-  acceptBtn: {
-    backgroundColor: '#00CCFF',
+  actionLabel: {
+    color: COMMS_V2.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
   },
+  acceptLabel: { color: COMMS_V2.pink },
 });
 
 export default IncomingCallModal;

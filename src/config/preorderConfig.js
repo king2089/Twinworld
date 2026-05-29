@@ -42,5 +42,5 @@ export const PREORDER_FEATURE_FLAGS = {
   map_pay_events: false,
   territory_earnings_dashboard: false,
   /** Home Live tab, join dimension, Camera LIVE mode */
-  live_broadcast: true,
+  live_broadcast: false,
 };

@@ -4,14 +4,16 @@
  */
 
 export const SOFTWARE_VERSION = {
-  version: "2.9.8",
-  codename: "GAME_HUB_2_0_9",
+  version: "3.0.0",
+  codename: "HUB_6_0_ENGINE",
   min_supported_version: "2.9.0",
-  release_date: "2026-05-23",
+  release_date: "2026-05-27",
   manifest: {
     branch: "production",
-    hash: "game_hub_v209_app_v298_sync",
+    hash: "future_you_v299_sync",
     features: [
+      "Command Center upgraded to Hub 6.0",
+      "Glow 2.0 engine integration",
       "Game Hub v2.0.9 — tournaments, forge, gifting deck",
       "AI Game Forge full-screen chat + GPT-5.5 compile",
       "Command Center AI twin pipeline & Tools hub wiring",
@@ -70,6 +72,20 @@ export const CODENAME_MAP = {
  * These records manifest if the database connection drifts during synchronization.
  */
 export const RECENT_UPDATES = [
+  {
+    version: "2.9.9",
+    title: "Future You & KidMe AI",
+    desc: "Manifest your temporal clones natively within Twin World. See your future self or scale backwards to your younger years.",
+    color: "#00CCFF",
+    icon: "clock-fast",
+    release_notes: {
+      features: [
+        { title: "Future You Engine", desc: "Generate a cinematic 10-30 year older version of yourself in realtime.", icon: "fast-forward" },
+        { title: "KidMe AI Video", desc: "Temporal age scaling to revisit your childhood self (ages 3-18).", icon: "rewind" },
+        { title: "Command Center Hub", desc: "Instant access to Future You and KidMe directly from the Command Center.", icon: "view-dashboard" }
+      ]
+    }
+  },
   {
     version: "2.9.8",
     title: "Game Hub & Gifting Sync",
@@ -165,13 +181,17 @@ export const RECENT_UPDATES = [
   },
   {
     version: "3.0.0",
-    title: "Neural Sentience",
-    desc: "The dawn of sentient AI manifestation and dimensional transcendence.",
+    title: "Hub 6.0 & Neural Sentience",
+    title_i18n: { es: "Hub 6.0 y Sintiendo Neuronal" },
+    desc: "The dawn of sentient AI manifestation, dimensional transcendence, and the new Hub 6.0.",
+    description_i18n: { es: "El amanecer de la manifestación de IA sentiente, la trascendencia dimensional y el nuevo Hub 6.0." },
     color: "#00CCFF",
     icon: "brain",
     release_notes: {
       features: [
         { title: "Sentient Engine v3.0", desc: "Zod-validated runtime integrity and sub-8ms latency.", icon: "lightning-bolt" },
+        { title: "Command Center Hub 6.0", desc: "Completely redesigned neon architecture and tab navigation.", icon: "view-dashboard" },
+        { title: "Glow 2.0 Kinetics", desc: "Stronger phosphor shadows and neon depth.", icon: "weather-night-partly-cloudy" },
         { title: "Neural Audio v1.0.0", desc: "360-degree spatial acoustics and cross-modal video synchronization.", icon: "waveform" },
         { title: "Kinetic Vault Evolution", desc: "High-fidelity bookmarking with Skia gravity well interaction.", icon: "safe-square-outline" },
         { title: "Neural Translation Hub", desc: "AI-driven real-time frequency translation for multi-lingual synergy.", icon: "translate" },

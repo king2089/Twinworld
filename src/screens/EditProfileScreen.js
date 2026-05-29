@@ -23,6 +23,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
+import { neuralSecurityService } from '../services/neuralSecurityService';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 
@@ -217,6 +218,8 @@ const EditProfileScreen = ({ navigation }) => {
   const [username, setUsername] = useState('');
   const [avatar, setAvatar] = useState(null);
   const [avatarExt, setAvatarExt] = useState('jpg');
+  const [cover, setCover] = useState(null);
+  const [coverExt, setCoverExt] = useState('mp4');
   const [fullName, setFullName] = useState('');
   const [dob, setDob] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -229,6 +232,8 @@ const EditProfileScreen = ({ navigation }) => {
   const [isCreator, setIsCreator] = useState(false);
   const [isGamer, setIsGamer] = useState(false);
   const [isBlogger, setIsBlogger] = useState(false);
+  const [isTwinShortCreator, setIsTwinShortCreator] = useState(false);
+  const [detectedDeviceTier, setDetectedDeviceTier] = useState('mid-range');
   const [modeUpdatedAt, setModeUpdatedAt] = useState(null);
   const [originalMode, setOriginalMode] = useState('none');
   const [followerCount, setFollowerCount] = useState(0);
@@ -250,16 +255,25 @@ const EditProfileScreen = ({ navigation }) => {
     try {
       const { data } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
       if (data) {
+        const tier =
+          data.detected_device_tier === 'low-end' ||
+          data.detected_device_tier === 'mid-range' ||
+          data.detected_device_tier === 'high-end'
+            ? data.detected_device_tier
+            : 'mid-range';
+        setDetectedDeviceTier(tier);
         setUsername(data.username || '');
         setFullName(data.full_name || '');
         setDob(data.dob || '');
         setBio(data.bio || '');
         setAvatar(data.avatar_url || null);
+        setCover(data.cover_url || null);
         setVibeColor(data.vibe_color || '#00CCFF');
         setIsArtist(data.is_artist || false);
         setIsCreator(data.is_creator || false);
         setIsGamer(data.is_gamer || false);
         setIsBlogger(data.is_blogger || data.blogger_mode_active || false);
+        setIsTwinShortCreator(data.is_twin_short_creator || false);
         setModeUpdatedAt(data.mode_updated_at || null);
         
         let initialMode = 'none';
@@ -294,7 +308,37 @@ const EditProfileScreen = ({ navigation }) => {
 
     if (!result.canceled) {
       setAvatar(result.assets[0].uri);
-      setAvatarExt(result.assets[0].uri.split('.').pop());
+      setAvatarExt(result.assets[0].uri.split('.').pop() || 'jpg');
+    }
+  };
+
+  const pickCover = async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') return;
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'],
+      allowsEditing: true,
+      quality: 0.6,
+    });
+
+    if (!result.canceled) {
+      const uri = result.assets[0].uri;
+      const ext = uri.split('.').pop() || 'mp4';
+      const isVideo = ext.toLowerCase() === 'mp4' || ext.toLowerCase() === 'mov';
+
+      // Perform NeuralShield visual moderation check
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      const modResult = await neuralSecurityService.moderateMedia(uri, isVideo);
+      
+      if (!modResult.safe) {
+        Alert.alert('Neural Shield', 'This cover visual was blocked due to explicit content violations. Please select a different visual.');
+        return;
+      }
+
+      setCover(uri);
+      setCoverExt(ext);
     }
   };
 
@@ -314,12 +358,33 @@ const EditProfileScreen = ({ navigation }) => {
       let avatarUrl = avatar;
       if (avatar && !avatar.startsWith('http')) {
         const filePath = `${user.id}/avatar_${Date.now()}.${avatarExt}`;
-        const fileRes = await fetch(avatar);
-        const arrayBuffer = await fileRes.arrayBuffer();
-        const { data: uploadData, error: uploadError } = await supabase.storage.from('avatars').upload(filePath, arrayBuffer, { contentType: `image/${avatarExt}`, upsert: true });
+        const formData = new FormData();
+        formData.append('file', {
+          uri: avatar,
+          name: `avatar.${avatarExt}`,
+          type: `image/${avatarExt}`
+        });
+        const { data: uploadData, error: uploadError } = await supabase.storage.from('avatars').upload(filePath, formData, { upsert: true });
         if (uploadError) throw uploadError;
         const { data: pub } = supabase.storage.from('avatars').getPublicUrl(uploadData.path);
         avatarUrl = pub.publicUrl;
+      }
+
+      let finalCoverUrl = cover;
+      if (cover && !cover.startsWith('http')) {
+        const isVideo = coverExt.toLowerCase() === 'mp4' || coverExt.toLowerCase() === 'mov';
+        const coverPath = `${user.id}/cover_${Date.now()}.${coverExt}`;
+        const contentType = isVideo ? `video/${coverExt}` : `image/${coverExt}`;
+        const formData = new FormData();
+        formData.append('file', {
+          uri: cover,
+          name: `cover.${coverExt}`,
+          type: contentType
+        });
+        const { data: uploadData, error: uploadError } = await supabase.storage.from('avatars').upload(coverPath, formData, { upsert: true });
+        if (uploadError) throw uploadError;
+        const { data: pub } = supabase.storage.from('avatars').getPublicUrl(uploadData.path);
+        finalCoverUrl = pub.publicUrl;
       }
 
       const isFanVal = !isArtist && !isCreator && !isGamer && !isBlogger;
@@ -338,7 +403,9 @@ const EditProfileScreen = ({ navigation }) => {
         dob: dob || null,
         bio,
         avatar_url: avatarUrl,
+        cover_url: finalCoverUrl,
         vibe_color: vibeColor,
+        detected_device_tier: detectedDeviceTier || 'mid-range',
         is_artist: isArtist,
         artist_mode_active: isArtist,
         is_creator: isCreator,
@@ -347,11 +414,12 @@ const EditProfileScreen = ({ navigation }) => {
         gamer_mode_active: isGamer,
         is_blogger: isBlogger,
         blogger_mode_active: isBlogger,
+        is_twin_short_creator: isTwinShortCreator,
         is_fan: isFanVal,
         fan_mode_active: isFanVal,
         pinned_track_name: pinnedTrackName,
         pinned_track_artist: pinnedTrackArtist,
-        updated_at: new Date(),
+        updated_at: new Date().toISOString(),
       };
       
       if (isModeChanged) {
@@ -414,6 +482,27 @@ const EditProfileScreen = ({ navigation }) => {
             </LinearGradient>
           </TouchableOpacity>
           <Text style={styles.manifestTag}>{i18n.t('manifesting_identity')}</Text>
+        </View>
+
+        <View style={styles.coverHub}>
+          <Text style={[styles.sectionLabel, { color: '#00CCFF', marginBottom: 10 }]}>COVER BACKGROUND (IMAGE/VIDEO)</Text>
+          <TouchableOpacity onPress={pickCover} style={styles.coverUploadBtn} activeOpacity={0.8}>
+            {cover ? (
+              cover.match(/\.(mp4|mov)$/i) ? (
+                <View style={styles.coverPlaceholder}>
+                  <Ionicons name="videocam" size={32} color="#00CCFF" />
+                  <Text style={[styles.coverPlaceholderText, { color: '#00CCFF', marginTop: 8 }]}>Video Ready to Sync</Text>
+                </View>
+              ) : (
+                <Image source={{ uri: cover }} style={styles.coverPreview} />
+              )
+            ) : (
+              <View style={styles.coverPlaceholder}>
+                <Ionicons name="image-outline" size={32} color="rgba(255,255,255,0.4)" />
+                <Text style={styles.coverPlaceholderText}>Tap to upload cover visual</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
 
         <View style={styles.form}>
@@ -589,6 +678,11 @@ const styles = StyleSheet.create({
   avatar: { width: 116, height: 116, borderRadius: 58, backgroundColor: '#111' },
   editBadge: { position: 'absolute', bottom: 5, right: 5, backgroundColor: '#fff', width: 28, height: 28, borderRadius: 14, justifyContent: 'center', alignItems: 'center', borderWidth: 3, borderColor: '#000' },
   manifestTag: { color: '#FF3399', fontSize: 10, fontWeight: '900', marginTop: 15, letterSpacing: 1 },
+  coverHub: { marginBottom: 30 },
+  coverUploadBtn: { height: 120, width: '100%', borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', backgroundColor: 'rgba(255,255,255,0.03)' },
+  coverPreview: { width: '100%', height: '100%', resizeMode: 'cover' },
+  coverPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  coverPlaceholderText: { color: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: '700', marginTop: 10 },
   form: { gap: 20 },
   sectionLabel: { color: 'rgba(255,255,255,0.3)', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginLeft: 10 },
   glassCard: { borderRadius: 24, overflow: 'hidden', padding: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', backgroundColor: 'rgba(255,255,255,0.02)' },

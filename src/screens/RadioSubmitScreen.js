@@ -24,9 +24,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
+import * as DocumentPicker from 'expo-document-picker';
 import { supabase } from '../utils/supabase';
 import { useAuthStore } from '../store/useAuthStore';
 import { useRadioStore } from '../store/useRadioStore';
+import { safeGoBack } from '../utils/safeNavigationBack';
+import { runTwinRadioAiReview } from '../services/radioAiReviewService';
+import { SYSTEM_SETTINGS } from '../config/systemSettings';
+import { resolveAudioContentType, audioExtensionForContentType } from '../utils/audioMime';
 
 const RadioSubmitScreen = ({ navigation }) => {
   const user = useAuthStore(state => state.user);
@@ -35,30 +40,44 @@ const RadioSubmitScreen = ({ navigation }) => {
 
   const [title, setTitle] = useState('');
   const [artistName, setArtistName] = useState(profile?.display_name || profile?.username || '');
+  const [featuringArtist, setFeaturingArtist] = useState('');
   const [audioFile, setAudioFile] = useState(null); // { uri, name }
   const [coverImage, setCoverImage] = useState(null); // { uri }
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState('');
 
-  const followerCount = profile?.followers_count || 0;
-  const isEligible = followerCount >= 10000;
+  const followerCount = profile?.follower_count || 0;
+  const isOwner = user?.id === SYSTEM_SETTINGS.OWNER_ID;
+  const isEligible = isOwner || followerCount >= 10000;
 
-  // ─── Pick Audio File ───────────────────────────────────────────────────
+  // ─── Pick Audio File (iOS Files picker) ────────────────────────────────
   const pickAudio = async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['videos'], // expo-image-picker uses videos/images, audio via DocumentPicker
-        allowsEditing: false,
-        quality: 1,
+      if (!DocumentPicker?.getDocumentAsync) {
+        throw new Error('Native ExpoDocumentPicker module not found.');
+      }
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['audio/mpeg', 'audio/wav', 'audio/*'],
+        copyToCacheDirectory: true,
+        multiple: false,
       });
-      // Since expo-image-picker doesn't directly support audio, we guide user:
-      Alert.alert(
-        'Audio Upload',
-        'Tap "Files" and select your .mp3 or .wav track from your device.',
-        [{ text: 'OK' }]
-      );
+      if (res.canceled) return;
+      const asset = res.assets?.[0];
+      if (!asset?.uri) return;
+      setAudioFile({
+        uri: asset.uri,
+        name: asset.name || 'track.mp3',
+        size: asset.size,
+        mimeType: asset.mimeType,
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
       console.log('[Radio Submit] Audio picker error:', err.message);
+      Alert.alert(
+        i18n.t('audio_file'),
+        i18n.t('twin_radio_audio_picker_hint'),
+      );
     }
   };
 
@@ -83,6 +102,10 @@ const RadioSubmitScreen = ({ navigation }) => {
 
   // ─── Upload & Submit ───────────────────────────────────────────────────
   const handleSubmit = async () => {
+    if (!user?.id) {
+      Alert.alert('Sign In Required', 'Please sign in again to submit to Twin Radio.');
+      return;
+    }
     if (!title.trim()) {
       Alert.alert('Track Title Required', 'Give your frequency a name.');
       return;
@@ -93,6 +116,19 @@ const RadioSubmitScreen = ({ navigation }) => {
     }
     if (!isEligible) {
       Alert.alert('Not Eligible', `You need 10,000 followers to broadcast. You currently have ${followerCount.toLocaleString()}.`);
+      return;
+    }
+    if (!audioFile?.uri) {
+      Alert.alert(i18n.t('audio_file'), i18n.t('twin_radio_audio_required'));
+      return;
+    }
+
+    // Supabase Storage guard: keep this in sync with artist_audio_vault file_size_limit.
+    if (typeof audioFile?.size === 'number' && audioFile.size > 104857600) {
+      Alert.alert(
+        'File Too Large',
+        `This audio file is ${(audioFile.size / 1024 / 1024).toFixed(1)} MB. The current upload limit is 100 MB. Please export a smaller file (e.g. MP3) or a shorter clip.`,
+      );
       return;
     }
 
@@ -119,32 +155,65 @@ const RadioSubmitScreen = ({ navigation }) => {
         }
       }
 
-      // 2. Insert radio track record (audio_url is a placeholder until native file picker is integrated)
-      setUploadProgress('Broadcasting to Twin Network...');
-      const { error: insertError } = await supabase
+      // 2. Upload audio (ArrayBuffer + explicit contentType — avoids iOS blob.type rejection)
+      setUploadProgress('Uploading audio...');
+      const contentType = resolveAudioContentType(audioFile.name, audioFile.mimeType);
+      const audioExt = audioExtensionForContentType(contentType, audioFile.name);
+      const audioPath = `radio_audio/${user.id}/${Date.now()}.${audioExt}`;
+      const audioRes = await fetch(audioFile.uri);
+      if (!audioRes.ok) throw new Error('Could not read audio file');
+      const arrayBuffer = await audioRes.arrayBuffer();
+
+      const { error: audioError } = await supabase.storage
+        .from('artist_audio_vault')
+        .upload(audioPath, arrayBuffer, {
+          contentType,
+          upsert: true,
+        });
+
+      if (audioError) throw audioError;
+      const { data: audioData } = supabase.storage.from('artist_audio_vault').getPublicUrl(audioPath);
+      const audioUrl = audioData?.publicUrl;
+      if (!audioUrl) throw new Error('Audio upload failed');
+
+      // 3. Insert radio track record (review pending)
+      setUploadProgress('Starting AI review...');
+      const { data: inserted, error: insertError } = await supabase
         .from('radio_tracks')
         .insert([{
           user_id: user.id,
           title: title.trim(),
           artist_name: artistName.trim(),
-          audio_url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3', // placeholder
+          featuring_artist: featuringArtist.trim() || null,
+          audio_url: audioUrl,
           cover_url: coverUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=2564&auto=format&fit=crop',
           play_count: 0,
           like_count: 0,
           tribute_total: 0,
-          is_active: true,
-        }]);
+          is_active: false,
+          ai_review_status: 'PENDING',
+        }])
+        .select('id')
+        .maybeSingle();
 
       if (insertError) throw insertError;
 
-      // 3. Refresh trending queue to include new track
-      await fetchTrendingQueue();
+      // 4. 30s AI review then notify user
+      if (inserted?.id) {
+        runTwinRadioAiReview({
+          trackId: inserted.id,
+          userId: user.id,
+          title: title.trim(),
+          artistName: artistName.trim(),
+          featuringArtist: featuringArtist.trim(),
+        });
+      }
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Alert.alert(
         '📡 Frequency Transmitted!',
-        `"${title}" is now queued in the Twin Network Radio. It will begin trending as listeners tune in!`,
-        [{ text: 'Got it', onPress: () => navigation.goBack() }]
+        `"${title}" submitted. AI review will complete in ~30 seconds. You'll be notified when it’s approved for Twin Radio.`,
+        [{ text: 'Got it', onPress: () => safeGoBack(navigation) }]
       );
     } catch (err) {
       console.error('[Radio Submit] Upload failed:', err.message);
@@ -163,7 +232,7 @@ const RadioSubmitScreen = ({ navigation }) => {
       <SafeAreaView style={styles.safeArea}>
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+          <TouchableOpacity onPress={() => safeGoBack(navigation)} style={styles.backBtn}>
             <Ionicons name="chevron-down" size={28} color="#fff" />
           </TouchableOpacity>
           <View style={styles.headerBadge}>
@@ -238,6 +307,19 @@ const RadioSubmitScreen = ({ navigation }) => {
               value={artistName}
               onChangeText={setArtistName}
               placeholder="Your artist name..."
+              placeholderTextColor="rgba(255,255,255,0.25)"
+              style={styles.input}
+              maxLength={60}
+            />
+          </BlurView>
+
+          {/* Featuring Artist */}
+          <Text style={styles.sectionLabel}>{i18n.t('featuring_artist_optional')}</Text>
+          <BlurView intensity={15} tint="dark" style={styles.inputWrapper}>
+            <TextInput
+              value={featuringArtist}
+              onChangeText={setFeaturingArtist}
+              placeholder={i18n.t('twin_radio_featuring_placeholder')}
               placeholderTextColor="rgba(255,255,255,0.25)"
               style={styles.input}
               maxLength={60}

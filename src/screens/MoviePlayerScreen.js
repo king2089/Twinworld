@@ -55,7 +55,7 @@ const MoviePlayerScreen = ({ route, navigation }) => {
   const syncAnim = useRef(new Animated.Value(0)).current;
 
   // Statically require the high-fidelity local movie asset
-  const localMovieSource = require('../../assets/videos/videoplayback.mp4');
+  const localMovieSource = require('../../assets/videos/earth_zoom.mp4');
 
   // Determine correct final source
   const isPlaceholder = !videoUri || videoUri.includes('mixkit.co') || videoUri === 'videoplayback';

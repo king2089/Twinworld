@@ -67,7 +67,7 @@ const GamerTournamentsScreen = ({ navigation }) => {
           participants: 0,
           maxParticipants: 100,
           startTime: new Date(t.start_time) > new Date() ? 'UPCOMING' : 'LIVE',
-          image: t.title.includes('WARZONE') ? require('../assets/warzone.png') : 'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&q=80&w=800',
+          image: t.title.includes('WARZONE') ? require('../assets/warzone.jpg') : 'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&q=80&w=800',
           breakdown: [
             { rank: '1ST PLACE', amount: '70% POOL' },
             { rank: '2ND PLACE', amount: '20% POOL' },

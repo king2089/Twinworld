@@ -15,7 +15,6 @@ import {
   TextInput,
   Alert
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -46,19 +45,36 @@ import { SYSTEM_SETTINGS } from '../config/systemSettings';
 import { SOFTWARE_VERSION } from '../config/softwareVersion';
 import { useQuantumSync } from '../updates/useQuantumSync';
 import { renderingService } from '../services/renderingService';
+import { canSelectFps, buildFidelityPresetPatch } from '../utils/smartRamPerformance';
 import { useNeuralStore } from '../store/useNeuralStore';
-import { parallaxStrengthToMultiplier } from '../config/neuralConfig';
+import { NEURAL_CONFIG, parallaxStrengthToMultiplier } from '../config/neuralConfig';
 import NeuralRenderingHub from './NeuralRenderingHub';
 import TutorialModal from './TutorialModal';
 import TutorialSlide from './TutorialSlide';
-import { getTutorialForTab, getOnboardingTutorials } from '../utils/commandCenterTutorials';
+import { getTutorialForTab } from '../utils/commandCenterTutorials';
+import {
+  getCommandCenterGuideSteps,
+  getCommandCenterGuideTabIds,
+  COMMAND_CENTER_GUIDE_REWARD_TC,
+} from '../config/commandCenterGuideConfig';
+import { claimCommandCenterGuideReward } from '../services/commandCenterGuideService';
+import CommandCenterGuideBar from './commandCenter/CommandCenterGuideBar';
 import { canAccessTwinMapBeta } from '../utils/twinMapAccess';
-import { heygenService } from '../services/heygenService';
 import { twinMapService } from '../services/twinMapService';
 import TerritoryColorPicker from './TerritoryColorPicker';
 import { territoryColorForProfile } from '../utils/territoryColor';
 import CommandCenterTabBar from './commandCenter/CommandCenterTabBar';
 import HubTab from './commandCenter/HubTab';
+import TrendingTab from './commandCenter/tabs/TrendingTab';
+import LiveHubTab from './commandCenter/tabs/LiveHubTab';
+import { useCommandCenterPins } from '../hooks/useCommandCenterPins';
+import { getDefaultPinnedTools } from './commandCenter/commandCenterHub';
+import ShortsProgramTab from './commandCenter/tabs/ShortsProgramTab';
+import ShortsCreatorsProgramOwnerPanel from './commandCenter/ShortsCreatorsProgramOwnerPanel';
+import Hub60GlowTab from './commandCenter/tabs/Hub60GlowTab';
+import TwinEmojiComingSoonTab from './commandCenter/tabs/TwinEmojiComingSoonTab';
+import { TWIN_EMOJI_FEATURE } from '../config/twinEmojiFeature';
+import BloggerProgramTab from './commandCenter/tabs/BloggerProgramTab';
 import {
   QUALITY_MODES,
   FOLLOWER_THRESHOLDS,
@@ -70,17 +86,11 @@ import {
 } from './commandCenter/commandCenterConfig';
 import { commandCenterStyles as styles } from './commandCenter/commandCenterStyles';
 
-let WebView = null;
-try {
-  WebView = require('react-native-webview').WebView;
-} catch (e) {
-  console.log('[CommandCenter] WebView require failed:', e);
-}
-
 const CommandHub = ({ visible, onClose, navigation }) => {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const containerWidth = Math.min(600, windowWidth);
-  const containerHeight = windowWidth > 600 ? Math.min(850, windowHeight * 0.9) : '100%';
+  const isCompactLayout = windowWidth < 600;
+  const containerWidth = isCompactLayout ? windowWidth : Math.min(600, windowWidth);
+  const containerHeight = isCompactLayout ? windowHeight : Math.min(850, windowHeight * 0.9);
   const { vibe } = useTheme();
   const authProfile = useAuthStore(state => state?.profile);
   const user = useAuthStore(state => state?.user);
@@ -105,7 +115,9 @@ const CommandHub = ({ visible, onClose, navigation }) => {
     }
   }, [user?.id, authProfile, rawUpdateProfile]);
 
-  const parallaxStrength = useNeuralStore((state) => state.config.THREE_D_UI?.parallax_strength ?? 0.5);
+  const parallaxStrength = useNeuralStore(
+    (state) => state.config.THREE_D_UI?.parallax_strength ?? NEURAL_CONFIG.THREE_D_UI.parallax_strength,
+  );
   const neuralParallaxMultiplier = parallaxStrengthToMultiplier(parallaxStrength);
   const setNeuralParallaxMultiplier = useNeuralStore((state) => state.setParallaxMultiplier);
 
@@ -114,6 +126,15 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   const setTheme = useThemeStore(state => state.setTheme);
 
   const [themeSyncMode, setThemeSyncMode] = useState('manual'); // 'manual' | 'astro'
+
+  // Restore persisted theme sync mode on open
+  useEffect(() => {
+    if (!visible) return;
+    const mode = authProfile?.theme_sync_mode;
+    if (mode === 'astro' || mode === 'manual') {
+      setThemeSyncMode(mode);
+    }
+  }, [visible, authProfile?.theme_sync_mode]);
 
   useEffect(() => {
     if (!visible || themeSyncMode !== 'astro') return;
@@ -162,26 +183,132 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
   const [activeTab, setActiveTab] = useState('hub'); // 'hub', 'tutorial', 'perf', 'gfx', 'custom', 'config'
   const [showTutorialModal, setShowTutorialModal] = useState(false);
-  const [onboardingPageIndex, setOnboardingPageIndex] = useState(0);
-  const onboardingListRef = useRef(null);
+  const [visitedGuideTabs, setVisitedGuideTabs] = useState(() => new Set());
+  const [claimingGuideReward, setClaimingGuideReward] = useState(false);
+
+  const isGuideActive = visible && !authProfile?.command_center_onboarded;
+
+  const guideTabIds = useMemo(
+    () => getCommandCenterGuideTabIds({ isOwner, profile: authProfile }),
+    [isOwner, authProfile?.is_artist, authProfile?.artist_mode_active],
+  );
+
+  const guideSteps = useMemo(
+    () => getCommandCenterGuideSteps({ isOwner, profile: authProfile }),
+    [isOwner, authProfile?.is_artist, authProfile?.artist_mode_active],
+  );
+
+  const visitedGuideCount = useMemo(() => {
+    let n = 0;
+    guideTabIds.forEach((id) => {
+      if (visitedGuideTabs.has(id)) n += 1;
+    });
+    return n;
+  }, [guideTabIds, visitedGuideTabs]);
+
+  const guideAllVisited = visitedGuideCount >= guideTabIds.length && guideTabIds.length > 0;
+
+  const nextGuideStep = useMemo(
+    () => guideSteps.find((s) => !visitedGuideTabs.has(s.tabId)) ?? null,
+    [guideSteps, visitedGuideTabs],
+  );
+
+  const guideBootRef = useRef(false);
+  useEffect(() => {
+    if (!visible) {
+      guideBootRef.current = false;
+      return;
+    }
+    if (!isGuideActive || guideBootRef.current) return;
+    guideBootRef.current = true;
+    setActiveTab('tutorial');
+  }, [visible, isGuideActive]);
 
   useEffect(() => {
-    if (visible && authProfile && !authProfile.command_center_onboarded) {
-      setActiveTab('tutorial');
-    }
-  }, [visible, authProfile?.command_center_onboarded]);
+    if (!isGuideActive || !activeTab || activeTab === 'tutorial') return;
+    if (!guideTabIds.includes(activeTab)) return;
+    setVisitedGuideTabs((prev) => {
+      if (prev.has(activeTab)) return prev;
+      const next = new Set(prev);
+      next.add(activeTab);
+      return next;
+    });
+  }, [activeTab, isGuideActive, guideTabIds]);
 
-  const handleAcknowledgeTutorial = async () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    await updateProfile({ command_center_onboarded: true });
+  const handleSkipGuide = useCallback(() => {
+    Alert.alert(
+      'Skip the tour?',
+      `You can explore Command Center anytime, but you will not receive the ${COMMAND_CENTER_GUIDE_REWARD_TC} starter Twin Credits.`,
+      [
+        { text: 'Keep touring', style: 'cancel' },
+        {
+          text: 'Skip',
+          style: 'destructive',
+          onPress: async () => {
+            await updateProfile({ command_center_onboarded: true });
+            setActiveTab('hub');
+          },
+        },
+      ],
+    );
+  }, [updateProfile]);
+
+  const handleStartGuide = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setVisitedGuideTabs(new Set(['hub']));
     setActiveTab('hub');
-  };
-  const defaultPinnedTools = useMemo(
-    () => (isCreatorEconomy ? ['manifest_twin', 'studio', 'ai_tools'] : ['twin_ai', 'story20', 'revenue']),
-    [isCreatorEconomy],
-  );
-  const [pinnedTools, setPinnedTools] = useState(defaultPinnedTools);
-  const [activeAiSelf, setActiveAiSelf] = useState(null);
+  }, []);
+
+  const handleCompleteGuide = useCallback(async () => {
+    if (!guideAllVisited) {
+      Alert.alert(
+        'Keep exploring',
+        `Visit all ${guideTabIds.length} sections from the menu above to unlock your ${COMMAND_CENTER_GUIDE_REWARD_TC} Twin Credits.`,
+      );
+      return;
+    }
+    if (!user?.id) return;
+
+    setClaimingGuideReward(true);
+    try {
+      const result = await claimCommandCenterGuideReward();
+      await fetchWallet?.(user.id);
+
+      if (result?.already_claimed) {
+        await updateProfile({ command_center_onboarded: true });
+        setActiveTab('hub');
+        return;
+      }
+
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(
+        'Starter credits manifested',
+        `${COMMAND_CENTER_GUIDE_REWARD_TC} Twin Credits were added to your balance. Spend them on gifts, boosts, and vibes across Twin World.`,
+        [{ text: 'LET\'S GO', onPress: () => setActiveTab('hub') }],
+      );
+      setActiveTab('hub');
+    } catch (err) {
+      console.error('[CommandCenter] Guide reward:', err?.message);
+      Alert.alert(
+        'Could not claim reward',
+        err?.message || 'Check your connection and try again. Your tour progress is saved.',
+      );
+    } finally {
+      setClaimingGuideReward(false);
+    }
+  }, [
+    guideAllVisited,
+    guideTabIds.length,
+    user?.id,
+    fetchWallet,
+    updateProfile,
+  ]);
+  const { pinnedTools, setPinnedTools: persistPins } = useCommandCenterPins({
+    userId: user?.id,
+    profile: authProfile,
+    updateProfile,
+    visible,
+  });
   const [profileStats, setProfileStats] = useState({ followers: 0, views: 0 });
   const [latency, setLatency] = useState(Math.floor(Math.random() * 20) + 12);
   const [showAdvancedGfx, setShowAdvancedGfx] = useState(false);
@@ -197,89 +324,21 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   // Owner Hub States
   const [broadcastMessage, setBroadcastMessage] = useState('');
   const [targetUserId, setTargetUserId] = useState('');
+  const [vipTargetId, setVipTargetId] = useState('');
+  const [twinShortCreatorTargetId, setTwinShortCreatorTargetId] = useState('');
   const [mintAmount, setMintAmount] = useState('1000');
   const [targetContentId, setTargetContentId] = useState('');
   const [telemetry, setTelemetry] = useState({ activeNodes: '...', latency: '...', totalWealth: '...' });
 
   // Additional Global Overrides
   const [maintenanceModeActive, setMaintenanceModeActive] = useState(false);
-  const [vipTargetId, setVipTargetId] = useState('');
   const [globalVibeOverride, setGlobalVibeOverride] = useState('');
   const [pulseSpeedSetting, setPulseSpeedSetting] = useState(5000);
   const [mytwinProgress, setMytwinProgress] = useState(null);
+  const [twinShortsAds, setTwinShortsAds] = useState(false);
+  const [aiAutoSmartTrigger, setAiAutoSmartTrigger] = useState(false);
   const [twinMapProgress, setTwinMapProgress] = useState(58);
   const [pendingTracks, setPendingTracks] = useState([]);
-
-  // HeyGen Active Portal States
-  const [showSummonModal, setShowSummonModal] = useState(false);
-  const [heygenHTML, setHeygenHTML] = useState('');
-  const [summonLoading, setSummonLoading] = useState(false);
-
-  const fetchActiveAiSelf = useCallback(async () => {
-    if (!user?.id) {
-      setActiveAiSelf(null);
-      return null;
-    }
-    try {
-      const { data } = await supabase
-        .from('ai_selves')
-        .select('id, name, status, config, training_progress, training_error, logs')
-        .eq('user_id', user.id)
-        .order('updated_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      setActiveAiSelf(data || null);
-      return data || null;
-    } catch (e) {
-      console.warn('[CommandCenter] ai_selves fetch failed:', e?.message);
-      setActiveAiSelf(null);
-      return null;
-    }
-  }, [user?.id]);
-
-  const handleSummonTwin = useCallback(async () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    setSummonLoading(true);
-    try {
-      const self = activeAiSelf || (await fetchActiveAiSelf());
-      if (!self || self.status !== 'ready') {
-        Alert.alert(
-          'Twin Not Ready',
-          'Manifest a twin with photos in MANIFEST, then open Creator Studio when training completes.',
-        );
-        return;
-      }
-
-      const cfg = self.config || {};
-      const customAvatarId =
-        cfg.heygen_look_id || cfg.avatar_id || self.model_id || '7b888024-f8c9-4205-95e1-78ce01497bda';
-
-      const token = await heygenService.fetchAccessToken(customAvatarId, { selfId: self.id });
-      if (!token) {
-        throw new Error('Could not manifest HeyGen connection token. Check HEYGEN_API_KEY on Supabase.');
-      }
-
-      const html = heygenService.generateStreamingHTML(token, customAvatarId);
-      setHeygenHTML(html);
-      setShowSummonModal(true);
-    } catch (err) {
-      Alert.alert('Summon Portal Blocked', err.message);
-    } finally {
-      setSummonLoading(false);
-    }
-  }, [user?.id, activeAiSelf, fetchActiveAiSelf]);
-
-  const handleWebViewMessage = useCallback((event) => {
-    try {
-      const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'PORTAL_TERMINATE') {
-        setShowSummonModal(false);
-        setHeygenHTML('');
-      }
-    } catch (e) {
-      // Non-JSON standard events
-    }
-  }, []);
 
   const isOwner = useMemo(() => {
     return authProfile?.id === SYSTEM_SETTINGS.OWNER_ID ||
@@ -294,15 +353,20 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   }, [isOwner, authProfile?.username, user?.id]);
 
   const showCoinsHub = isCreatorEconomy || isOwner;
-
-  const onboardingSlides = useMemo(
-    () => getOnboardingTutorials({ includeOwner: isOwner }),
-    [isOwner]
+  const canAccessArtistCapability = useMemo(
+    () => !!(isOwner || authProfile?.is_artist || authProfile?.artist_mode_active),
+    [isOwner, authProfile?.is_artist, authProfile?.artist_mode_active],
   );
-  const onboardingSlideWidth = Math.max(280, containerWidth - 50);
-  const tutorialModalTab = activeTab === 'tutorial'
-    ? onboardingSlides[onboardingPageIndex]?.tabId
-    : activeTab;
+  const canAccessCreatorCapability = useMemo(
+    () => !!(isOwner || authProfile?.is_creator || authProfile?.creator_mode_active),
+    [isOwner, authProfile?.is_creator, authProfile?.creator_mode_active],
+  );
+  const canAccessBloggerCapability = useMemo(
+    () => !!(isOwner || authProfile?.is_blogger || authProfile?.blogger_mode_active),
+    [isOwner, authProfile?.is_blogger, authProfile?.blogger_mode_active],
+  );
+
+  const tutorialModalTab = activeTab === 'tutorial' ? 'hub' : activeTab;
   const activeTutorial = getTutorialForTab(tutorialModalTab);
   const infoAccentColor = activeTutorial?.iconColor ?? '#00CCFF';
   const activeTabMeta = useMemo(() => getCommandCenterTab(activeTab), [activeTab]);
@@ -459,6 +523,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
         setPulseSpeedSetting(data.autonomous_pulse_speed);
         if (data.mytwin_progress !== undefined && data.mytwin_progress !== null) {
           setMytwinProgress(data.mytwin_progress);
+          setTwinShortsAds(data.twin_shorts_ads || false);
+          setAiAutoSmartTrigger(data.ai_auto_smart_trigger || false);
         }
         if (data.twin_map_progress !== undefined && data.twin_map_progress !== null) {
           setTwinMapProgress(data.twin_map_progress);
@@ -517,6 +583,32 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       Alert.alert('Error', e.message);
     }
   }, [vipTargetId]);
+
+  const handleGrantTwinShortCreator = async (grant) => {
+    if (!twinShortCreatorTargetId) {
+      Alert.alert('Error', 'Please enter a target username or UUID.');
+      return;
+    }
+    try {
+      let targetId = twinShortCreatorTargetId;
+      if (!targetId.includes('-')) {
+        const { data: profile } = await supabase.from('profiles').select('id').eq('username', twinShortCreatorTargetId).maybeSingle();
+        if (!profile) {
+          Alert.alert('Error', 'User profile not found.');
+          return;
+        }
+        targetId = profile.id;
+      }
+      const { error } = await supabase.from('profiles').update({ is_twin_short_creator: grant }).eq('id', targetId);
+      if (error) throw error;
+      Alert.alert(
+        'Shorts Creators Program v1',
+        `Program access ${grant ? 'enrolled' : 'revoked'} for ${twinShortCreatorTargetId}`,
+      );
+    } catch (err) {
+      Alert.alert('Error', err.message);
+    }
+  };
 
   const handleSetPulseSpeed = useCallback(async (speed) => {
     try {
@@ -598,23 +690,30 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       if (activeTab === 'owner') {
         fetchTelemetry();
         fetchPendingTracks();
-      } else if (activeTab === 'artist') {
+      } else if (activeTab === 'artist' && canAccessArtistCapability) {
         fetchArtistData();
+      } else if (activeTab === 'artist' && !canAccessArtistCapability) {
+        setActiveTab('hub');
+      } else if (activeTab === 'blogger' && !canAccessBloggerCapability) {
+        setActiveTab('hub');
       }
     }
-  }, [visible, activeTab, fetchTelemetry, fetchPendingTracks, fetchArtistData]);
+  }, [
+    visible,
+    activeTab,
+    fetchTelemetry,
+    fetchPendingTracks,
+    fetchArtistData,
+    canAccessArtistCapability,
+    canAccessBloggerCapability,
+  ]);
 
   const creatorEconomyPinnedRef = useRef(isCreatorEconomy);
   useEffect(() => {
     if (creatorEconomyPinnedRef.current === isCreatorEconomy) return;
     creatorEconomyPinnedRef.current = isCreatorEconomy;
-    setPinnedTools(defaultPinnedTools);
-  }, [isCreatorEconomy, defaultPinnedTools]);
-
-  useEffect(() => {
-    if (!visible) return;
-    fetchActiveAiSelf();
-  }, [visible, fetchActiveAiSelf]);
+    persistPins(getDefaultPinnedTools(authProfile));
+  }, [isCreatorEconomy, authProfile, persistPins]);
 
   useEffect(() => {
     if (!visible) return;
@@ -630,6 +729,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
           if (payload.new.autonomous_pulse_speed !== undefined) setPulseSpeedSetting(payload.new.autonomous_pulse_speed);
           if (payload.new.mytwin_progress !== undefined && payload.new.mytwin_progress !== null) {
             setMytwinProgress(payload.new.mytwin_progress);
+            if (payload.new.twin_shorts_ads !== undefined) setTwinShortsAds(payload.new.twin_shorts_ads);
+            if (payload.new.ai_auto_smart_trigger !== undefined) setAiAutoSmartTrigger(payload.new.ai_auto_smart_trigger);
           }
           if (payload.new.twin_map_progress !== undefined && payload.new.twin_map_progress !== null) {
             setTwinMapProgress(payload.new.twin_map_progress);
@@ -797,7 +898,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       return !(authProfile?.is_creator || authProfile?.creator_mode_active);
     }
     // Artist items
-    if (item.id === 'artist') {
+    if (item.id === 'artist' || item.id === 'artist_program') {
       return !(authProfile?.is_artist || authProfile?.artist_mode_active);
     }
     // Gamer items
@@ -832,27 +933,40 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       if (item.isAdmin && !isOwner) return false;
       if (item.id === 'coins' && !showCoinsHub) return false;
       if (compareVersions(item.version, userVersion) > 0) return false;
+      // Hide capability-gated items entirely (no locked tile) unless owner
+      if (!isOwner && item.trigger === 'artist_mode_active' && !canAccessArtistCapability) return false;
+      if (!isOwner && item.trigger === 'creator_mode_active' && !canAccessCreatorCapability) return false;
+      if (!isOwner && item.trigger === 'blogger_mode_active' && !(authProfile?.is_blogger || authProfile?.blogger_mode_active)) return false;
+      if (!isOwner && item.trigger === 'gamer_mode_active' && !(authProfile?.is_gamer || authProfile?.gamer_mode_active)) return false;
       const inCustomMenu = customConfig.includes(item.id)
         || (item.id === 'coins' && customConfig.includes('twin_credit'));
       if (customConfig.length > 0 && !inCustomMenu && !hubAlwaysVisible.includes(item.id)) return false;
       return true;
     });
-  }, [authProfile?.software_version, isOwner, authProfile?.custom_menu_config, showCoinsHub]);
+  }, [
+    authProfile,
+    authProfile?.software_version,
+    isOwner,
+    authProfile?.custom_menu_config,
+    showCoinsHub,
+    canAccessArtistCapability,
+    canAccessCreatorCapability,
+  ]);
 
   const handleLongPress = useCallback((item) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     if (pinnedTools.includes(item.id)) {
-      setPinnedTools(prev => prev.filter(id => id !== item.id));
+      persistPins(pinnedTools.filter((id) => id !== item.id));
       Alert.alert('Unpinned', `${item.label} removed from Quick Access.`);
     } else {
       if (pinnedTools.length >= 3) {
         Alert.alert('Pin Limit Reached', 'You can only pin up to 3 tools. Unpin one to add another.');
         return;
       }
-      setPinnedTools(prev => [...prev, item.id]);
+      persistPins([...pinnedTools, item.id]);
       Alert.alert('Pinned', `${item.label} added to Quick Access.`);
     }
-  }, [pinnedTools]);
+  }, [pinnedTools, persistPins]);
 
   const handleItemPress = useCallback((item) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -920,6 +1034,10 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       setActiveTab('artist');
       return;
     }
+    if (item.id === 'blogger') {
+      setActiveTab('blogger');
+      return;
+    }
     if (item.action === 'ota_update') {
       onClose();
       navigation.navigate('SoftwareUpdate');
@@ -929,10 +1047,35 @@ const CommandHub = ({ visible, onClose, navigation }) => {
       setActiveTab('owner');
       return;
     }
+    if (item.action === 'live_hub') {
+      setActiveTab('live');
+      return;
+    }
     onClose();
     const parent = navigation.getParent() || navigation;
     parent.navigate(item.screen, item.params);
-  }, [checkIsItemLocked, navigation, onClose, isOwnerOrDev, handleSummonTwin, canOpenTwinMap]);
+  }, [checkIsItemLocked, navigation, onClose, isOwnerOrDev, canOpenTwinMap]);
+
+  const handleSpotlightPress = useCallback((spotlight, _meta, hubItem) => {
+    if (spotlight.action === 'glow_tab') {
+      setActiveTab('glow');
+      return;
+    }
+    if (spotlight.action === 'live_tab') {
+      setActiveTab('live');
+      return;
+    }
+    if (hubItem) {
+      handleItemPress(hubItem);
+    }
+  }, [handleItemPress]);
+
+  const handleSpotlightLongPress = useCallback((spotlight, meta, hubItem) => {
+    const pinId = spotlight.pinId || spotlight.hubId;
+    if (!pinId) return;
+    const item = hubItem || { id: pinId, label: meta?.label || pinId.toUpperCase() };
+    handleLongPress(item);
+  }, [handleLongPress]);
 
   const setQuality = useCallback((mode) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
@@ -945,19 +1088,9 @@ const CommandHub = ({ visible, onClose, navigation }) => {
   const setFidelityMode = useCallback((mode) => {
     console.log(`[CommandCenter] Manifesting Fidelity Mode: ${mode}`);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    const m = mode.toLowerCase();
-    let updates = { fidelity_mode: m };
-
-    if (m === 'performance') {
-      updates = { ...updates, fps_limit: 120, rendering_quality: 'low', ray_tracing_enabled: false, dynamic_body_reflections: false };
-    } else if (m === 'balanced') {
-      updates = { ...updates, fps_limit: 60, rendering_quality: 'medium', ray_tracing_enabled: false, dynamic_body_reflections: false };
-    } else if (m === 'fidelity') {
-      updates = { ...updates, fps_limit: 60, rendering_quality: 'high', ray_tracing_enabled: true, dynamic_body_reflections: true };
-    }
-
-    updateProfile(updates).catch(e => console.error('[CommandCenter] Sync failed:', e));
-  }, [updateProfile]);
+    const updates = buildFidelityPresetPatch(mode, authProfile);
+    updateProfile(updates).catch((e) => console.error('[CommandCenter] Sync failed:', e));
+  }, [updateProfile, authProfile]);
 
   const getActiveNodesCount = () => {
     let count = 0;
@@ -986,14 +1119,20 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
   return (
     <Modal visible={visible} transparent animationType="none" statusBarTranslucent>
-      <View style={[styles.overlay, isEcoMode && { backgroundColor: 'rgba(0,0,0,0.85)' }]}>
+      <View
+        style={[
+          styles.overlay,
+          isCompactLayout && styles.overlayFullBleed,
+          isEcoMode && { backgroundColor: 'rgba(0,0,0,0.85)' },
+        ]}
+      >
         {!isEcoMode && <BlurView intensity={100} tint="dark" style={StyleSheet.absoluteFill} />}
 
         <GestureDetector gesture={gesture}>
           <Animated.View style={[
             styles.hubContainer,
             { width: containerWidth, height: containerHeight },
-            windowWidth > 600 && {
+            !isCompactLayout && {
               borderRadius: 24,
               borderWidth: 1,
               borderColor: 'rgba(255, 255, 255, 0.08)',
@@ -1013,10 +1152,11 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
             <View style={[
               styles.innerContent,
+              isCompactLayout && styles.innerContentFullBleed,
               {
-                margin: authProfile?.light_up_moments ? 2 : 0,
-                borderRadius: windowWidth > 600 ? (authProfile?.light_up_moments ? 22 : 24) : 0
-              }
+                margin: isCompactLayout ? 0 : (authProfile?.light_up_moments ? 2 : 0),
+                borderRadius: !isCompactLayout ? (authProfile?.light_up_moments ? 22 : 24) : 0,
+              },
             ]}>
               <LinearGradient
                 colors={['rgba(255,255,255,0.1)', 'rgba(255,255,255,0)']}
@@ -1041,6 +1181,11 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 activeTab={activeTab}
                 onSelectTab={setActiveTab}
                 onBackToHub={() => setActiveTab('hub')}
+                onOpenTwinEmojis={() => {
+                  const parent = navigation.getParent() || navigation;
+                  onClose?.();
+                  parent.navigate(TWIN_EMOJI_FEATURE.screen);
+                }}
                 onClose={onClose}
                 onInfoPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -1049,8 +1194,12 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 showInfo={!!activeTutorial}
                 infoAccentColor={infoAccentColor}
                 isOwner={isOwner}
+                profile={authProfile}
                 onboarded={!!authProfile?.command_center_onboarded}
                 windowWidth={windowWidth}
+                guideActive={isGuideActive}
+                visitedGuideTabs={visitedGuideTabs}
+                guideTabIds={guideTabIds}
               />
 
               <View
@@ -1076,97 +1225,56 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                 {activeTab === 'tutorial' && (
                   <View style={styles.onboardingContainer}>
                     <Text style={styles.onboardingTitle}>COMMAND CORE</Text>
-                    <Text style={styles.onboardingSubtitle}>NEURAL ONBOARDING SEQUENCE</Text>
-                    <Text style={styles.onboardingSwipeHint}>Swipe to explore each command tab</Text>
+                    <Text style={styles.onboardingSubtitle}>FIRST-TIME NEURAL TOUR</Text>
 
-                    <FlatList
-                      ref={onboardingListRef}
-                      data={onboardingSlides}
-                      horizontal
-                      nestedScrollEnabled
-                      showsHorizontalScrollIndicator={false}
-                      keyExtractor={(item) => item.tabId}
-                      style={{ flexGrow: 0, height: 420 }}
-                      snapToInterval={onboardingSlideWidth}
-                      decelerationRate="fast"
-                      getItemLayout={(_, index) => ({
-                        length: onboardingSlideWidth,
-                        offset: onboardingSlideWidth * index,
-                        index,
-                      })}
-                      onMomentumScrollEnd={(e) => {
-                        const idx = Math.round(e.nativeEvent.contentOffset.x / onboardingSlideWidth);
-                        setOnboardingPageIndex(Math.min(idx, onboardingSlides.length - 1));
-                      }}
-                      onScrollToIndexFailed={() => {}}
-                      renderItem={({ item }) => (
-                        <View style={{ width: onboardingSlideWidth, height: 400 }}>
-                          <LinearGradient
-                            colors={item.colors}
-                            style={[styles.onboardingSlideCard, { borderColor: item.borderColor }]}
-                          >
-                            <TutorialSlide tutorial={item} compact />
-                          </LinearGradient>
-                        </View>
-                      )}
+                    <View style={styles.guideTutorialBanner}>
+                      <Text style={styles.guideTutorialBannerTitle}>
+                        Earn {COMMAND_CENTER_GUIDE_REWARD_TC} Twin Credits
+                      </Text>
+                      <Text style={styles.guideTutorialBannerBody}>
+                        Tour Command Center by opening each section from the menu at the top — Home, Trending, Perf, Visual, Aura, System{guideTabIds.includes('artist') ? ', and Artist' : ''}. When every stop is visited, claim your free starter balance.
+                      </Text>
+                      <TouchableOpacity
+                        activeOpacity={0.9}
+                        onPress={handleStartGuide}
+                        style={styles.guideTutorialStartBtn}
+                      >
+                        <LinearGradient
+                          colors={['#7B2FFF', '#00CCFF']}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 0 }}
+                          style={styles.guideTutorialStartInner}
+                        >
+                          <Text style={styles.guideTutorialStartText}>START TOUR</Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    </View>
+
+                    <CommandCenterGuideBar
+                      visitedCount={visitedGuideCount}
+                      totalCount={guideTabIds.length}
+                      nextStep={nextGuideStep}
+                      allVisited={guideAllVisited}
+                      claiming={claimingGuideReward}
+                      onGoToNext={() => nextGuideStep && setActiveTab(nextGuideStep.tabId)}
+                      onClaim={handleCompleteGuide}
+                      onSkip={handleSkipGuide}
                     />
-
-                    <View style={styles.onboardingDots}>
-                      {onboardingSlides.map((slide, i) => (
-                        <View
-                          key={slide.tabId}
-                          style={[
-                            styles.onboardingDot,
-                            i === onboardingPageIndex && {
-                              backgroundColor: slide.iconColor,
-                              width: 18,
-                            },
-                          ]}
-                        />
-                      ))}
-                    </View>
-
-                    <View style={styles.onboardingActions}>
-                      {onboardingPageIndex < onboardingSlides.length - 1 ? (
-                        <>
-                          <TouchableOpacity
-                            onPress={handleAcknowledgeTutorial}
-                            style={styles.onboardingSkipBtn}
-                          >
-                            <Text style={styles.onboardingSkipText}>SKIP</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            onPress={() => {
-                              Haptics.selectionAsync();
-                              const next = Math.min(onboardingPageIndex + 1, onboardingSlides.length - 1);
-                              setOnboardingPageIndex(next);
-                              onboardingListRef.current?.scrollToIndex({ index: next, animated: true });
-                            }}
-                            style={{ flex: 1, borderRadius: 25, overflow: 'hidden' }}
-                          >
-                            <LinearGradient
-                              colors={[
-                                onboardingSlides[onboardingPageIndex]?.iconColor ?? '#00CCFF',
-                                onboardingSlides[onboardingPageIndex + 1]?.iconColor ?? '#7B2FFF',
-                              ]}
-                              start={{ x: 0, y: 0 }}
-                              end={{ x: 1, y: 0 }}
-                              style={{ paddingVertical: 16, alignItems: 'center' }}
-                            >
-                              <Text style={styles.onboardingNextText}>NEXT</Text>
-                            </LinearGradient>
-                          </TouchableOpacity>
-                        </>
-                      ) : (
-                        <TouchableOpacity onPress={handleAcknowledgeTutorial} style={{ flex: 1, borderRadius: 25, overflow: 'hidden' }}>
-                          <LinearGradient colors={['#00CCFF', '#7B2FFF', '#FF3399']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ paddingVertical: 18, alignItems: 'center' }}>
-                            <Text style={{ color: '#fff', fontWeight: '900', fontSize: 16, letterSpacing: 2 }}>INITIALIZE CORE</Text>
-                          </LinearGradient>
-                        </TouchableOpacity>
-                      )}
-                    </View>
                   </View>
                 )}
+
+                {isGuideActive && activeTab !== 'tutorial' ? (
+                  <CommandCenterGuideBar
+                    visitedCount={visitedGuideCount}
+                    totalCount={guideTabIds.length}
+                    nextStep={nextGuideStep}
+                    allVisited={guideAllVisited}
+                    claiming={claimingGuideReward}
+                    onGoToNext={() => nextGuideStep && setActiveTab(nextGuideStep.tabId)}
+                    onClaim={handleCompleteGuide}
+                    onSkip={handleSkipGuide}
+                  />
+                ) : null}
 
                 {activeTab === 'hub' && (
                   <HubTab
@@ -1181,7 +1289,45 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                     containerWidth={containerWidth}
                     onItemPress={handleItemPress}
                     onLongPress={handleLongPress}
+                    onOpenGlowTab={() => setActiveTab('glow')}
                     checkIsItemLocked={checkIsItemLocked}
+                  />
+                )}
+
+                {activeTab === 'trending' && (
+                  <TrendingTab
+                    authProfile={authProfile}
+                    isOwner={isOwner}
+                    isEcoMode={isEcoMode}
+                    menuItems={MENU_ITEMS}
+                    pinnedTools={pinnedTools}
+                    checkIsItemLocked={checkIsItemLocked}
+                    onSpotlightPress={handleSpotlightPress}
+                    onSpotlightLongPress={handleSpotlightLongPress}
+                  />
+                )}
+
+                {activeTab === 'live' && (
+                  <LiveHubTab
+                    navigation={navigation}
+                    onClose={onClose}
+                    windowWidth={windowWidth}
+                  />
+                )}
+
+                {activeTab === 'shorts' && (
+                  <ShortsProgramTab
+                    navigation={navigation}
+                    onClose={onClose}
+                    isEcoMode={isEcoMode}
+                  />
+                )}
+
+                {activeTab === 'blogger' && (
+                  <BloggerProgramTab
+                    navigation={navigation}
+                    onClose={onClose}
+                    isEcoMode={isEcoMode}
                   />
                 )}
 
@@ -1198,16 +1344,20 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                           { label: '120 FPS', val: 120, tag: 'ULTRA', accent: '#FF3399' },
                         ].map(({ label, val, tag, accent }) => {
                           const isActive = authProfile?.fps_limit === val;
+                          const allowed = canSelectFps(val, authProfile);
                           return (
                             <TouchableOpacity
                               key={label}
                               activeOpacity={0.7}
+                              disabled={!allowed}
                               style={[
                                 styles.pill,
                                 isActive && { backgroundColor: vibe.primary },
-                                accent && !isActive && { borderColor: accent, borderWidth: 1 },
+                                accent && !isActive && allowed && { borderColor: accent, borderWidth: 1 },
+                                !allowed && { opacity: 0.28 },
                               ]}
                               onPress={() => {
+                                if (!allowed) return;
                                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
                                 console.log(`[CommandCenter] Manifesting Refresh Rate: ${val} FPS`);
                                 updateProfile({ fps_limit: val });
@@ -1614,6 +1764,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
                         {[
                           { id: 'hyper', label: 'HYPER-GLOW', colors: ['#FF3399', '#00CCFF'], intensity: 0.9, speed: 600, quality: 'high' },
+                          { id: 'new_day', label: 'NEW DAY GLOW v1.0.0', colors: ['#00CCFF', '#FFD60A'], intensity: 0.35, speed: 2600, quality: 'high', themeMode: 'light' },
                           { id: 'eco', label: 'ECO-MODE', colors: ['#10B981', '#050505'], intensity: 0.2, speed: 4000, quality: 'low' },
                           { id: 'ethereal', label: 'ETHEREAL', colors: ['#7B2FFF', '#FFFFFF'], intensity: 0.5, speed: 2000, quality: 'medium' },
                           { id: 'spectral', label: 'SPECTRAL', colors: ['#00CCFF', '#FF3399'], intensity: 0.7, speed: 1000, quality: 'ultra_4k' },
@@ -1627,6 +1778,10 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                             style={styles.presetPill}
                             onPress={() => {
                               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                              if (preset.themeMode === 'light') {
+                                setThemeSyncMode('manual');
+                                setTheme('light');
+                              }
                               updateProfile({
                                 vibe_color: preset.colors[0],
                                 secondary_vibe_color: preset.colors[1],
@@ -1662,10 +1817,12 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                                 if (mode.id === 'astro') {
                                   setThemeSyncMode('astro');
+                                  updateProfile({ theme_sync_mode: 'astro' });
                                   const hour = new Date().getHours();
                                   setTheme((hour >= 6 && hour < 18) ? 'light' : 'dark');
                                 } else {
                                   setThemeSyncMode('manual');
+                                  updateProfile({ theme_sync_mode: 'manual' });
                                   setTheme(mode.id);
                                 }
                               }}
@@ -1773,6 +1930,27 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                   </Animated.View>
                 )}
 
+                {activeTab === 'twin_emojis' && (
+                  <TwinEmojiComingSoonTab
+                    onOpenFullScreen={() => {
+                      const parent = navigation.getParent() || navigation;
+                      onClose?.();
+                      parent.navigate(TWIN_EMOJI_FEATURE.screen);
+                    }}
+                  />
+                )}
+
+                {activeTab === 'glow' && (
+                  <Hub60GlowTab
+                    profile={authProfile}
+                    isEcoMode={authProfile?.eco_mode_enabled}
+                    glowEnabled={authProfile?.glow_in_the_dark_enabled}
+                    onToggleGlow={() => updateProfile({ glow_in_the_dark_enabled: !authProfile?.glow_in_the_dark_enabled })}
+                    onToggleGfx50={(field, currentValue) => updateProfile({ [field]: !currentValue })}
+                    onOpenVisualTab={() => setActiveTab('gfx')}
+                  />
+                )}
+
                 {activeTab === 'artist' && (
                   <Animated.View entering={FadeIn}>
                     <Text style={[styles.sectionTitle, { color: '#FF5F1F' }]}>{i18n.t('artist_portal')}</Text>
@@ -1847,7 +2025,7 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                         onClose();
                         const parent = navigation.getParent() || navigation;
-                        parent.navigate('ArtistPortal');
+                        parent.navigate('ArtistProgram');
                       }}
                     >
                       <View style={[styles.auditPulse, { backgroundColor: '#FF5F1F' }]}>
@@ -1860,64 +2038,8 @@ const CommandHub = ({ visible, onClose, navigation }) => {
 
                 {activeTab === 'config' && (
                   <Animated.View entering={FadeIn}>
-                    <View style={[styles.settingGroup, { marginBottom: 24 }]}>
-                      <Text style={styles.sectionTitle}>AI TWIN PIPELINE</Text>
-                      <Text style={[styles.presetLabel, { color: vibe.primary, marginBottom: 12, alignSelf: 'flex-start' }]}>
-                        {activeAiSelf
-                          ? `${(activeAiSelf.name || 'TWIN').toUpperCase()} · ${(activeAiSelf.status || 'pending').toUpperCase()}${activeAiSelf.training_progress != null ? ` · ${activeAiSelf.training_progress}%` : ''}`
-                          : 'No twin manifested yet — open MANIFEST with training photos.'}
-                      </Text>
-                      {activeAiSelf ? (
-                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                          {[
-                            { label: 'HEYGEN', ok: !!(activeAiSelf.config?.heygen_look_id || activeAiSelf.config?.avatar_id) },
-                            { label: 'RUNWAY', ok: !!(activeAiSelf.config?.runway_preview_url || activeAiSelf.config?.runway_task_id) },
-                            { label: 'SORA', ok: !!activeAiSelf.config?.sora_preview_url },
-                            { label: 'VISION', ok: !!(activeAiSelf.config?.vision_notes || activeAiSelf.config?.training_vision) },
-                          ].map((chip) => (
-                            <View
-                              key={chip.label}
-                              style={{
-                                paddingHorizontal: 10,
-                                paddingVertical: 6,
-                                borderRadius: 8,
-                                borderWidth: 1,
-                                borderColor: chip.ok ? 'rgba(0,255,204,0.35)' : 'rgba(255,255,255,0.08)',
-                                backgroundColor: chip.ok ? 'rgba(0,255,204,0.08)' : 'rgba(255,255,255,0.03)',
-                              }}
-                            >
-                              <Text style={{ color: chip.ok ? '#00FFCC' : 'rgba(255,255,255,0.35)', fontSize: 8, fontWeight: '900', letterSpacing: 1 }}>{chip.label}</Text>
-                            </View>
-                          ))}
-                        </View>
-                      ) : null}
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                        <TouchableOpacity
-                          style={[styles.gridItem, { flex: 1, minWidth: '30%', borderColor: '#7B2FFF' }]}
-                          onPress={() => { onClose(); (navigation.getParent() || navigation).navigate('AISelfCreator'); }}
-                        >
-                          <Text style={[styles.itemLabel, { color: '#7B2FFF', fontSize: 9 }]}>MANIFEST</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[styles.gridItem, { flex: 1, minWidth: '30%', borderColor: '#FF3399' }]}
-                          onPress={() => { onClose(); (navigation.getParent() || navigation).navigate('CreatorStudio'); }}
-                        >
-                          <Text style={[styles.itemLabel, { color: '#FF3399', fontSize: 9 }]}>STUDIO</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[styles.gridItem, { flex: 1, minWidth: '30%', borderColor: '#00FFCC', opacity: summonLoading ? 0.5 : 1 }]}
-                          onPress={handleSummonTwin}
-                          disabled={summonLoading}
-                        >
-                          <Text style={[styles.itemLabel, { color: '#00FFCC', fontSize: 9 }]}>
-                            {summonLoading ? 'SUMMONING…' : 'SUMMON LIVE'}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-
                     <Text style={styles.sectionTitle}>{i18n.t('dimension_nodes')}</Text>
-                    {HUB_ITEMS.map(item => {
+                    {HUB_ITEMS.filter((item) => !(item.isAdmin && !isOwner)).map((item) => {
                       const menuConfig = authProfile?.custom_menu_config || [];
                       const isActive = menuConfig.includes(item.id)
                         || (item.id === 'coins' && menuConfig.includes('twin_credit'));
@@ -2022,6 +2144,37 @@ const CommandHub = ({ visible, onClose, navigation }) => {
                         <View style={[styles.toggle, maintenanceModeActive && { backgroundColor: '#FF3399' }]} />
                       </TouchableOpacity>
                     </View>
+
+                    <View style={styles.settingGroup}>
+                      <Text style={styles.settingLabel}>AI AUTOMATION</Text>
+                      <TouchableOpacity
+                        style={styles.configItem}
+                        onPress={async () => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                          const { error } = await supabase.from('system_config').update({ ai_auto_smart_trigger: !aiAutoSmartTrigger }).eq('id', 1);
+                          if (!error) setAiAutoSmartTrigger(!aiAutoSmartTrigger);
+                        }}
+                      >
+                        <MaterialCommunityIcons name="robot-outline" size={24} color={aiAutoSmartTrigger ? '#FF3399' : '#444'} />
+                        <Text style={[styles.configLabel, { color: aiAutoSmartTrigger ? '#fff' : '#444' }]}>AI AUTO SMART TRIGGER</Text>
+                        <View style={[styles.toggle, aiAutoSmartTrigger && { backgroundColor: '#FF3399' }]} />
+                      </TouchableOpacity>
+                    </View>
+
+                    <ShortsCreatorsProgramOwnerPanel
+                      twinShortCreatorTargetId={twinShortCreatorTargetId}
+                      onChangeTargetId={setTwinShortCreatorTargetId}
+                      onGrantCreator={() => handleGrantTwinShortCreator(true)}
+                      onRevokeCreator={() => handleGrantTwinShortCreator(false)}
+                      twinShortsAds={twinShortsAds}
+                      onToggleAds={async () => {
+                        const { error } = await supabase
+                          .from('system_config')
+                          .update({ twin_shorts_ads: !twinShortsAds })
+                          .eq('id', 1);
+                        if (!error) setTwinShortsAds(!twinShortsAds);
+                      }}
+                    />
 
                     {/* 1. Global Neural Broadcasts */}
                     <View style={styles.settingGroup}>
@@ -2411,39 +2564,6 @@ const CommandHub = ({ visible, onClose, navigation }) => {
           visible={showAdvancedGfx}
           onClose={() => setShowAdvancedGfx(false)}
         />
-
-        {showSummonModal && heygenHTML && WebView ? (
-          <View style={StyleSheet.absoluteFillObject}>
-            <LinearGradient colors={['rgba(5, 8, 22, 0.99)', '#030206']} style={StyleSheet.absoluteFillObject} />
-            <SafeAreaView style={{ flex: 1 }}>
-              <View style={styles.portalHeader}>
-                <Text style={styles.portalHeaderTitle}>{i18n.t('heygen_active_portal')}</Text>
-                <TouchableOpacity 
-                  style={styles.portalCloseBtn} 
-                  onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); setShowSummonModal(false); setHeygenHTML(''); }}
-                >
-                  <Ionicons name="close" size={24} color="#fff" />
-                </TouchableOpacity>
-              </View>
-              
-              <View style={styles.portalWebviewContainer}>
-                <WebView
-                  originWhitelist={['*']}
-                  source={{ html: heygenHTML }}
-                  style={styles.portalWebview}
-                  onMessage={handleWebViewMessage}
-                  javaScriptEnabled={true}
-                  domStorageEnabled={true}
-                  mediaPlaybackRequiresUserAction={false}
-                  allowsInlineMediaPlayback={true}
-                  onPermissionRequest={(event) => {
-                    event.grant(event.resources);
-                  }}
-                />
-              </View>
-            </SafeAreaView>
-          </View>
-        ) : null}
 
         <TutorialModal
           visible={showTutorialModal}

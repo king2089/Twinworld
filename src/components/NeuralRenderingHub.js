@@ -13,13 +13,14 @@ import {
 import * as Reanimated from 'react-native-reanimated';
 const { useSharedValue, useAnimatedStyle, withSpring, withTiming, runOnJS } = Reanimated;
 import Animated from 'react-native-reanimated';
-import { BlurView } from 'expo-blur';
+import { NeuralBlur } from './NeuralBlur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../store/useAuthStore';
 import { useNeuralStore } from '../store/useNeuralStore';
 import { useTheme } from '../hooks/useTheme';
+import { NEURAL_CONFIG } from '../config/neuralConfig';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -97,7 +98,12 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
       </Animated.View>
       
       <Animated.View style={[styles.contentContainer, animatedStyle]}>
-        <BlurView intensity={120} tint="dark" style={styles.blur} />
+        <NeuralBlur
+          intensity={Platform.OS === 'ios' ? 80 : 36}
+          tint="dark"
+          style={styles.blur}
+          solid={Platform.OS === 'android'}
+        />
         <View style={[styles.content, { height: SCREEN_HEIGHT * 0.85 }]}>
            <View style={styles.topHeader}>
             <View style={styles.engineBadge}>
@@ -223,7 +229,7 @@ const NeuralRenderingHub = ({ visible, onClose }) => {
                      { label: 'MID', value: 0.5 },
                      { label: 'HIGH', value: 0.8 },
                    ].map((step) => {
-                     const active = (neuralConfig?.THREE_D_UI?.parallax_strength ?? 0.5) === step.value;
+                     const active = (neuralConfig?.THREE_D_UI?.parallax_strength ?? NEURAL_CONFIG.THREE_D_UI.parallax_strength) === step.value;
                      return (
                        <TouchableOpacity
                          key={step.label}

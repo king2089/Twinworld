@@ -6,14 +6,20 @@ export function normalizeTransactionRow(row) {
   if (type === 'REWARD' && /swap/i.test(description)) {
     type = 'SWAP';
   }
+  const isInstantPayClaim = /instant pay/i.test(description);
+
   return {
     id: row.id,
     source: 'transactions',
-    type,
+    type: isInstantPayClaim ? 'INSTANT_PAY' : type,
     amount: Number(row.amount) || 0,
     description: description || type,
     created_at: row.created_at,
-    isUSD: ['revenue', 'story_ai_revenue', 'WITHDRAWAL', 'SWAP'].includes(type) || row.currency === 'USD',
+    isUSD:
+      isInstantPayClaim ||
+      ['revenue', 'story_ai_revenue', 'WITHDRAWAL', 'SWAP'].includes(type) ||
+      row.currency === 'USD',
+    isInstantPayClaim,
     status: row.status,
   };
 }
@@ -38,6 +44,26 @@ export function normalizeWalletTransactionRow(row) {
     type = 'SWAP';
   }
 
+  const isInstantPayClaim =
+    row.metadata?.ledger_kind === 'instant_pay_claim' ||
+    /instant pay/i.test(String(description));
+
+  if (isInstantPayClaim) {
+    const credit = Math.abs(amount);
+    return {
+      id: `wt_${row.id}`,
+      source: 'wallet_transactions',
+      type: 'INSTANT_PAY',
+      amount: credit,
+      signedAmount: credit,
+      description: description || 'Instant Pay claim',
+      created_at: row.created_at,
+      isUSD: true,
+      isInstantPayClaim: true,
+      status: row.status || 'completed',
+    };
+  }
+
   return {
     id: `wt_${row.id}`,
     source: 'wallet_transactions',
@@ -47,7 +73,43 @@ export function normalizeWalletTransactionRow(row) {
     description,
     created_at: row.created_at,
     isUSD: rawType === 'payout' || row.metadata?.currency === 'USD',
+    isInstantPayClaim: false,
     status: row.status || 'completed',
+  };
+}
+
+export function isInstantPayLedgerItem(item) {
+  if (!item) return false;
+  if (item.isInstantPayClaim) return true;
+  if (item.type === 'INSTANT_PAY') return true;
+  const desc = String(item.description || '').toLowerCase();
+  return desc.includes('instant pay');
+}
+
+export function isArtistLedgerItem(item) {
+  if (!item) return false;
+  if (item.type === 'ARTIST_STREAM' || item.type === 'ARTIST_CLAIM') return true;
+  const desc = String(item.description || '').toLowerCase();
+  return desc.includes('artist stream') || desc.includes('twin music') || desc.includes('artist claim');
+}
+
+export function normalizeArtistAccrualRow(row) {
+  const source = row.source || 'stream';
+  const labels = {
+    stream: 'Twin Music stream',
+    shorts_sound: 'Shorts sound use',
+    live_gift: 'Live radio gift',
+  };
+  return {
+    id: `artist_accrual_${row.id}`,
+    source: 'artist_stream_accruals',
+    type: 'ARTIST_STREAM',
+    amount: parseFloat(row.net_tc) || 0,
+    signedAmount: parseFloat(row.net_tc) || 0,
+    description: labels[source] || 'Artist program',
+    created_at: row.created_at,
+    isUSD: false,
+    status: 'completed',
   };
 }
 

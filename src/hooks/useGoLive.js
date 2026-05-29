@@ -4,10 +4,12 @@ import { agoraService, fetchAgoraToken } from '../services/agoraService';
 import { createMuxLiveForStream, completeMuxLive } from '../services/muxLiveService';
 import { getMuxHlsUrl } from '../config/muxConfig';
 import { hashUserIdToAgoraUid } from '../utils/agoraUid';
+import { buildGoLiveChannelName } from '../utils/agoraChannel';
 import { useVideoStore } from '../store/useVideoStore';
 import { trackLiveEvent, LiveAnalyticsEvents } from '../utils/liveAnalytics';
 import { createHostLivePresenceChannel } from './useLivePresence';
 import { notifyFollowersHostWentLive } from '../services/liveGoLiveNotifyService';
+import { fetchLiveRecapStats, resolveLiveStreamStartIso } from '../utils/liveRecapStats';
 
 async function touchStreamHeartbeat(streamId, userId) {
   const nowIso = new Date().toISOString();
@@ -37,6 +39,8 @@ export function useGoLive({ userId }) {
   const [muxIngest, setMuxIngest] = useState(null);
   const [liveMeta, setLiveMeta] = useState({ title: '', category: 'General' });
   const peakViewerCountRef = useRef(0);
+  const sessionNewFollowersRef = useRef(0);
+  const streamStartedAtRef = useRef(null);
 
   useEffect(() => {
     let interval = null;
@@ -66,16 +70,40 @@ export function useGoLive({ userId }) {
     return () => clearInterval(poll);
   }, [isLive, liveStreamId]);
 
+  /** Count new followers during this broadcast (viewer follow from Live room / upgrade). */
+  useEffect(() => {
+    if (!isLive || !userId) return undefined;
+    const channel = supabase
+      .channel(`live-host-follows-${userId}-${liveStreamId || 'broadcast'}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'follows',
+          filter: `following_id=eq.${userId}`,
+        },
+        () => {
+          sessionNewFollowersRef.current += 1;
+        },
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isLive, liveStreamId, userId]);
+
   const startLive = useCallback(async (meta = {}) => {
     if (isLive || isPreparing || !userId) return null;
     setIsPreparing(true);
     peakViewerCountRef.current = 0;
+    sessionNewFollowersRef.current = 0;
     const title = meta.title || liveMeta.title || 'Live on Twin World';
     const category = meta.category || liveMeta.category || 'General';
     setLiveMeta({ title, category });
 
     try {
-      const generatedChannel = `live_${userId}_${Date.now()}`;
+      const generatedChannel = buildGoLiveChannelName(userId);
       const uid = hashUserIdToAgoraUid(userId);
 
       await agoraService.initialize();
@@ -115,7 +143,9 @@ export function useGoLive({ userId }) {
 
       setLiveStreamId(data.id);
       setChannelName(data.channel_name);
-      setStartedAt(Date.now());
+      const startedMs = Date.now();
+      streamStartedAtRef.current = startedMs;
+      setStartedAt(startedMs);
       setIsLive(true);
       useVideoStore.getState().setHostBroadcastingStreamId(data.id);
 
@@ -134,7 +164,7 @@ export function useGoLive({ userId }) {
 
       const heartbeat = setInterval(() => {
         touchStreamHeartbeat(data.id, userId).catch(() => {});
-      }, 18_000);
+      }, 25_000);
       ch._heartbeatInterval = heartbeat;
 
       createMuxLiveForStream(data.id)
@@ -174,11 +204,15 @@ export function useGoLive({ userId }) {
     if (!isLive && !liveStreamId) return null;
 
     const streamId = liveStreamId;
-    const duration = liveSeconds || (startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0);
+    const endedAtMs = Date.now();
+    const startMs = streamStartedAtRef.current || startedAt || null;
+    const duration =
+      liveSeconds ||
+      (startMs ? Math.floor((endedAtMs - startMs) / 1000) : 0);
     const peakViewers = peakViewerCountRef.current;
+    const liveSessionFollowers = sessionNewFollowersRef.current;
 
     setIsLive(false);
-    setStartedAt(null);
 
     try {
       await agoraService.leaveChannel();
@@ -258,33 +292,23 @@ export function useGoLive({ userId }) {
     setLiveStreamId(null);
     setChannelName(null);
     setMuxIngest(null);
+    setStartedAt(null);
+    streamStartedAtRef.current = null;
     peakViewerCountRef.current = 0;
+    sessionNewFollowersRef.current = 0;
 
-    // Fetch earnings from wallet_transactions generated during this stream
     let coinsEarned = 0;
-    let newFollowers = 0;
+    let newFollowers = liveSessionFollowers;
     if (streamId && userId) {
-      const streamStartIso = startedAt ? new Date(Date.now() - duration * 1000).toISOString() : new Date().toISOString();
-      try {
-        const { data: txRows } = await supabase
-          .from('wallet_transactions')
-          .select('amount')
-          .eq('user_id', userId)
-          .gte('created_at', streamStartIso)
-          .in('transaction_type', ['live_gift', 'live_like_payout', 'live_view_payout']);
-        if (txRows?.length) {
-          coinsEarned = txRows.reduce((sum, r) => sum + (r.amount || 0), 0);
-        }
-      } catch (_) {}
-      // Count new followers gained since stream started
-      try {
-        const { count } = await supabase
-          .from('follows')
-          .select('*', { count: 'exact', head: true })
-          .eq('following_id', userId)
-          .gte('created_at', streamStartIso);
-        newFollowers = count || 0;
-      } catch (_) {}
+      const fallbackStartIso = startMs ? new Date(startMs).toISOString() : null;
+      const streamStartIso = await resolveLiveStreamStartIso(streamId, fallbackStartIso);
+      const recap = await fetchLiveRecapStats({
+        streamId,
+        hostUserId: userId,
+        streamStartIso,
+      });
+      coinsEarned = recap.coinsEarned;
+      newFollowers = Math.max(liveSessionFollowers, recap.newFollowers);
     }
 
     return {
@@ -301,9 +325,7 @@ export function useGoLive({ userId }) {
   /** Clear stale "still live" UI if DB has no active row for this host. */
   const reconcileStaleBroadcast = useCallback(async () => {
     if (!userId || isLive) return;
-    try {
-      await supabase.rpc('end_stale_live_streams');
-    } catch (_) {}
+    await supabase.rpc('end_stale_live_streams').catch(() => {});
     const { data } = await supabase
       .from('live_streams')
       .select('id')

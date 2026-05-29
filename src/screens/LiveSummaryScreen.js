@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { supabase } from '../utils/supabase';
 import { useAuthStore } from '../store/useAuthStore';
-import { canBroadcastLiveFeatures } from '../utils/liveAccess';
+import { fetchLiveRecapStats, resolveLiveStreamStartIso } from '../utils/liveRecapStats';
 
 const { width } = Dimensions.get('window');
 
@@ -54,14 +54,38 @@ export default function LiveSummaryScreen({ route, navigation }) {
 
   const user = useAuthStore(s => s?.user);
   const profile = useAuthStore(s => s?.profile);
-  const remoteConfig = useAuthStore(s => s?.remoteConfig);
-  const canBroadcast = canBroadcastLiveFeatures(user, profile, remoteConfig);
   const insets = useSafeAreaInsets();
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(60)).current;
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [recapFollowers, setRecapFollowers] = useState(newFollowers);
+  const [recapCoins, setRecapCoins] = useState(coinsEarned);
+
+  useEffect(() => {
+    setRecapFollowers(newFollowers);
+    setRecapCoins(coinsEarned);
+  }, [newFollowers, coinsEarned]);
+
+  useEffect(() => {
+    if (!streamId || !user?.id) return;
+    let cancelled = false;
+    (async () => {
+      const streamStartIso = await resolveLiveStreamStartIso(streamId, null);
+      const recap = await fetchLiveRecapStats({
+        streamId,
+        hostUserId: user.id,
+        streamStartIso,
+      });
+      if (cancelled) return;
+      setRecapFollowers((prev) => Math.max(prev, recap.newFollowers));
+      setRecapCoins((prev) => Math.max(prev, recap.coinsEarned));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [streamId, user?.id]);
 
   useEffect(() => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -95,6 +119,8 @@ export default function LiveSummaryScreen({ route, navigation }) {
         is_twin_short: true,
         is_story: false,
         is_quarantined: false,
+        // DB may enforce NOT NULL — default-safe for new posts
+        feed_ranking_score: 0,
       });
       if (error) throw error;
       setSaved(true);
@@ -111,16 +137,11 @@ export default function LiveSummaryScreen({ route, navigation }) {
     navigation.navigate('MainTabs', { screen: 'Home' });
   };
 
-  const handleGoLiveAgain = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    navigation.replace('TwinLive');
-  };
-
   const stats = [
     { icon: 'eye-outline', label: 'PEAK VIEWERS', value: viewerCount, color: '#00CCFF' },
     { icon: 'timer-outline', label: 'DURATION', value: formatDuration(duration), color: '#FFD700', isString: true },
-    { icon: 'diamond-outline', label: 'COINS EARNED', value: coinsEarned, color: '#FF3399', prefix: '+' },
-    { icon: 'person-add-outline', label: 'NEW FOLLOWERS', value: newFollowers, color: '#00FF88', prefix: '+' },
+    { icon: 'diamond-outline', label: 'COINS EARNED', value: recapCoins, color: '#FF3399', prefix: '+' },
+    { icon: 'person-add-outline', label: 'NEW FOLLOWERS', value: recapFollowers, color: '#00FF88', prefix: '+' },
   ];
 
   return (
@@ -139,10 +160,10 @@ export default function LiveSummaryScreen({ route, navigation }) {
       />
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 30 }]}
+        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
       >
-        <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
+        <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }], width: '100%' }}>
 
           {/* Header */}
           <View style={styles.header}>
@@ -180,7 +201,7 @@ export default function LiveSummaryScreen({ route, navigation }) {
           </View>
 
           {/* Earnings breakdown */}
-          {coinsEarned > 0 && (
+          {recapCoins > 0 && (
             <View style={styles.earningsCard}>
               <LinearGradient
                 colors={['rgba(0,255,136,0.12)', 'rgba(0,255,136,0.03)']}
@@ -192,15 +213,15 @@ export default function LiveSummaryScreen({ route, navigation }) {
               </View>
               <View style={styles.earningsBreakRow}>
                 <Text style={styles.earningsItemLabel}>💝 Gifts & Likes</Text>
-                <Text style={styles.earningsItemValue}>+{Math.round(coinsEarned * 0.7)} coins</Text>
+                <Text style={styles.earningsItemValue}>+{Math.round(recapCoins * 0.7)} coins</Text>
               </View>
               <View style={styles.earningsBreakRow}>
                 <Text style={styles.earningsItemLabel}>👁 View Payouts</Text>
-                <Text style={styles.earningsItemValue}>+{Math.round(coinsEarned * 0.3)} coins</Text>
+                <Text style={styles.earningsItemValue}>+{Math.round(recapCoins * 0.3)} coins</Text>
               </View>
               <View style={[styles.earningsBreakRow, { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)', marginTop: 8, paddingTop: 12 }]}>
                 <Text style={[styles.earningsItemLabel, { color: '#00FF88', fontWeight: '800' }]}>TOTAL EARNED</Text>
-                <Text style={[styles.earningsItemValue, { color: '#00FF88', fontWeight: '900', fontSize: 16 }]}>+{coinsEarned} coins</Text>
+                <Text style={[styles.earningsItemValue, { color: '#00FF88', fontWeight: '900', fontSize: 16 }]}>+{recapCoins} coins</Text>
               </View>
             </View>
           )}
@@ -244,7 +265,7 @@ export default function LiveSummaryScreen({ route, navigation }) {
             )}
           </View>
 
-          {/* Share + Go Home */}
+          {/* Share Replay */}
           {vodHlsUrl && (
             <TouchableOpacity
               style={styles.shareBtn}
@@ -260,24 +281,25 @@ export default function LiveSummaryScreen({ route, navigation }) {
             </TouchableOpacity>
           )}
 
-          {canBroadcast ? (
-            <TouchableOpacity style={styles.goLiveAgainBtn} onPress={handleGoLiveAgain} activeOpacity={0.85}>
-              <LinearGradient colors={['#7B2FFF', '#00CCFF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.homeBtnGradient}>
-                <MaterialCommunityIcons name="broadcast" size={18} color="#fff" />
-                <Text style={styles.homeBtnText}>Go Live Again</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          ) : null}
-
-          <TouchableOpacity style={styles.homeBtn} onPress={handleGoHome} activeOpacity={0.85}>
-            <LinearGradient colors={['#FF2D55', '#FF0088']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.homeBtnGradient}>
-              <Ionicons name="home-outline" size={18} color="#fff" />
-              <Text style={styles.homeBtnText}>Back to Feed</Text>
-            </LinearGradient>
-          </TouchableOpacity>
-
         </Animated.View>
       </ScrollView>
+
+      {/* Sticky Go Home Button */}
+      <Animated.View style={{
+        position: 'absolute',
+        bottom: insets.bottom || 20,
+        left: 20,
+        right: 20,
+        opacity: fadeAnim,
+        transform: [{ translateY: slideAnim }]
+      }}>
+        <TouchableOpacity style={styles.homeBtn} onPress={handleGoHome} activeOpacity={0.85}>
+          <LinearGradient colors={['#FF2D55', '#FF0088']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.homeBtnGradient}>
+            <Ionicons name="home-outline" size={18} color="#fff" />
+            <Text style={styles.homeBtnText}>Back to Feed</Text>
+          </LinearGradient>
+        </TouchableOpacity>
+      </Animated.View>
     </View>
   );
 }
@@ -334,7 +356,6 @@ const styles = StyleSheet.create({
   shareBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', borderRadius: 16, borderWidth: 1, borderColor: 'rgba(0,204,255,0.3)', paddingVertical: 14, marginBottom: 12 },
   shareBtnText: { color: '#00CCFF', fontSize: 14, fontWeight: '700' },
 
-  goLiveAgainBtn: { width: '100%', borderRadius: 16, overflow: 'hidden', marginBottom: 12 },
   homeBtn: { width: '100%', borderRadius: 16, overflow: 'hidden' },
   homeBtnGradient: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingVertical: 16 },
   homeBtnText: { color: '#fff', fontSize: 15, fontWeight: '800', letterSpacing: 0.5 },

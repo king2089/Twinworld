@@ -1,7 +1,6 @@
 /**
- * Twin Network Radio Store v1.0
- * Centralized 24-Hour streaming frequency management.
- * Manages: track queue, playback state, trending sync, listener telemetry.
+ * Twin Radio Store v2.0.0
+ * Queue, playback, trending sync, listener presence.
  */
 import { create } from 'zustand';
 import { supabase } from '../utils/supabase';

@@ -5,6 +5,7 @@ import {
   normalizeNeuralConfig,
   mergeNeuralPatch,
   normalizeGraphicsConfig,
+  clampGraphicsForPlatform,
   parallaxStrengthToMultiplier,
   parallaxMultiplierToStrength,
 } from '../config/neuralConfig';
@@ -63,6 +64,51 @@ export const useNeuralStore = create((set, get) => ({
     return next;
   },
 
+  /** Mirror profile SYSTEM fields (UltraSpeed, auto-scroll). */
+  applyProfileSystemPatch: (patch) => {
+    if (!patch) return;
+    const system = {};
+    if (patch.auto_scroll_enabled != null) system.auto_scroll_enabled = patch.auto_scroll_enabled;
+    if (patch.ultra_speed_enabled != null) system.ultra_speed_enabled = patch.ultra_speed_enabled;
+    if (Object.keys(system).length > 0) {
+      get().updateConfig('SYSTEM', system);
+    }
+  },
+
+  /** Mirror profile performance fields into GRAPHICS (Command Center / Performance parity). */
+  applyProfileGraphicsPatch: (patch) => {
+    if (!patch) return;
+    const gfx = {};
+    if (patch.fidelity_mode != null) gfx.fidelity_mode = patch.fidelity_mode;
+    if (patch.rendering_quality != null) {
+      gfx.rendering_quality = patch.rendering_quality;
+      gfx.render_tier = patch.render_tier ?? patch.rendering_quality;
+    }
+    if (patch.fps_limit != null) {
+      gfx.fps_limit = patch.fps_limit;
+      gfx.frame_rate_target = patch.fps_limit;
+    }
+    if (patch.ray_tracing_enabled != null) gfx.ray_tracing_enabled = patch.ray_tracing_enabled;
+    if (patch.dynamic_body_reflections != null) {
+      gfx.dynamic_body_reflections = patch.dynamic_body_reflections;
+    }
+    if (patch.realistic_glow_enabled != null) {
+      gfx.realistic_glow_enabled = patch.realistic_glow_enabled;
+    }
+    if (patch.ui_depth_enabled != null) gfx.ui_depth_enabled = patch.ui_depth_enabled;
+    if (patch.spatial_ui_enabled != null) gfx.spatial_ui_enabled = patch.spatial_ui_enabled;
+    // Persisted New Day schedule → map to GRAPHICS glow night window (night is outside day window)
+    if (patch.glow_day_start_hour != null && Number.isFinite(Number(patch.glow_day_start_hour))) {
+      gfx.glow_night_end_hour = Number(patch.glow_day_start_hour);
+    }
+    if (patch.glow_day_end_hour != null && Number.isFinite(Number(patch.glow_day_end_hour))) {
+      gfx.glow_night_start_hour = Number(patch.glow_day_end_hour);
+    }
+    if (Object.keys(gfx).length > 0) {
+      get().updateConfig('GRAPHICS', clampGraphicsForPlatform(gfx));
+    }
+  },
+
   /**
    * Replaces config from a validated manifest (e.g. cloud sync).
    */
@@ -86,6 +132,10 @@ export const useNeuralStore = create((set, get) => ({
       const next = mergeNeuralPatch(state.config, {
         SYSTEM: {
           auto_scroll_enabled: pickDefined(profile.auto_scroll_enabled, state.config.SYSTEM?.auto_scroll_enabled),
+          ultra_speed_enabled: pickDefined(
+            profile.ultra_speed_enabled,
+            state.config.SYSTEM?.ultra_speed_enabled,
+          ),
         },
         HAPTICS: {
           sync_enabled: pickDefined(profile.vibe_resonance_enabled, state.config.HAPTICS?.sync_enabled),
@@ -108,7 +158,7 @@ export const useNeuralStore = create((set, get) => ({
           cinematic_mode: pickDefined(profile.cinematic_mode, state.config.AUDIO.cinematic_mode),
           vibe_sync_visuals: pickDefined(profile.vibe_sync_visuals, state.config.AUDIO.vibe_sync_visuals),
         },
-        GRAPHICS: normalizeGraphicsConfig({
+        GRAPHICS: clampGraphicsForPlatform({
           ...state.config.GRAPHICS,
           render_tier: profile.render_tier || profile.rendering_quality || state.config.GRAPHICS.render_tier,
           rendering_quality: profile.rendering_quality || profile.render_tier || state.config.GRAPHICS.rendering_quality,

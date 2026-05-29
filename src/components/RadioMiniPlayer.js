@@ -2,8 +2,9 @@
  * RadioMiniPlayer.js
  * Twin Network Radio — Persistent Floating Mini-Player HUD
  * Visible across all app screens when a track is active.
- * Version 2.9.5 "Spectral Edition" — Mobile-optimized
+ * Twin Radio v2.0.0 — persistent mini player HUD
  */
+import { TWIN_RADIO_VERSION, TWIN_RADIO_COLORS } from '../config/twinRadioConfig';
 import React, { useRef, useEffect } from 'react';
 import {
   View,
@@ -115,7 +116,7 @@ const RadioMiniPlayer = ({ navigation }) => {
       <BlurView intensity={70} tint="dark" style={styles.blur}>
         {/* Gradient accent */}
         <LinearGradient
-          colors={['rgba(0,204,255,0.1)', 'rgba(255,51,153,0.07)']}
+          colors={[`${TWIN_RADIO_COLORS.orange}18`, 'rgba(0,0,0,0)']}
           style={StyleSheet.absoluteFill}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
@@ -168,7 +169,7 @@ const RadioMiniPlayer = ({ navigation }) => {
                 {
                   height: barH,
                   backgroundColor:
-                    i === 0 ? '#00CCFF' : i === 1 ? '#FF3399' : '#7B2FFF',
+                    i === 0 ? TWIN_RADIO_COLORS.orange : 'rgba(255,255,255,0.35)',
                   opacity: isPlaying ? 0.9 : 0.35,
                 },
               ]}
@@ -186,7 +187,7 @@ const RadioMiniPlayer = ({ navigation }) => {
           hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
         >
           <LinearGradient
-            colors={isPlaying ? ['#FF3399', '#7B2FFF'] : ['#00CCFF', '#00FF99']}
+            colors={[TWIN_RADIO_COLORS.orange, '#FF3399']}
             style={styles.playBtnGrad}
           >
             <Ionicons

@@ -52,18 +52,4 @@ GoogleService-Info.plist
 # scratch scripts and artifacts
 scratch/
 artifacts/
-
-# Large bundled videos (keep locally; never push to GitHub)
-assets/videos/videoplayback.mp4
-assets/videos/rnb_party_mix.mp4
-
-# Local Gradle cache (never commit)
-.gradle-home/
-gradle_home/
-
-# Secrets
-src/config/apiKeys.js
-android/twin-world-firebase-adminsdk*.json
-**/twin-world-firebase-adminsdk*.json
-
 *.cer

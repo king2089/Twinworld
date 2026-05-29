@@ -21,6 +21,7 @@ import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
+import { neuralSecurityService } from '../services/neuralSecurityService';
 import { appleMusicService } from '../services/appleMusicService';
 import { NeuralBlur } from '../components/NeuralBlur';
 import { BlurView } from 'expo-blur';
@@ -208,7 +209,20 @@ const OnboardingScreen = ({ navigation }) => {
         aspect: [1, 1],
         quality: 0.5,
       });
-      if (!result.canceled) setImage(result.assets[0].uri);
+      if (!result.canceled) {
+        const uri = result.assets[0].uri;
+        
+        // Perform NeuralShield visual moderation check
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        const modResult = await neuralSecurityService.moderateMedia(uri, false);
+        
+        if (!modResult.safe) {
+          Alert.alert('Neural Shield', 'This visual was blocked due to explicit content violations. Please select a different image.');
+          return;
+        }
+
+        setImage(uri);
+      }
     } catch (error) {
       console.error('Image Picker Error:', error);
     }
@@ -216,13 +230,16 @@ const OnboardingScreen = ({ navigation }) => {
 
   const uploadImage = async (uri) => {
     try {
-      const response = await fetch(uri);
-      const blob = await response.blob();
-      const arrayBuffer = await new Response(blob).arrayBuffer();
       const fileName = `${user.id}/avatar_${Date.now()}.jpg`;
+      const formData = new FormData();
+      formData.append('file', {
+        uri,
+        name: 'avatar.jpg',
+        type: 'image/jpeg'
+      });
       const { error } = await supabase.storage
         .from('avatars')
-        .upload(fileName, arrayBuffer, { contentType: 'image/jpeg', upsert: true });
+        .upload(fileName, formData, { upsert: true });
 
       if (error) throw error;
       const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(fileName);
@@ -280,6 +297,7 @@ const OnboardingScreen = ({ navigation }) => {
       }
 
       if (error) throw error;
+      useAuthStore.getState().setFreshSignup(true);
       useAuthStore.getState().setOnboarded(true);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
@@ -594,11 +612,29 @@ const OnboardingScreen = ({ navigation }) => {
 
     const toggleLanguage = (langId) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      setLanguages(prev => 
-        prev.includes(langId) 
-          ? prev.filter(l => l !== langId) 
-          : [...prev, langId]
-      );
+      setLanguages(prev => {
+        const isCurrentlySelected = prev.includes(langId);
+        let newLanguages;
+        
+        if (isCurrentlySelected) {
+          newLanguages = prev.filter(l => l !== langId);
+        } else {
+          newLanguages = [...prev, langId];
+        }
+        
+        // Dynamically update the app's global locale to the primary selected language
+        // This ensures real-time translation verification during onboarding
+        const primaryLang = newLanguages.length > 0 ? newLanguages[0] : 'en';
+        // Check if we support it (fallback to 'en' otherwise)
+        const supported = ['en', 'es', 'fr', 'ja'];
+        if (supported.includes(primaryLang)) {
+          i18n.locale = primaryLang;
+        } else {
+          i18n.locale = 'en';
+        }
+
+        return newLanguages;
+      });
     };
 
     return (
@@ -624,40 +660,7 @@ const OnboardingScreen = ({ navigation }) => {
             })}
           </View>
 
-          {/* ─── NEXT-GEN AI STAGE & OWNER HUB PREVIEW SYSTEM ─── */}
-          <View style={styles.featurePreviewDivider} />
-          
-          <Text style={styles.featurePreviewHeader}>{i18n.t('next_gen_cores_loaded')}</Text>
-          
-          <View style={styles.featurePreviewCard}>
-            <BlurView intensity={15} style={styles.featureCardBlur}>
-              <LinearGradient colors={['rgba(0, 204, 255, 0.1)', 'transparent']} style={StyleSheet.absoluteFillObject} />
-              
-              <View style={styles.featureRow}>
-                <MaterialCommunityIcons name="integrated-circuit-chip" size={20} color="#00CCFF" />
-                <View style={styles.featureTexts}>
-                  <Text style={styles.featureTitle}>{i18n.t('quantum_stage_sextant_v3')}</Text>
-                  <Text style={styles.featureDesc}>{i18n.t('early_access_queue_for_cinema_grade_drea')}</Text>
-                </View>
-              </View>
 
-              <View style={styles.featureRow}>
-                <MaterialCommunityIcons name="shield-check" size={20} color="#FF3399" />
-                <View style={styles.featureTexts}>
-                  <Text style={styles.featureTitle}>{i18n.t('role_capability_gates')}</Text>
-                  <Text style={styles.featureDesc}>{i18n.t('unlock_locked_creator_artist_gamer_or_bl')}</Text>
-                </View>
-              </View>
-
-              <View style={styles.featureRow}>
-                <MaterialCommunityIcons name="crown" size={20} color="#FFD700" />
-                <View style={styles.featureTexts}>
-                  <Text style={styles.featureTitle}>{i18n.t('ai_sentry_follower_verification')}</Text>
-                  <Text style={styles.featureDesc}>{i18n.t('2_000_follower_auto_tester_check_with_re')}</Text>
-                </View>
-              </View>
-            </BlurView>
-          </View>
         </ScrollView>
 
         <TouchableOpacity style={styles.finishButton} onPress={handleFinish} disabled={loading}>

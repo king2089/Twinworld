@@ -1,18 +1,18 @@
 {
   "expo": {
     "name": "Twin World",
-    "slug": "twin-world",
+    "slug": "twin",
     "scheme": "twinworld",
-    "version": "2.9.8",
+    "version": "2.9.9",
     "orientation": "default",
     "icon": "./assets/twinworld_logo_new.png",
     "userInterfaceStyle": "dark",
     "updates": {
-      "url": "https://u.expo.dev/a715821f-438b-4271-827f-5517250bf954",
+      "url": "https://u.expo.dev/b3b4396a-88ec-4e22-9e34-75b64d9e1720",
       "enabled": true,
       "fallbackToCacheTimeout": 30000
     },
-    "runtimeVersion": "2.9.8",
+    "runtimeVersion": "2.9.9",
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
@@ -21,7 +21,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.music.twinwinworld.app",
-      "buildNumber": "12",
+      "buildNumber": "17",
       "appleTeamId": "YX28KZ28AJ",
       "associatedDomains": [
         "applinks:twinmobile.tech"
@@ -67,7 +67,7 @@
     "android": {
       "package": "com.music.twinwinworld.app",
       "hardwareAccelerated": true,
-      "versionCode": 16,
+      "versionCode": 25,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/twinworld_logo_new.png",
@@ -154,10 +154,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "a715821f-438b-4271-827f-5517250bf954"
+        "projectId": "b3b4396a-88ec-4e22-9e34-75b64d9e1720"
       },
       "rpmSubdomain": "demo"
-    },
-    "owner": "yungking20"
+    }
   }
 }

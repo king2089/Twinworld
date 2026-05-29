@@ -1,6 +1,7 @@
 import { Directory, File } from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { cacheDirectory } from 'expo-file-system/legacy';
-import { Crypto } from 'expo-crypto';
+import * as Crypto from 'expo-crypto';
 
 const CACHE_DIR_PATH = `${cacheDirectory}video_manifests/`;
 const MAX_CACHE_SIZE = 500 * 1024 * 1024; // 500MB
@@ -66,8 +67,8 @@ class MediaCache {
     if (file.exists) return;
 
     try {
-      // Modern File download API
-      await file.downloadAsync(url);
+      // Legacy File download API
+      await FileSystem.downloadAsync(url, localUri);
       this.enforceCacheLimit();
     } catch (e) {
       console.warn('[Neural Cache] Prefetch failed:', e);
@@ -82,14 +83,26 @@ class MediaCache {
       const files = await this.cacheDir.list();
       let totalSize = 0;
       
-      const fileInfos = await Promise.all(
+      const fileInfos = (await Promise.all(
         files.map(async (fileName) => {
-          const file = new File(`${CACHE_DIR_PATH}${fileName}`);
-          const info = await file.info();
-          totalSize += info.size;
-          return { name: fileName, size: info.size, modificationTime: info.modificationTime, file };
-        })
-      );
+          try {
+            const file = new File(`${CACHE_DIR_PATH}${fileName}`);
+            const info = await file.info();
+            const size = Number(info?.size || 0);
+            totalSize += size;
+            return {
+              name: fileName,
+              size,
+              modificationTime: info?.modificationTime || 0,
+              file,
+            };
+          } catch (_) {
+            // File may have been deleted/moved or the platform may reject info() calls.
+            // Skip this entry so cache purging can continue without noise.
+            return null;
+          }
+        }),
+      )).filter(Boolean);
 
       if (totalSize > MAX_CACHE_SIZE) {
         // Sort by modification time (oldest first)
@@ -104,6 +117,32 @@ class MediaCache {
       }
     } catch (e) {
       console.warn('[Neural Cache] Purge failed:', e);
+    }
+  }
+
+  /**
+   * Returns cache footprint stats for the settings UI.
+   */
+  async getCacheSizeInfo() {
+    try {
+      if (!this.cacheDir.exists) return { totalSize: 0, maxSize: MAX_CACHE_SIZE };
+      const files = await this.cacheDir.list();
+      let totalSize = 0;
+      
+      await Promise.all(
+        files.map(async (fileName) => {
+          try {
+            const file = new File(`${CACHE_DIR_PATH}${fileName}`);
+            const info = await file.info();
+            totalSize += info.size;
+          } catch (e) {}
+        })
+      );
+
+      return { totalSize, maxSize: MAX_CACHE_SIZE };
+    } catch (e) {
+      console.warn('[Neural Cache] getCacheSizeInfo failed:', e);
+      return { totalSize: 0, maxSize: MAX_CACHE_SIZE };
     }
   }
 

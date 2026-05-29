@@ -30,6 +30,7 @@ import { useCreatorStore } from '../store/useCreatorStore';
 import { usePerformance } from '../hooks/usePerformance';
 import { useAudioPlayer } from 'expo-audio';
 import { twinAIService } from '../services/twinAIService';
+import { useThemeStore } from '../store/useThemeStore';
 import { useWalletStore } from '../store/useWalletStore';
 import { normalizePayoutRow } from '../utils/walletLedger';
 import PayoutPortalCard from '../components/PayoutPortalCard';
@@ -49,9 +50,24 @@ import {
   getStripePayoutBlockReason,
 } from '../services/stripeConnectService';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
+import { getWalletUsdTotal } from '../utils/walletBalances';
+import { canAccessArtistWalletFeatures } from '../utils/walletAccess';
+import {
+  canClaimInstantPayDaily,
+  computeEarlyPayout,
+  formatClaimCountdown,
+  getInstantPayFollowersRemaining,
+  getSecondsUntilDailyClaim,
+  isInstantPayUnlocked,
+  INSTANT_PAY_UNLOCK_FOLLOWERS,
+} from '../utils/instantPayDaily';
+import { fetchShortsProgramStats } from '../services/shortsProgramService';
 
 const { width } = Dimensions.get('window');
 const COIN_PRESET_CHIP_WIDTH = 92;
+const RADIO_GIFT_TC = 100;
+const RADIO_GIFT_USD = 1.0;
+const RADIO_GIFT_CREATOR_SHARE = 0.8;
 
 const WalletFormModal = ({ visible, onClose, children }) => (
   <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -79,8 +95,10 @@ const WalletFormModal = ({ visible, onClose, children }) => (
   </Modal>
 );
 
-const WalletScreen = ({ navigation }) => {
+const WalletScreen = ({ navigation, route }) => {
   const { vibe } = useTheme();
+  const vibeColor = useThemeStore((s) => s.vibeColor);
+  const navColor = useThemeStore((s) => s.navColor);
   
   // Auth & Store bindings
   const user = useAuthStore(state => state?.user);
@@ -96,6 +114,9 @@ const WalletScreen = ({ navigation }) => {
   const coins = useWalletStore(state => state?.coins ?? 0);
   const earnings = useWalletStore(state => state?.earnings ?? 0);
   const hubEarnings = useWalletStore(state => state?.hubEarnings ?? 0);
+  const hubPoolUsd = useWalletStore(state => state?.hubPoolUsd ?? 0);
+  const pendingInstantPayUsd = useWalletStore(state => state?.pendingInstantPayUsd ?? 0);
+  const instantPayStatus = useWalletStore(state => state?.instantPayStatus);
   const artistEarnings = useWalletStore(state => state?.artistEarnings ?? 0);
   const creatorEarnings = useWalletStore(state => state?.creatorEarnings ?? 0);
   const fetchWallet = useWalletStore(state => state?.fetchWallet);
@@ -109,7 +130,7 @@ const WalletScreen = ({ navigation }) => {
   const swapTwinCredits = useWalletStore(state => state?.swapTwinCredits);
   const boostTwinCredits = useWalletStore(state => state?.boostTwinCredits);
   const withdrawEarnings = useWalletStore(state => state?.withdrawEarnings);
-  const claimHubEarnings = useWalletStore(state => state?.claimHubEarnings);
+  const claimInstantPay = useWalletStore(state => state?.claimInstantPay);
   const syncProfileData = useAuthStore(state => state?.syncProfileData);
   
   const walletLoading = useWalletStore(state => state?.loading ?? false);
@@ -149,6 +170,77 @@ const WalletScreen = ({ navigation }) => {
   const [stakingVisible, setStakingVisible] = useState(false);
   const [activeSwapPreset, setActiveSwapPreset] = useState(0);
   const swapPresetScrollRef = useRef(null);
+  const walletScrollRef = useRef(null);
+  const hubPayoutY = useRef(0);
+  const [highlightInstantPay, setHighlightInstantPay] = useState(false);
+  const [claimCountdownSec, setClaimCountdownSec] = useState(0);
+  const [shortsEarnings, setShortsEarnings] = useState(null);
+
+  const ipUnlocked = isInstantPayUnlocked(instantPayStatus, profile, user?.id);
+  const ipFollowersRemaining = getInstantPayFollowersRemaining(instantPayStatus, profile, user?.id);
+  const canDailyClaim = canClaimInstantPayDaily(instantPayStatus, hubEarnings, profile, user?.id);
+  const earlyPayout = useMemo(() => computeEarlyPayout(hubEarnings), [hubEarnings]);
+  const accrualTodayUsd = parseFloat(instantPayStatus?.accrual_today_usd) || 0;
+
+  const heroTotalUsd = useMemo(
+    () =>
+      getWalletUsdTotal({
+        settledUsd: earnings + artistEarnings + creatorEarnings,
+        pendingInstantPay: hubEarnings,
+      }) + coins * 0.01,
+    [earnings, artistEarnings, creatorEarnings, hubEarnings, coins],
+  );
+
+  const radioGiftPayoutUsd = useMemo(() => RADIO_GIFT_USD * RADIO_GIFT_CREATOR_SHARE, []);
+  const radioGiftPlatformUsd = useMemo(() => RADIO_GIFT_USD * (1 - RADIO_GIFT_CREATOR_SHARE), []);
+  const showArtistWallet = useMemo(
+    () => canAccessArtistWalletFeatures(profile, user),
+    [profile, user],
+  );
+
+  useEffect(() => {
+    setClaimCountdownSec(getSecondsUntilDailyClaim(instantPayStatus));
+    const id = setInterval(() => {
+      setClaimCountdownSec(getSecondsUntilDailyClaim(instantPayStatus));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [instantPayStatus]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setShortsEarnings(null);
+      return;
+    }
+    let cancelled = false;
+    fetchShortsProgramStats(user.id, profile)
+      .then((data) => {
+        if (!cancelled) setShortsEarnings(data);
+      })
+      .catch(() => {
+        if (!cancelled) setShortsEarnings(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, profile?.follower_count, hubEarnings]);
+
+  useEffect(() => {
+    if (!route?.params?.focusInstantPay) return;
+    let highlightTimer;
+    const t = setTimeout(() => {
+      if (hubPayoutY.current > 0) {
+        walletScrollRef.current?.scrollTo({ y: Math.max(0, hubPayoutY.current - 24), animated: true });
+      }
+      if (route?.params?.highlightInstantPay) {
+        setHighlightInstantPay(true);
+        highlightTimer = setTimeout(() => setHighlightInstantPay(false), 3200);
+      }
+    }, 400);
+    return () => {
+      clearTimeout(t);
+      if (highlightTimer) clearTimeout(highlightTimer);
+    };
+  }, [route?.params?.focusInstantPay, route?.params?.highlightInstantPay]);
 
   useEffect(() => {
     Animated.parallel([
@@ -173,11 +265,11 @@ const WalletScreen = ({ navigation }) => {
   const syncWalletData = useCallback(async () => {
     if (!user?.id) return;
     await Promise.all([
-      fetchWallet(user.id),
+      fetchWallet(user.id, profile),
       fetchMonetizationData(user.id),
       refreshStripeConnectStatus(user.id),
     ]);
-  }, [user?.id]);
+  }, [user?.id, profile]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -533,42 +625,89 @@ const WalletScreen = ({ navigation }) => {
     );
   };
 
-  // 4. Claim Hub Instant Pay
-  const handleClaimHubInstantPay = async () => {
+  const authenticateInstantPayClaim = async (amountUsd, label) => {
+    const hasHardware = await LocalAuthentication.hasHardwareAsync();
+    const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+    if (!hasHardware || !isEnrolled) return true;
+    const auth = await LocalAuthentication.authenticateAsync({
+      promptMessage: `${label} $${amountUsd.toFixed(2)}`,
+      fallbackLabel: 'USE PASSCODE',
+      disableDeviceFallback: false,
+    });
+    return auth.success;
+  };
+
+  const handleClaimInstantPay = async (earlyPay = false) => {
     if (isActionBlocked) {
       Alert.alert('SENTINEL LOCK', 'Claims are paused while your node is under risk review.');
       return;
     }
+    if (!ipUnlocked) {
+      Alert.alert(
+        i18n.t('wallet_instant_pay_locked_title'),
+        i18n.t('wallet_instant_pay_locked_body', {
+          count: INSTANT_PAY_UNLOCK_FOLLOWERS.toLocaleString(),
+        }),
+      );
+      return;
+    }
+    if (hubEarnings <= 0) {
+      Alert.alert(
+        i18n.t('wallet_instant_pay_nothing_title'),
+        i18n.t('wallet_instant_pay_nothing_body'),
+      );
+      return;
+    }
+    if (!earlyPay && !canDailyClaim) {
+      Alert.alert(
+        i18n.t('wallet_instant_pay_timer_title'),
+        i18n.t('wallet_instant_pay_timer_body', { time: formatClaimCountdown(claimCountdownSec) }),
+      );
+      return;
+    }
+
+    const payout = earlyPay ? earlyPayout.net : hubEarnings;
+    const label = earlyPay ? 'EARLY CLAIM' : 'DAILY CLAIM';
+
+    if (earlyPay) {
+      const ok = await new Promise((resolve) => {
+        Alert.alert(
+          i18n.t('wallet_instant_pay_early_title'),
+          i18n.t('wallet_instant_pay_early_body', {
+            net: earlyPayout.net.toFixed(2),
+            fee: earlyPayout.fee.toFixed(2),
+            time: formatClaimCountdown(claimCountdownSec),
+          }),
+          [
+            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Claim now', onPress: () => resolve(true) },
+          ],
+        );
+      });
+      if (!ok) return;
+    }
+
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setVerifying(true);
-
     try {
-      const hasHardware = await LocalAuthentication.hasHardwareAsync();
-      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-
-      if (hasHardware && isEnrolled) {
-        const auth = await LocalAuthentication.authenticateAsync({
-          promptMessage: `CLAIM $${hubEarnings.toFixed(2)} HUB EARNINGS`,
-          fallbackLabel: 'USE PASSCODE',
-          disableDeviceFallback: false,
-        });
-
-        if (!auth.success) {
-          setVerifying(false);
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-          return;
-        }
+      const authed = await authenticateInstantPayClaim(payout, label);
+      if (!authed) {
+        setVerifying(false);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        return;
       }
-
-      await claimHubEarnings(user.id);
+      await claimInstantPay(user.id, { earlyPay });
       setVerifying(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       if (successPlayer && flags.dimensional_hum) successPlayer.play();
-      Alert.alert("INSTANT PAY CLAIMED", `Swept $${hubEarnings.toFixed(2)} into settled cash balance.`);
+      Alert.alert(
+        i18n.t('wallet_instant_pay_claimed_title'),
+        i18n.t('wallet_instant_pay_claimed_body', { amount: payout.toFixed(2) }),
+      );
       triggerBalanceToast();
     } catch (err) {
       setVerifying(false);
-      Alert.alert("CLAIM FAILED", err.message);
+      Alert.alert('Claim failed', err?.message || 'Could not claim Instant Pay.');
     }
   };
 
@@ -706,6 +845,7 @@ const WalletScreen = ({ navigation }) => {
         )}
 
         <ScrollView
+          ref={walletScrollRef}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
@@ -713,13 +853,18 @@ const WalletScreen = ({ navigation }) => {
         >
           <View style={styles.heroSection}>
             <BlurView intensity={30} tint="dark" style={styles.heroCard}>
-               <LinearGradient colors={['rgba(236, 72, 153, 0.1)', 'rgba(168, 85, 247, 0.1)']} style={StyleSheet.absoluteFill} />
+               <LinearGradient
+                 colors={[`${vibeColor}22`, `${navColor}18`, 'rgba(0,0,0,0)']}
+                 style={StyleSheet.absoluteFill}
+                 start={{ x: 0, y: 0 }}
+                 end={{ x: 1, y: 1 }}
+               />
                <View style={styles.heroHeader}>
                  <Text style={styles.heroLabel}>Total Asset Value</Text>
                  <MaterialCommunityIcons name="shield-check" size={16} color="#A855F7" />
                </View>
                <View style={styles.heroBalanceRow}>
-                 <Text style={styles.heroValue}>${(earnings + hubEarnings + artistEarnings + creatorEarnings + (coins * 0.01)).toFixed(2)}</Text>
+                 <Text style={styles.heroValue}>${heroTotalUsd.toFixed(2)}</Text>
                  <Text style={styles.heroCurrency}>USD</Text>
                </View>
 
@@ -731,13 +876,15 @@ const WalletScreen = ({ navigation }) => {
                      <Text style={styles.subBalanceValue}>${earnings.toFixed(2)}</Text>
                   </View>
                   <View style={styles.subBalanceItem}>
-                     <Text style={styles.subBalanceLabel}>Gamer Earnings</Text>
-                     <Text style={styles.subBalanceValue}>${hubEarnings.toFixed(2)}</Text>
+                     <Text style={styles.subBalanceLabel}>Instant Pay (unclaimed)</Text>
+                     <Text style={[styles.subBalanceValue, { color: '#FBBF24' }]}>${hubEarnings.toFixed(2)}</Text>
                   </View>
-                  <View style={styles.subBalanceItem}>
-                     <Text style={styles.subBalanceLabel}>Artist Earnings</Text>
-                     <Text style={styles.subBalanceValue}>${artistEarnings.toFixed(2)}</Text>
-                  </View>
+                  {showArtistWallet ? (
+                    <View style={styles.subBalanceItem}>
+                      <Text style={styles.subBalanceLabel}>Artist Earnings</Text>
+                      <Text style={styles.subBalanceValue}>${artistEarnings.toFixed(2)}</Text>
+                    </View>
+                  ) : null}
                   <View style={styles.subBalanceItem}>
                      <Text style={styles.subBalanceLabel}>Creator Earnings</Text>
                      <Text style={styles.subBalanceValue}>${creatorEarnings.toFixed(2)}</Text>
@@ -770,12 +917,77 @@ const WalletScreen = ({ navigation }) => {
                <Text style={[styles.primaryActionText, { color: '#000' }]}>{i18n.t('swap_tc', { defaultValue: 'Swap TC' })}</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.primaryActionBtnTertiary} onPress={() => navigation.navigate('CoinStore')}>
+            <TouchableOpacity
+              style={styles.primaryActionBtnTertiary}
+              onPress={() => navigation.navigate('CoinStore', { focusPackId: 'pack_99c' })}
+            >
                <BlurView intensity={20} tint="light" style={StyleSheet.absoluteFill} />
                <Ionicons name="add-circle" size={20} color="#FBBF24" />
                <Text style={styles.primaryActionTextTertiary}>Buy TC</Text>
             </TouchableOpacity>
           </View>
+
+          {showArtistWallet ? (
+          <View style={{ marginBottom: 18 }}>
+            <BlurView intensity={24} tint="dark" style={styles.radioEconomyCard}>
+              <LinearGradient
+                colors={['rgba(0, 204, 255, 0.12)', 'rgba(236, 72, 153, 0.08)', 'transparent']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.radioEconomyHeader}>
+                <View style={styles.radioEconomyBadge}>
+                  <MaterialCommunityIcons name="radio" size={16} color="#00CCFF" />
+                  <Text style={styles.radioEconomyTitle}>TWIN RADIO ECONOMY</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('CoinStore', { focusPackId: 'pack_99c' })}
+                  style={styles.radioEconomyBuyBtn}
+                >
+                  <LinearGradient colors={['#FBBF24', '#F59E0B']} style={StyleSheet.absoluteFill} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} />
+                  <Text style={styles.radioEconomyBuyText}>Buy 100 · $0.99</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.radioEconomyRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.radioEconomyLabel}>Gift pricing</Text>
+                  <Text style={styles.radioEconomyValue}>
+                    {RADIO_GIFT_TC} TC = ${RADIO_GIFT_USD.toFixed(2)}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.radioEconomyLabel}>Where the money goes</Text>
+                  <Text style={styles.radioEconomyMeta}>
+                    Artist gets ${radioGiftPayoutUsd.toFixed(2)} · Platform ${radioGiftPlatformUsd.toFixed(2)}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.radioEconomyDivider} />
+
+              <Text style={styles.radioEconomyTodoTitle}>TODO (next implementation)</Text>
+              <View style={styles.radioEconomyTodoList}>
+                <Text style={styles.radioEconomyTodoItem}>• Buy 100 TC for $0.99 (one-tap from Wallet, then confirm via Stripe)</Text>
+                <Text style={styles.radioEconomyTodoItem}>• Send $1 Radio Gift (= 100 TC) from `ArtistRadioScreen` gift tray</Text>
+                <Text style={styles.radioEconomyTodoItem}>• Write a ledger row for sender + receiver (so Wallet History shows “Radio Gift Sent/Received”)</Text>
+                <Text style={styles.radioEconomyTodoItem}>• Pay artist on every Twin Radio play via `wallet_transactions` type `radio_play` (auditable)</Text>
+                <Text style={styles.radioEconomyTodoItem}>• Add “Twin Radio Earnings” breakdown in this Wallet (plays vs gifts)</Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => navigation.navigate('ArtistRadio')}
+                style={styles.radioEconomyLinkBtn}
+              >
+                <BlurView intensity={18} tint="dark" style={styles.radioEconomyLinkBlur}>
+                  <MaterialCommunityIcons name="gift-outline" size={18} color="#EC4899" />
+                  <Text style={styles.radioEconomyLinkText}>Open Twin Radio → Send Gift</Text>
+                </BlurView>
+              </TouchableOpacity>
+            </BlurView>
+          </View>
+          ) : null}
 
           <View style={styles.secondaryActionsRow}>
              <TouchableOpacity style={styles.secondaryActionBtn} onPress={handleBoost}>
@@ -839,36 +1051,121 @@ const WalletScreen = ({ navigation }) => {
             }}
           />
 
-          {hubEarnings > 0 && (
-            <View style={styles.hubPayoutContainer}>
-              <BlurView intensity={30} tint="dark" style={styles.hubPayoutCard}>
-                <LinearGradient
-                  colors={['rgba(236, 72, 153, 0.15)', 'rgba(251, 191, 36, 0.1)']}
-                  start={{x: 0, y: 0}}
-                  end={{x: 1, y: 1}}
-                  style={StyleSheet.absoluteFill}
-                />
-                <View style={styles.hubPayoutHeader}>
-                  <View style={styles.hubPayoutBadge}>
-                     <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FBBF24" />
-                     <Text style={[styles.hubPayoutBadgeText, { color: '#FBBF24' }]}>Hub Instant Pay</Text>
-                  </View>
+          <View
+            style={[
+              styles.hubPayoutContainer,
+              highlightInstantPay && styles.hubPayoutContainerHighlight,
+            ]}
+            onLayout={(e) => {
+              hubPayoutY.current = e.nativeEvent.layout.y;
+            }}
+          >
+            <BlurView intensity={30} tint="dark" style={styles.hubPayoutCard}>
+              <LinearGradient
+                colors={['rgba(236, 72, 153, 0.15)', 'rgba(251, 191, 36, 0.1)']}
+                start={{x: 0, y: 0}}
+                end={{x: 1, y: 1}}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.hubPayoutHeader}>
+                <View style={styles.hubPayoutBadge}>
+                   <MaterialCommunityIcons name="lightning-bolt" size={16} color="#FBBF24" />
+                   <Text style={[styles.hubPayoutBadgeText, { color: '#FBBF24' }]}>
+                     {i18n.t('wallet_instant_pay_hub_title')}
+                   </Text>
                 </View>
-                <View style={styles.hubPayoutBody}>
-                  <View>
-                    <Text style={styles.hubPayoutLabel}>Unclaimed</Text>
-                    <Text style={styles.hubPayoutValue}>${hubEarnings.toFixed(2)}</Text>
-                  </View>
-                  <TouchableOpacity style={styles.claimInstantPayBtn} onPress={handleClaimHubInstantPay}>
-                    <LinearGradient colors={['#FBBF24', '#F59E0B']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.claimInstantPayGradient}>
-                      <Text style={[styles.claimInstantPayBtnText, { color: '#000' }]}>CLAIM</Text>
-                      <Ionicons name="sparkles" size={14} color="#000" />
-                    </LinearGradient>
+                {ipUnlocked ? (
+                  <Text style={styles.hubPayoutTimer}>
+                    {canDailyClaim
+                      ? i18n.t('wallet_instant_pay_daily_ready')
+                      : i18n.t('wallet_instant_pay_daily_in', { time: formatClaimCountdown(claimCountdownSec) })}
+                  </Text>
+                ) : (
+                  <Text style={styles.hubPayoutTimer}>
+                    {i18n.t('wallet_instant_pay_followers_remaining', {
+                      count: ipFollowersRemaining.toLocaleString(),
+                    })}
+                  </Text>
+                )}
+              </View>
+
+              {!ipUnlocked ? (
+                <Text style={styles.hubPayoutLock}>
+                  {i18n.t('wallet_instant_pay_lock_hint', {
+                    count: INSTANT_PAY_UNLOCK_FOLLOWERS.toLocaleString(),
+                  })}
+                </Text>
+              ) : null}
+
+              <View style={styles.hubPayoutBody}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.hubPayoutLabel}>{i18n.t('wallet_instant_pay_claimable')}</Text>
+                  <Text style={styles.hubPayoutValue}>${hubEarnings.toFixed(2)}</Text>
+                  <Text style={styles.hubPayoutMeta}>
+                    {i18n.t('wallet_instant_pay_pending_hub', {
+                      pending: pendingInstantPayUsd.toFixed(2),
+                      hub: hubPoolUsd.toFixed(2),
+                    })}
+                  </Text>
+                  {accrualTodayUsd > 0 ? (
+                    <Text style={styles.hubPayoutMeta}>
+                      {i18n.t('wallet_instant_pay_accrued_today', { amount: accrualTodayUsd.toFixed(2) })}
+                    </Text>
+                  ) : null}
+                  {(shortsEarnings?.shortsAccruedTodayUsd > 0 ||
+                    shortsEarnings?.shortsAccruedLifetimeUsd > 0) && (
+                    <Text style={[styles.hubPayoutMeta, styles.hubPayoutShorts]}>
+                      {i18n.t('wallet_instant_pay_shorts_slice', {
+                        today: (shortsEarnings?.shortsAccruedTodayUsd ?? 0).toFixed(2),
+                        lifetime: (shortsEarnings?.shortsAccruedLifetimeUsd ?? 0).toFixed(2),
+                      })}
+                    </Text>
+                  )}
+                  <TouchableOpacity
+                    onPress={() => navigation.navigate('WalletHistory', { filter: 'instant_pay' })}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text style={styles.hubPayoutHistoryLink}>
+                      {i18n.t('wallet_instant_pay_history_link')}
+                    </Text>
                   </TouchableOpacity>
                 </View>
-              </BlurView>
-            </View>
-          )}
+              </View>
+
+              <View style={styles.hubClaimRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.claimInstantPayBtn,
+                    styles.hubClaimBtnFlex,
+                    (!ipUnlocked || hubEarnings <= 0 || !canDailyClaim) && { opacity: 0.45 },
+                  ]}
+                  onPress={() => handleClaimInstantPay(false)}
+                  disabled={!ipUnlocked || hubEarnings <= 0 || verifying}
+                >
+                  <LinearGradient colors={['#FBBF24', '#F59E0B']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.claimInstantPayGradient}>
+                    <Text style={[styles.claimInstantPayBtnText, { color: '#000' }]}>
+                      {i18n.t('wallet_instant_pay_daily_btn')}
+                    </Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.claimInstantPayBtn,
+                    styles.hubClaimBtnFlex,
+                    (!ipUnlocked || hubEarnings <= 0) && { opacity: 0.45 },
+                  ]}
+                  onPress={() => handleClaimInstantPay(true)}
+                  disabled={!ipUnlocked || hubEarnings <= 0 || verifying}
+                >
+                  <BlurView intensity={24} tint="dark" style={styles.earlyClaimBlur}>
+                    <Text style={styles.earlyClaimText}>
+                      {i18n.t('wallet_instant_pay_early_btn', { amount: earlyPayout.net.toFixed(2) })}
+                    </Text>
+                  </BlurView>
+                </TouchableOpacity>
+              </View>
+            </BlurView>
+          </View>
 
           {stakedAssets.length > 0 && (
             <View style={styles.stakingInterface}>
@@ -1298,6 +1595,109 @@ const styles = StyleSheet.create({
     fontWeight: '900'
   },
 
+  radioEconomyCard: {
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.18)',
+    overflow: 'hidden',
+  },
+  radioEconomyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 12,
+  },
+  radioEconomyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  radioEconomyTitle: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  radioEconomyBuyBtn: {
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  radioEconomyBuyText: {
+    color: '#000',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  radioEconomyRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 10,
+  },
+  radioEconomyLabel: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  radioEconomyValue: {
+    color: '#00CCFF',
+    fontSize: 12,
+    fontWeight: '900',
+    marginTop: 4,
+  },
+  radioEconomyMeta: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 10,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+  radioEconomyDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    marginVertical: 12,
+  },
+  radioEconomyTodoTitle: {
+    color: 'rgba(255,255,255,0.55)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 2,
+    marginBottom: 8,
+  },
+  radioEconomyTodoList: {
+    gap: 6,
+  },
+  radioEconomyTodoItem: {
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
+  },
+  radioEconomyLinkBtn: {
+    marginTop: 14,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(236, 72, 153, 0.25)',
+  },
+  radioEconomyLinkBlur: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+  },
+  radioEconomyLinkText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+
   secondaryActionsRow: {
     flexDirection: 'row',
     gap: 12,
@@ -1364,6 +1764,12 @@ const styles = StyleSheet.create({
   hubPayoutContainer: {
     marginBottom: 20,
   },
+  hubPayoutContainerHighlight: {
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: 'rgba(251, 191, 36, 0.85)',
+    padding: 2,
+  },
   hubPayoutCard: {
     borderRadius: 20,
     padding: 18,
@@ -1390,7 +1796,59 @@ const styles = StyleSheet.create({
   hubPayoutBody: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center'
+    alignItems: 'flex-start',
+    marginBottom: 14,
+  },
+  hubPayoutTimer: {
+    color: 'rgba(255,255,255,0.45)',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  hubPayoutLock: {
+    color: 'rgba(251, 191, 36, 0.75)',
+    fontSize: 11,
+    lineHeight: 16,
+    marginBottom: 12,
+  },
+  hubPayoutMeta: {
+    color: 'rgba(255,255,255,0.4)',
+    fontSize: 10,
+    marginTop: 6,
+    fontWeight: '600',
+  },
+  hubClaimRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  hubClaimBtnFlex: {
+    flex: 1,
+  },
+  earlyClaimBlur: {
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.35)',
+    overflow: 'hidden',
+  },
+  earlyClaimText: {
+    color: '#FBBF24',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  hubPayoutShorts: {
+    color: 'rgba(0, 245, 255, 0.75)',
+    marginTop: 4,
+  },
+  hubPayoutHistoryLink: {
+    color: '#FBBF24',
+    fontSize: 10,
+    fontWeight: '800',
+    marginTop: 10,
+    textDecorationLine: 'underline',
   },
   hubPayoutLabel: {
     color: 'rgba(255,255,255,0.5)',

@@ -101,7 +101,9 @@ const WaveIndicator = ({ active }) => {
   );
 };
 
-const MusicPickerScreen = ({ navigation }) => {
+const MusicPickerScreen = ({ navigation, route }) => {
+  const bloggerArtistSound = route?.params?.bloggerArtistSound === true;
+  const cameraInitialMode = route?.params?.cameraInitialMode || 'SHORTS';
   const { width, height } = useWindowDimensions();
   const IS_WIDE = width > 550;
   const COLUMN_COUNT = IS_WIDE ? 3 : 2;
@@ -156,6 +158,12 @@ const MusicPickerScreen = ({ navigation }) => {
   }, [selectedCategory]);
 
   useEffect(() => {
+    if (bloggerArtistSound) {
+      setSelectedCategory('independent');
+    }
+  }, [bloggerArtistSound]);
+
+  useEffect(() => {
     setStartTime(0);
     try {
       if (playingTrack) {
@@ -200,12 +208,14 @@ const MusicPickerScreen = ({ navigation }) => {
           if (error) throw error;
           data = (dbTracks || []).map(track => ({
             id: track.id,
+            artistTrackId: track.id,
             title: track.title,
             artist: `@${track.profiles?.username || 'Twin Artist'}`,
             cover: track.cover_url || 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/twin_placeholder.png',
             url: track.audio_url,
-            popularity: 70, // Non-explicit popularity value
-            manifest_count: track.total_streams || 0
+            popularity: 70,
+            manifest_count: track.total_streams || 0,
+            source: 'artist_catalog',
           }));
           break;
         }
@@ -537,7 +547,17 @@ const MusicPickerScreen = ({ navigation }) => {
                     style={styles.pickButton}
                     onPress={() => {
                       HapticEngine.notification('SUCCESS');
-                      navigation.navigate('Camera', { selectedMusic: { ...playingTrack, startTime } });
+                      const selectedMusic = { ...playingTrack, startTime };
+                      if (bloggerArtistSound) {
+                        navigation.navigate('Camera', {
+                          selectedMusic,
+                          initialMode: cameraInitialMode,
+                          isTwinShort: true,
+                          bloggerArtistSound: true,
+                        });
+                      } else {
+                        navigation.navigate('Camera', { selectedMusic });
+                      }
                     }}
                   >
                     <LinearGradient colors={['#00CCFF', '#0066FF']} style={styles.pickGradient}>

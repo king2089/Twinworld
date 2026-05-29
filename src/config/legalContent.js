@@ -2,6 +2,7 @@
  * TWIN WORLD LEGAL MANIFEST v3.0.0
  * Standardized legal artifacts for Neural Compliance.
  */
+import { Platform } from 'react-native';
 
 export const LEGAL_CONTENT = {
   EULA: {

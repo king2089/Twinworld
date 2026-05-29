@@ -27,6 +27,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import VerifiedUsernameRow from './verified/VerifiedUsernameRow';
 import { LinearGradient } from 'expo-linear-gradient';
 import NeuralMenuIcon from './NeuralMenuIcon';
 import SafeAvatar from './SafeAvatar';
@@ -158,22 +159,9 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
         ]
       );
     } else if (action === 'promote') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert(
-        "AI Broadcast Boost",
-        "Twin AI will optimize this video for feed visibility. Boost range: 10,000 extra nodes. Confirm promotion?",
-        [
-          { text: "Cancel", style: "cancel" },
-          { 
-            text: "Boost Vibe", 
-            onPress: () => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-              Alert.alert("Synergy Complete", "Your vibe has been boosted in the Discovery Feed!");
-              onClose();
-            }
-          }
-        ]
-      );
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      onClose();
+      navigation.navigate('PromoteVideo', { videoId });
     } else if (action === 'gift') {
       setCurrentType('gifts');
       if (user?.id) fetchWallet?.(user.id);
@@ -508,7 +496,12 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
                            />
                            <View style={styles.commentBody}>
                              <View style={styles.commentHeader}>
-                               <Text style={[styles.commentUser, { color: colors.textPrimary }]}>{comment.profiles?.username}</Text>
+                               <VerifiedUsernameRow
+                                 profile={comment.profiles}
+                                 username={comment.profiles?.username}
+                                 textStyle={[styles.commentUser, { color: colors.textPrimary }]}
+                                 size={12}
+                               />
                                <Text style={styles.commentTime}>{new Date(comment.created_at).toLocaleDateString()}</Text>
                              </View>
                              <Text style={[styles.commentText, { color: colors.textSecondary }]}>{comment.content}</Text>
@@ -554,20 +547,22 @@ const EngagementSheet = ({ visible, onClose, title, type, videoId, videoOwnerId,
                ) : currentType === 'more_menu' ? (
                  <View style={styles.menuContainer}>
                    {[
-                     ...(user?.id === videoOwnerId ? [{ 
-                       name: 'trash-can-outline', 
-                       label: 'Delete Vibe', 
-                       color: '#FF3333', 
-                       desc: 'Permanently remove from feed',
-                       action: 'delete' 
-                     }] : []),
-                     { 
-                       name: 'rocket-launch-outline', 
-                       label: 'AI Promote Boost', 
-                       color: '#00CCFF', 
-                       desc: 'Boost visibility via Twin AI algorithm',
-                       action: 'promote' 
-                     },
+                     ...(user?.id === videoOwnerId ? [
+                       { 
+                         name: 'trash-can-outline', 
+                         label: 'Delete Vibe', 
+                         color: '#FF3333', 
+                         desc: 'Permanently remove from feed',
+                         action: 'delete' 
+                       },
+                       { 
+                         name: 'rocket-launch-outline', 
+                         label: 'AI Promote Boost', 
+                         color: '#00CCFF', 
+                         desc: 'Boost visibility via Twin AI algorithm',
+                         action: 'promote' 
+                       }
+                     ] : []),
                      { 
                        name: 'gift', 
                        label: 'Send Gift', 

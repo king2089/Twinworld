@@ -1,5 +1,27 @@
+import { Platform } from 'react-native';
 import { z } from 'zod';
 import { SOFTWARE_VERSION } from './softwareVersion';
+
+const IS_ANDROID = Platform.OS === 'android';
+
+/** Android feed/video defaults — reduces decoder + GPU load vs iOS baseline. */
+const ANDROID_VIDEO_GRAPHICS_BASE = {
+  render_tier: 'low',
+  rendering_quality: 'low',
+  fidelity_mode: 'performance',
+  fps_limit: 30,
+  frame_rate_target: 30,
+  blur_enabled: false,
+  spatial_ui_enabled: false,
+  ui_depth_enabled: false,
+  ray_tracing_enabled: false,
+  dynamic_body_reflections: false,
+  light_up_moments: false,
+  realistic_glow_enabled: false,
+  particle_limit: 100,
+  anti_aliasing_enabled: false,
+  shadow_quality: 'none',
+};
 
 /**
  * NEURAL SCHEMA DEFINITION
@@ -20,6 +42,8 @@ export const NeuralConfigSchema = z.object({
     auto_play_video: z.boolean().default(false),
     auto_scroll_enabled: z.boolean().default(false),
     auto_scroll_speed: z.number().default(500),
+    /** Aggressive feed video preload (Settings → UltraSpeed); mirrored from profiles.ultra_speed_enabled */
+    ultra_speed_enabled: z.boolean().default(false),
   }),
   HAPTICS: z.object({
     sync_enabled: z.boolean(),
@@ -68,6 +92,9 @@ export const NeuralConfigSchema = z.object({
     ui_depth_enabled: z.boolean().default(true),
     spatial_ui_enabled: z.boolean().default(true),
     light_up_moments: z.boolean().default(false),
+    /** Day Glow trigger window is derived from this night window (night = outside day). */
+    glow_night_start_hour: z.number().int().min(0).max(23).optional(),
+    glow_night_end_hour: z.number().int().min(0).max(23).optional(),
     fps_limit: z.number(),
     rendering_quality: z.enum(['low', 'medium', 'high', 'ultra_4k']).default('medium'),
     fidelity_mode: z.enum(['performance', 'balanced', 'fidelity']).default('balanced'),
@@ -118,56 +145,139 @@ export const NeuralConfigSchema = z.object({
     core_orb_video_enabled: z.boolean().default(true),
     core_orb_video_uri: z.any().nullable().optional(),
   }),
+  /** Twin World verified badge hub (pink & yellow check). */
+  VERIFICATION: z.object({
+    hub_enabled: z.boolean().default(true),
+    min_age_years: z.number().int().min(13).max(99).default(18),
+    min_followers: z.number().int().min(0).default(100_000),
+    min_account_days: z.number().int().min(1).default(30),
+    badge_pink: z.string().default('#FF3399'),
+    badge_yellow: z.string().default('#FFCC00'),
+    screen_route: z.string().default('GetVerified'),
+  }),
 });
 
 /** @typedef {z.infer<typeof NeuralConfigSchema>} NeuralConfig */
 
+const VALID_RENDER_QUALITIES = ['low', 'medium', 'high', 'ultra_4k'];
+
 const QUALITY_ALIASES = {
   mid: 'medium',
+  MID: 'medium',
   ultra: 'ultra_4k',
   ultra4k: 'ultra_4k',
+  'ULTRA 4K': 'ultra_4k',
+  'ultra 4k': 'ultra_4k',
 };
+
+function coerceRenderQuality(raw) {
+  if (raw == null || raw === '') return 'medium';
+  const key = String(raw).trim();
+  const aliased = QUALITY_ALIASES[key] ?? QUALITY_ALIASES[key.toLowerCase()] ?? key.toLowerCase();
+  return VALID_RENDER_QUALITIES.includes(aliased) ? aliased : 'medium';
+}
+
+function coerceFpsLimit(graphics) {
+  const fallback = IS_ANDROID ? 30 : 60;
+  const raw = graphics.fps_limit ?? graphics.frame_rate_target ?? fallback;
+  const fps = Number(raw);
+  if (!Number.isFinite(fps)) return fallback;
+  const maxFps = IS_ANDROID ? 60 : 120;
+  return Math.max(30, Math.min(maxFps, Math.round(fps)));
+}
 
 /**
  * Keeps render_tier/rendering_quality and fps_limit/frame_rate_target in sync.
+ * Invalid profile/cloud values fall back safely (prevents Zod parse crashes).
  */
 export function normalizeGraphicsConfig(graphics = {}) {
-  const rawQuality = graphics.rendering_quality || graphics.render_tier || 'medium';
-  const quality = QUALITY_ALIASES[rawQuality] || rawQuality;
-  const fps = graphics.fps_limit ?? graphics.frame_rate_target ?? 60;
+  const quality = coerceRenderQuality(graphics.rendering_quality || graphics.render_tier);
+  const fps = coerceFpsLimit(graphics);
+  const nightStart = graphics.glow_night_start_hour;
+  const nightEnd = graphics.glow_night_end_hour;
   return {
     ...graphics,
     rendering_quality: quality,
     render_tier: quality,
     fps_limit: fps,
     frame_rate_target: fps,
+    ...(Number.isFinite(nightStart) ? { glow_night_start_hour: Math.max(0, Math.min(23, Math.round(nightStart))) } : {}),
+    ...(Number.isFinite(nightEnd) ? { glow_night_end_hour: Math.max(0, Math.min(23, Math.round(nightEnd))) } : {}),
   };
 }
 
-/**
- * Validates and normalizes a full or partial neural manifest.
- */
-export function normalizeNeuralConfig(config) {
-  const merged = {
-    ...config,
-    GRAPHICS: normalizeGraphicsConfig(config?.GRAPHICS || {}),
-  };
-  return NeuralConfigSchema.parse(merged);
-}
+const ANDROID_FIDELITY_UNLOCKED = (gfx) => gfx?.fidelity_mode === 'fidelity';
 
 /**
- * Deep-merge branch patches, then validate.
+ * Hard caps for Android during manifest merge / cloud sync (feed stays smooth).
+ * Fidelity mode on flagship devices can re-enable heavier nodes intentionally.
  */
-export function mergeNeuralPatch(base, patch) {
-  const merged = { ...base };
-  for (const [key, value] of Object.entries(patch || {})) {
-    if (value && typeof value === 'object' && !Array.isArray(value) && merged[key] && typeof merged[key] === 'object') {
-      merged[key] = { ...merged[key], ...value };
-    } else if (value !== undefined) {
-      merged[key] = value;
-    }
+export function clampGraphicsForPlatform(graphics = {}) {
+  const normalized = normalizeGraphicsConfig(graphics);
+  if (!IS_ANDROID) return normalized;
+
+  const fidelity = ANDROID_FIDELITY_UNLOCKED(normalized);
+  let quality = normalized.rendering_quality === 'ultra_4k' ? 'high' : normalized.rendering_quality;
+  if (!fidelity && quality === 'high') {
+    quality = 'medium';
   }
-  return normalizeNeuralConfig(merged);
+  const fps = Math.min(normalized.fps_limit, 60);
+
+  return {
+    ...normalized,
+    rendering_quality: quality,
+    render_tier: quality,
+    fps_limit: fps,
+    frame_rate_target: fps,
+    particle_limit: Math.min(normalized.particle_limit ?? 500, fidelity ? 200 : 120),
+    blur_enabled: fidelity ? normalized.blur_enabled : false,
+    spatial_ui_enabled: fidelity ? normalized.spatial_ui_enabled : false,
+    ui_depth_enabled: fidelity ? normalized.ui_depth_enabled : false,
+    realistic_glow_enabled: fidelity ? normalized.realistic_glow_enabled : false,
+    anti_aliasing_enabled: fidelity ? normalized.anti_aliasing_enabled : false,
+    ray_tracing_enabled: false,
+    dynamic_body_reflections: false,
+    light_up_moments: false,
+  };
+}
+
+/** Strip heavy media / sync flags on Android unless user opts into fidelity tier. */
+function applyPlatformBranchCaps(config) {
+  if (!IS_ANDROID || !config) return config;
+
+  const fidelity = ANDROID_FIDELITY_UNLOCKED(config.GRAPHICS);
+  const hasOrbUri = config.VISUALS?.core_orb_video_uri != null;
+
+  return {
+    ...config,
+    SYSTEM: {
+      ...config.SYSTEM,
+      ultra_speed_enabled: fidelity ? config.SYSTEM?.ultra_speed_enabled : false,
+    },
+    AUDIO: {
+      ...config.AUDIO,
+      vibe_sync_visuals: fidelity ? config.AUDIO?.vibe_sync_visuals : false,
+      cinematic_mode: fidelity ? config.AUDIO?.cinematic_mode : false,
+    },
+    THREE_D_UI: {
+      ...config.THREE_D_UI,
+      spatial_interaction_active: fidelity
+        ? config.THREE_D_UI?.spatial_interaction_active
+        : false,
+      parallax_strength: fidelity ? (config.THREE_D_UI?.parallax_strength ?? 0) : 0,
+    },
+    VISUALS: {
+      ...config.VISUALS,
+      core_orb_video_enabled: fidelity
+        ? !!config.VISUALS?.core_orb_video_enabled && hasOrbUri
+        : false,
+      core_orb_video_uri: hasOrbUri ? config.VISUALS.core_orb_video_uri : null,
+    },
+    ASSETS: {
+      ...config.ASSETS,
+      featured_video: fidelity ? config.ASSETS?.featured_video : null,
+    },
+  };
 }
 
 /** Balanced defaults — hardware audit can elevate tier on capable devices. */
@@ -186,6 +296,8 @@ const BASE_CONFIG = {
     auto_play_video: false,
     auto_scroll_enabled: false,
     auto_scroll_speed: 500,
+    /** UltraSpeed multi-decodes feed videos — off by default on Android. */
+    ultra_speed_enabled: false,
   },
   HAPTICS: {
     sync_enabled: true,
@@ -225,32 +337,36 @@ const BASE_CONFIG = {
     music_enabled: true,
     music_volume: 0.5,
     cinematic_mode: false,
-    vibe_sync_visuals: true,
+    vibe_sync_visuals: !IS_ANDROID,
   },
-  GRAPHICS: normalizeGraphicsConfig({
-    render_tier: 'medium',
-    ray_tracing_enabled: false,
-    realistic_glow_enabled: true,
-    ui_depth_enabled: true,
-    spatial_ui_enabled: true,
-    light_up_moments: false,
-    fps_limit: 60,
-    rendering_quality: 'medium',
-    fidelity_mode: 'balanced',
-    frame_rate_target: 60,
-    blur_enabled: true,
-    anti_aliasing_enabled: true,
-    shadow_quality: 'medium',
-    particle_limit: 500,
-    dynamic_body_reflections: false,
-  }),
+  GRAPHICS: normalizeGraphicsConfig(
+    IS_ANDROID
+      ? ANDROID_VIDEO_GRAPHICS_BASE
+      : {
+          render_tier: 'medium',
+          ray_tracing_enabled: false,
+          realistic_glow_enabled: true,
+          ui_depth_enabled: true,
+          spatial_ui_enabled: true,
+          light_up_moments: false,
+          fps_limit: 60,
+          rendering_quality: 'medium',
+          fidelity_mode: 'balanced',
+          frame_rate_target: 60,
+          blur_enabled: true,
+          anti_aliasing_enabled: true,
+          shadow_quality: 'medium',
+          particle_limit: 500,
+          dynamic_body_reflections: false,
+        },
+  ),
   THREE_D_UI: {
     definition: 'A 3D user interface (3D UI) allows users to interact with digital data and graphical objects within a three-dimensional spatial environment.',
     trigger_profile_enabled: true,
-    spatial_interaction_active: true,
-    tilt_sensitivity: 0.5,
-    depth_factor: 20,
-    parallax_strength: 0.5,
+    spatial_interaction_active: !IS_ANDROID,
+    tilt_sensitivity: IS_ANDROID ? 0.2 : 0.5,
+    depth_factor: IS_ANDROID ? 8 : 20,
+    parallax_strength: IS_ANDROID ? 0 : 0.5,
   },
   SECURITY: {
     biometric_auth_enabled: false,
@@ -275,30 +391,45 @@ const BASE_CONFIG = {
     omni_presence_protocol_active: false,
   },
   ASSETS: {
-    featured_video: require('../../assets/videos/rnb_party_mix.mp4'),
+    featured_video: IS_ANDROID ? null : require('../../assets/videos/hot_mixtape.mp4'),
     ambient_audio: null,
     i_audio_manifest: require('../../assets/newnotification-09-352705.mp3'),
     core_logo: require('../../assets/core_neural_logo.png'),
   },
   VISUALS: {
-    core_orb_video_enabled: true,
-    core_orb_video_uri: null,
+    core_orb_video_enabled: !IS_ANDROID,
+    core_orb_video_uri: IS_ANDROID ? null : require('../../assets/videos/earth_zoom.mp4'),
+  },
+  VERIFICATION: {
+    hub_enabled: true,
+    min_age_years: 18,
+    min_followers: 100_000,
+    min_account_days: 30,
+    badge_pink: '#FF3399',
+    badge_yellow: '#FFCC00',
+    screen_route: 'GetVerified',
   },
 };
 
 const ENV_CONFIGS = {
   development: {
     ...BASE_CONFIG,
-    CORE: { ...BASE_CONFIG.CORE, latency_threshold: 30, experimental_nodes_enabled: true },
-    GRAPHICS: normalizeGraphicsConfig({
-      ...BASE_CONFIG.GRAPHICS,
-      rendering_quality: 'high',
-      render_tier: 'high',
-      fidelity_mode: 'balanced',
-      frame_rate_target: 60,
-      fps_limit: 60,
-      light_up_moments: true,
-    }),
+    CORE: { ...BASE_CONFIG.CORE, latency_threshold: 30, experimental_nodes_enabled: !IS_ANDROID },
+    GRAPHICS: clampGraphicsForPlatform(
+      normalizeGraphicsConfig({
+        ...BASE_CONFIG.GRAPHICS,
+        ...(IS_ANDROID
+          ? ANDROID_VIDEO_GRAPHICS_BASE
+          : {
+              rendering_quality: 'high',
+              render_tier: 'high',
+              fidelity_mode: 'balanced',
+              frame_rate_target: 60,
+              fps_limit: 60,
+              light_up_moments: true,
+            }),
+      }),
+    ),
     EXPERIMENTAL_FLAGS: {
       ...BASE_CONFIG.EXPERIMENTAL_FLAGS,
       sentient_UI_beta: true,
@@ -307,7 +438,7 @@ const ENV_CONFIGS = {
     },
     ASSETS: {
       ...BASE_CONFIG.ASSETS,
-      featured_video: require('../../assets/videos/rnb_party_mix.mp4'),
+      featured_video: IS_ANDROID ? null : require('../../assets/videos/hot_mixtape.mp4'),
       i_audio_manifest: require('../../assets/newnotification-09-352705.mp3'),
       core_logo: require('../../assets/core_neural_logo.png'),
     },
@@ -327,12 +458,16 @@ const ENV_CONFIGS = {
       ...BASE_CONFIG.CORE,
       quantum_parity_worker_enabled: false,
       experimental_nodes_enabled: false,
+      predictive_sync_enabled: !IS_ANDROID,
+      heartbeat_sync_ms: IS_ANDROID ? 1200 : 500,
     },
-    GRAPHICS: normalizeGraphicsConfig({
-      ...BASE_CONFIG.GRAPHICS,
-      ray_tracing_enabled: false,
-      particle_limit: 400,
-    }),
+    GRAPHICS: clampGraphicsForPlatform(
+      normalizeGraphicsConfig({
+        ...BASE_CONFIG.GRAPHICS,
+        ray_tracing_enabled: false,
+        particle_limit: IS_ANDROID ? 100 : 400,
+      }),
+    ),
     EXPERIMENTAL_FLAGS: {
       sentient_UI_beta: false,
       predictive_sync_v3: true,
@@ -346,14 +481,69 @@ const ENV_CONFIGS = {
     },
     ASSETS: {
       ...BASE_CONFIG.ASSETS,
-      featured_video: require('../../assets/videos/rnb_party_mix.mp4'),
+      featured_video: IS_ANDROID ? null : require('../../assets/videos/hot_mixtape.mp4'),
       i_audio_manifest: require('../../assets/newnotification-09-352705.mp3'),
       core_logo: require('../../assets/core_neural_logo.png'),
     },
   },
 };
 
+/**
+ * Validates and normalizes a full or partial neural manifest.
+ */
+export function normalizeNeuralConfig(config) {
+  const merged = applyPlatformBranchCaps({
+    ...config,
+    GRAPHICS: clampGraphicsForPlatform(config?.GRAPHICS || {}),
+  });
+  const result = NeuralConfigSchema.safeParse(merged);
+  if (result.success) return applyPlatformBranchCaps(result.data);
+  console.warn('[neuralConfig] Invalid manifest; applying defaults where possible:', result.error?.issues?.[0]?.message);
+  return applyPlatformBranchCaps(
+    NeuralConfigSchema.parse({
+      ...BASE_CONFIG,
+      ...merged,
+      GRAPHICS: clampGraphicsForPlatform({ ...BASE_CONFIG.GRAPHICS, ...merged.GRAPHICS }),
+    }),
+  );
+}
+
+/** True when feed should avoid heavy neural visuals (Android baseline + performance tier). */
+export function isFeedVideoLiteMode(config) {
+  if (!config) return IS_ANDROID;
+  const gfx = config.GRAPHICS || {};
+  if (IS_ANDROID && gfx.fidelity_mode !== 'fidelity') return true;
+  return gfx.fidelity_mode === 'performance' || gfx.rendering_quality === 'low';
+}
+
+export function isAndroidNeuralPlatform() {
+  return IS_ANDROID;
+}
+
+/**
+ * Deep-merge branch patches, then validate.
+ */
+export function mergeNeuralPatch(base, patch) {
+  const merged = { ...base };
+  for (const [key, value] of Object.entries(patch || {})) {
+    if (value === undefined) continue;
+    if (value === null) continue;
+    if (typeof value === 'object' && !Array.isArray(value) && merged[key] && typeof merged[key] === 'object') {
+      merged[key] = { ...merged[key], ...value };
+    } else {
+      merged[key] = value;
+    }
+  }
+  return normalizeNeuralConfig(merged);
+}
+
 const getEnv = () => {
+  const variant = (
+    process.env.EXPO_PUBLIC_APP_VARIANT ||
+    process.env.APP_VARIANT ||
+    ''
+  ).toLowerCase();
+  if (variant === 'staging') return 'staging';
   if (__DEV__) return 'development';
   return 'production';
 };
@@ -394,10 +584,10 @@ export const getNeuralStatus = (version = SOFTWARE_VERSION.version) => {
       condition: (v) => v >= 2.9,
       map: () => ({
         ...NEURAL_CONFIG,
-        CORE: { ...NEURAL_CONFIG.CORE, experimental_nodes_enabled: true },
-        GRAPHICS: normalizeGraphicsConfig({
+        CORE: { ...NEURAL_CONFIG.CORE, experimental_nodes_enabled: !IS_ANDROID },
+        GRAPHICS: clampGraphicsForPlatform({
           ...NEURAL_CONFIG.GRAPHICS,
-          dynamic_body_reflections: true,
+          dynamic_body_reflections: !IS_ANDROID,
         }),
         SYSTEM_DIRECTIONS: `
         9. Spectral Hardening: Decoupled story feeds are fully active on profiles. Reflections parameter is NOT NULL.`,
@@ -414,7 +604,8 @@ export const getNeuralStatus = (version = SOFTWARE_VERSION.version) => {
   ];
 
   const matchedStatus = statusMappers.find((m) => m.condition(vNum));
-  return matchedStatus ? matchedStatus.map() : NEURAL_CONFIG;
+  const status = matchedStatus ? matchedStatus.map() : { ...NEURAL_CONFIG };
+  return normalizeNeuralConfig(status);
 };
 
 /**
@@ -429,6 +620,36 @@ export const getNeuralCapabilities = (version = SOFTWARE_VERSION.version) => {
     experimentalNodes: status.CORE.experimental_nodes_enabled,
     translationHub: status.AI.translation_hub_active,
     spectralEngine: status.EXPERIMENTAL_FLAGS.spectral_engine_v111,
+    ultraSpeed: status.SYSTEM.ultra_speed_enabled === true,
     systemDirections: status.SYSTEM_DIRECTIONS || null,
   };
 };
+
+export {
+  getUltraSpeedFeedPlan,
+  resolveUltraSpeedEnabled,
+  isUltraSpeedEnabled,
+} from './ultraSpeedConfig';
+
+/** Display engine line on Neural Config hub footer (Settings orbit). */
+export const NEURAL_ENGINE_DISPLAY = '5.1';
+
+/**
+ * Header + footer copy for Neural Config hub (v2 grid home).
+ */
+export function getNeuralSettingsHubDisplay(config, options = {}) {
+  const { userEmail = '' } = options;
+  const nodesLit =
+    (config?.GRAPHICS?.spatial_ui_enabled ? 1 : 0) +
+    (config?.CORE?.predictive_sync_enabled ? 1 : 0) +
+    (config?.AI?.translation_hub_active ? 1 : 0) +
+    (config?.EXPERIMENTAL_FLAGS?.spectral_engine_v111 ? 1 : 0);
+
+  return {
+    headerTitle: 'NEURAL CONFIG v2.0.0',
+    engineStatus: `TWIN ENGINE ${NEURAL_ENGINE_DISPLAY} · NEURAL NODES ACTIVE`,
+    syncLine: userEmail ? `STABLE SYNC · ${String(userEmail).toUpperCase()}` : 'STABLE SYNC',
+    nodesLit,
+    graphicsTier: (config?.GRAPHICS?.rendering_quality || 'medium').toUpperCase().replace('_', ' '),
+  };
+}

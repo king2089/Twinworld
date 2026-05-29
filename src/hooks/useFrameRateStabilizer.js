@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useNeuralStore } from '../store/useNeuralStore';
+import { useAuthStore } from '../store/useAuthStore';
 
 /**
  * useFrameRateStabilizer - A sentient performance monitor.
@@ -8,7 +9,8 @@ import { useNeuralStore } from '../store/useNeuralStore';
  */
 export const useFrameRateStabilizer = () => {
   const { config, updateConfig } = useNeuralStore();
-  const targetFps = config.GRAPHICS?.frame_rate_target || 60;
+  const profileFps = useAuthStore((s) => s.profile?.fps_limit);
+  const targetFps = profileFps ?? config.GRAPHICS?.frame_rate_target ?? config.GRAPHICS?.fps_limit ?? 60;
   const frameCount = useRef(0);
   const lastTime = useRef(Date.now());
   const dropCount = useRef(0);

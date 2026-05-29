@@ -1,22 +1,20 @@
 import i18n from '../i18n';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { 
-  StyleSheet, 
-  View, 
-  Text, 
-  TouchableOpacity, 
-  useWindowDimensions, 
-  Image, 
+import {
+  StyleSheet,
+  View,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  Image,
   Animated,
   StatusBar,
-  FlatList,
   Alert,
+  ScrollView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { BlurView } from 'expo-blur';
-import { useTheme } from '../hooks/useTheme';
 import * as Haptics from 'expo-haptics';
 import { useAuthStore } from '../store/useAuthStore';
 import { supabase } from '../utils/supabase';
@@ -24,115 +22,57 @@ import { useRadioStore } from '../store/useRadioStore';
 import { useWalletStore } from '../store/useWalletStore';
 import { economicService } from '../services/economicService';
 import GiftParticleBloom from '../components/GiftParticleBloom';
-import QuickGiftStrip from '../components/QuickGiftStrip';
+import RadioGiftSheet from '../components/RadioGiftSheet';
+import TwinRadioVisualizer from '../components/twinRadio/TwinRadioVisualizer';
+import TwinRadioQueue from '../components/twinRadio/TwinRadioQueue';
+import { safeGoBack } from '../utils/safeNavigationBack';
+import {
+  TWIN_RADIO_VERSION,
+  TWIN_RADIO_BRAND,
+  TWIN_RADIO_COLORS,
+} from '../config/twinRadioConfig';
 import * as ExpoAudio from 'expo-audio';
+
 const { useAudioPlayer } = ExpoAudio;
 
-// Premium default backup tracks in case registry is empty
-const FALLBACK_TRACKS = [
-  {
-    id: 'res-432',
-    title: 'Neural Resonance',
-    artist: 'Twin World AI',
-    cover: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=2564&auto=format&fit=crop',
-    url: 'https://ucfzkreczbzfqvjnelwk.supabase.co/storage/v1/object/public/system_assets/resonance.mp3',
-    frequency: '432Hz'
-  },
-  {
-    id: 'vibe-528',
-    title: 'Aura Alignment',
-    artist: 'Aura Nexus',
-    cover: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?q=80&w=2564&auto=format&fit=crop',
-    url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-    frequency: '528Hz'
-  },
-  {
-    id: 'cyber-963',
-    title: 'Cybernetic Gaze',
-    artist: 'Neo Kyoto',
-    cover: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?q=80&w=2564&auto=format&fit=crop',
-    url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
-    frequency: '963Hz'
-  }
-];
+const FALLBACK_COVER =
+  'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=800&auto=format&fit=crop';
 
-const FrequencyVisualizer = ({ isPlaying }) => {
-  const bars = Array.from({ length: 22 });
-  const animations = useRef(bars.map(() => new Animated.Value(15))).current;
-
-  useEffect(() => {
-    let isMounted = true;
-
-    const animate = () => {
-      if (!isMounted) return;
-
-      if (!isPlaying) {
-        // Decay visualizer smoothly to a low static line
-        const decayers = animations.map(anim => 
-          Animated.timing(anim, {
-            toValue: 8,
-            duration: 600,
-            useNativeDriver: false
-          })
-        );
-        Animated.parallel(decayers).start();
-        return;
-      }
-
-      const animationsList = animations.map((anim) => {
-        return Animated.sequence([
-          Animated.timing(anim, {
-            toValue: Math.random() * 85 + 25,
-            duration: 250 + Math.random() * 250,
-            useNativeDriver: false,
-          }),
-          Animated.timing(anim, {
-            toValue: Math.random() * 20 + 8,
-            duration: 250 + Math.random() * 250,
-            useNativeDriver: false,
-          })
-        ]);
-      });
-
-      Animated.parallel(animationsList).start(() => {
-        if (isPlaying && isMounted) {
-          animate();
-        }
-      });
-    };
-
-    animate();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isPlaying]);
-
+function ActionChip({ icon, label, onPress, accent, active }) {
   return (
-    <View style={styles.visualizerContainer}>
-      {animations.map((anim, i) => (
-        <Animated.View 
-          key={i} 
-          style={[
-            styles.visualizerBar, 
-            { 
-              height: anim, 
-              backgroundColor: i % 3 === 0 ? '#FF3399' : i % 3 === 1 ? '#7B2FFF' : '#00CCFF',
-              opacity: isPlaying ? 0.9 : 0.4
-            }
-          ]} 
-        />
-      ))}
-    </View>
+    <TouchableOpacity style={styles.actionChip} onPress={onPress} activeOpacity={0.8}>
+      <View style={[styles.actionChipIcon, active && { backgroundColor: `${accent}33`, borderColor: accent }]}>
+        <MaterialCommunityIcons name={icon} size={20} color={active ? accent : TWIN_RADIO_COLORS.textMuted} />
+      </View>
+      <Text style={[styles.actionChipLabel, accent && { color: accent }]}>{label}</Text>
+    </TouchableOpacity>
   );
-};
+}
+
+function RadioNavItem({ icon, label, onPress, isFocused, accent, scale }) {
+  return (
+    <TouchableOpacity onPress={onPress} style={styles.radioNavItem} activeOpacity={0.85}>
+      <Animated.View style={[styles.radioNavCol, { transform: [{ scale }] }]}>
+        <MaterialCommunityIcons
+          name={icon}
+          size={22}
+          color={isFocused ? accent : 'rgba(255,255,255,0.45)'}
+        />
+        <Text style={[styles.radioNavLabel, isFocused && { color: accent }]} numberOfLines={1}>
+          {label}
+        </Text>
+        {isFocused ? <View style={[styles.radioNavDot, { backgroundColor: accent }]} /> : null}
+      </Animated.View>
+    </TouchableOpacity>
+  );
+}
 
 const ArtistRadioMainScreen = ({ navigation }) => {
-  const { width, height } = useWindowDimensions();
-  const { vibe } = useTheme();
-  const user = useAuthStore(state => state.user);
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const user = useAuthStore((state) => state.user);
+  const walletCoins = useWalletStore((state) => state?.coins ?? 0);
 
-  // ─── Radio Store ───────────────────────────────────────────────────────
   const {
     playlist,
     currentIndex,
@@ -146,81 +86,97 @@ const ArtistRadioMainScreen = ({ navigation }) => {
     setListenerCount,
     recordPlay,
     showMiniPlayer,
+    jumpTo,
   } = useRadioStore();
 
-  const activeTrack = playlist[currentIndex] || FALLBACK_TRACKS[0];
-
-  // ─── Audio Player ─────────────────────────────────────────────────────
-  const audioPlayer = useAudioPlayer(activeTrack.url);
+  const activeTrack = playlist[currentIndex] || playlist[0];
+  const coverUri = activeTrack?.cover || FALLBACK_COVER;
+  const audioPlayer = useAudioPlayer(activeTrack?.url);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.95)).current;
-  const albumPulse = useRef(new Animated.Value(1)).current;
   const playTimerRef = useRef(null);
 
-  // 1. Fetch trending queue on mount
+  const [showGiftTray, setShowGiftTray] = useState(false);
+  const [giftBlooms, setGiftBlooms] = useState([]);
+  const [lastGiftName, setLastGiftName] = useState(null);
+  const giftNotifAnim = useRef(new Animated.Value(0)).current;
+
+  // Next-gen radio dock active indicator
+  const [dockIndex, setDockIndex] = useState(1); // default: Gift
+  const dockTranslateX = useRef(new Animated.Value(0)).current;
+  const tabScales = useRef(Array.from({ length: 5 }, () => new Animated.Value(1))).current;
+
+  const DOCK_MARGIN = 16;
+  const dockWidth = width - DOCK_MARGIN * 2;
+  const tabWidth = dockWidth / 5;
+
+  useEffect(() => {
+    Animated.spring(dockTranslateX, {
+      toValue: dockIndex * tabWidth,
+      useNativeDriver: true,
+      friction: 8,
+      tension: 70,
+    }).start();
+  }, [dockIndex, tabWidth, dockTranslateX]);
+
+  const pressDock = (index, scale, fn) => {
+    Animated.sequence([
+      Animated.timing(scale, { toValue: 0.86, duration: 95, useNativeDriver: true }),
+      Animated.spring(scale, { toValue: 1, friction: 4, useNativeDriver: true }),
+    ]).start();
+    setDockIndex(index);
+    fn?.();
+  };
+
+  const isUuid = (value) =>
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
   useEffect(() => {
     fetchTrendingQueue();
-  }, []);
+  }, [fetchTrendingQueue]);
 
-  // 2. Slide-in animation on track change
   useEffect(() => {
     fadeAnim.setValue(0);
-    scaleAnim.setValue(0.95);
-    Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
-      Animated.spring(scaleAnim, { toValue: 1, friction: 9, useNativeDriver: true })
-    ]).start();
-  }, [currentIndex]);
+    Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
+  }, [currentIndex, fadeAnim]);
 
-  // 3. Audio playback sync
   useEffect(() => {
-    if (!audioPlayer) return;
-    audioPlayer.loop = false; // auto-advance via crossfade
+    if (!audioPlayer || !activeTrack?.url) return;
+    audioPlayer.loop = false;
 
     if (isPlaying) {
       try {
         audioPlayer.play();
-        Animated.loop(
-          Animated.sequence([
-            Animated.timing(albumPulse, { toValue: 1.03, duration: 900, useNativeDriver: true }),
-            Animated.timing(albumPulse, { toValue: 1.0, duration: 900, useNativeDriver: true })
-          ])
-        ).start();
-
-        // Record a play after 3 seconds to prevent fraud
         playTimerRef.current = setTimeout(() => recordPlay(), 3000);
       } catch (err) {
-        console.warn('[Twin Radio] Playback sync failed:', err.message);
+        console.warn('[Twin Radio] Playback:', err?.message);
       }
     } else {
       try {
         audioPlayer.pause();
-        albumPulse.setValue(1);
-        clearTimeout(playTimerRef.current);
-      } catch (err) {}
+      } catch (_) {}
+      clearTimeout(playTimerRef.current);
     }
 
     return () => {
-      try { audioPlayer.pause(); } catch (e) {}
+      try {
+        audioPlayer.pause();
+      } catch (_) {}
       clearTimeout(playTimerRef.current);
     };
-  }, [isPlaying, audioPlayer, currentIndex]);
+  }, [isPlaying, audioPlayer, currentIndex, activeTrack?.url, recordPlay]);
 
-  // 4. Real-time listener count via Supabase Presence WebSocket
   useEffect(() => {
     if (!user?.id) return;
 
     const channel = supabase.channel('twin-radio-global', {
-      config: { presence: { key: user.id } }
+      config: { presence: { key: user.id } },
     });
 
     channel
       .on('presence', { event: 'sync' }, () => {
-        const state = channel.presenceState();
-        const count = Object.keys(state).length;
-        setListenerCount(count);
-        console.log(`[Twin Radio] Live listeners tuned in: ${count}`);
+        setListenerCount(Object.keys(channel.presenceState()).length);
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
@@ -231,79 +187,70 @@ const ArtistRadioMainScreen = ({ navigation }) => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [user?.id, setListenerCount]);
 
-  const togglePlay = () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    storeTogglePlay();
-  };
-
-  const handleNext = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    storeNext();
-  };
-
-  const handlePrev = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    storePrev();
-  };
-
-  // ─── Vibe Gift State ──────────────────────────────────────────────────────
-  const [showGiftTray, setShowGiftTray] = useState(false);
-  const [giftBlooms, setGiftBlooms] = useState([]);
-  const [lastGiftName, setLastGiftName] = useState(null);
-  const giftNotifAnim = useRef(new Animated.Value(0)).current;
-
-  // Show a floating gift notification banner
   const flashGiftNotif = (name, color) => {
     setLastGiftName({ name, color });
     giftNotifAnim.setValue(0);
     Animated.sequence([
-      Animated.timing(giftNotifAnim, { toValue: 1, duration: 300, useNativeDriver: true }),
-      Animated.delay(1800),
-      Animated.timing(giftNotifAnim, { toValue: 0, duration: 400, useNativeDriver: true }),
+      Animated.timing(giftNotifAnim, { toValue: 1, duration: 280, useNativeDriver: true }),
+      Animated.delay(1600),
+      Animated.timing(giftNotifAnim, { toValue: 0, duration: 350, useNativeDriver: true }),
     ]).start();
   };
 
-  // Trigger a bloom at a random position on screen
-  const spawnBloom = (color) => {
-    const id = Date.now() + Math.random();
-    setGiftBlooms(prev => [...prev, {
-      id,
-      x: Math.random() * (width - 80) + 40,
-      y: Math.random() * (height * 0.5) + height * 0.1,
-      color,
-    }]);
-  };
+  const spawnBloom = useCallback(
+    (color) => {
+      const id = Date.now() + Math.random();
+      setGiftBlooms((prev) => [
+        ...prev,
+        {
+          id,
+          x: Math.random() * (width - 80) + 40,
+          y: Math.random() * 200 + 120,
+          color,
+        },
+      ]);
+    },
+    [width],
+  );
 
-  // Handle sending a gift from the tray
   const handleSendGift = async (gift) => {
     if (!user) return;
+    if (!activeTrack?.id) {
+      Alert.alert(i18n.t('twin_radio_gift_failed'), 'No active track selected.');
+      return;
+    }
     const creatorId = activeTrack?.artist_id;
-    if (!creatorId) return;
+    if (!creatorId) {
+      Alert.alert(i18n.t('twin_radio_gift_no_artist'));
+      return;
+    }
 
-    const { sendGift, coins } = useWalletStore.getState();
+    const { coins, refreshWallet } = useWalletStore.getState();
     try {
-      const result = await economicService.sendGift({
-        senderId: user.id,
-        receiverId: creatorId,
-        coinAmount: gift.price,
-        giftName: gift.name || gift.id,
-        sendGiftFn: sendGift,
-        currentCoins: coins,
+      // Twin Radio gifts are audited + update tribute_total via DB RPC.
+      // Gift amount is in Twin Coins (TC).
+      const { error } = await supabase.rpc('send_radio_gift', {
+        p_track_id: isUuid(activeTrack.id) ? activeTrack.id : null,
+        p_artist_id: creatorId,
+        p_gift_amount: gift.tcAmount ?? gift.price,
+        p_gift_name: gift.name || gift.id,
       });
+      const result = error
+        ? { success: false, error: error.message, needsRecharge: error.message?.toLowerCase?.().includes('insufficient') }
+        : { success: true };
 
       if (result.needsRecharge) {
-        Alert.alert('Insufficient Twin Coins', 'Recharge to tip this artist.', [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Recharge', onPress: () => navigation?.navigate?.('CoinStore') },
+        Alert.alert(i18n.t('twin_radio_gift_insufficient_title'), i18n.t('twin_radio_gift_insufficient_body'), [
+          { text: i18n.t('cancel'), style: 'cancel' },
+          { text: i18n.t('recharge_wallet_1'), onPress: () => navigation?.navigate?.('CoinStore', { focusPackId: 'pack_99c' }) },
         ]);
         return;
       }
+      if (!result.success) throw new Error(result.error || 'Gift failed');
 
-      if (!result.success) {
-        throw new Error(result.error || 'Gift failed');
-      }
+      await refreshWallet?.(user.id);
 
       try {
         await supabase.channel('twin-radio-global').send({
@@ -311,465 +258,436 @@ const ArtistRadioMainScreen = ({ navigation }) => {
           event: 'vibe_gift',
           payload: { name: gift.id, color: gift.color, sender: user.id },
         });
-      } catch (wsErr) {
-        console.log('[Twin Radio] Gift broadcast skipped:', wsErr.message);
-      }
+      } catch (_) {}
 
       spawnBloom(gift.color);
       flashGiftNotif(gift.id, gift.color);
       setShowGiftTray(false);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
-      console.log('[Twin Radio] Gift send error:', e.message);
-      Alert.alert('Gift failed', e.message);
+      Alert.alert(i18n.t('twin_radio_gift_failed'), e?.message);
     }
   };
 
-  // Receive gifts from other listeners via WS broadcast
   useEffect(() => {
     if (!user?.id) return;
-
     const giftChannel = supabase.channel('twin-radio-global');
-
     giftChannel
       .on('broadcast', { event: 'vibe_gift' }, ({ payload }) => {
-        if (payload.sender === user.id) return; // don't double-bloom own gifts
-        console.log('[Twin Radio] 🎁 Incoming Vibe Gift:', payload.name);
-        spawnBloom(payload.color || '#FF3399');
-        flashGiftNotif(payload.name, payload.color || '#FF3399');
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        if (payload.sender === user.id) return;
+        spawnBloom(payload.color || TWIN_RADIO_COLORS.pink);
+        flashGiftNotif(payload.name, payload.color || TWIN_RADIO_COLORS.pink);
       })
       .subscribe();
+  }, [user?.id, spawnBloom]);
 
-    return () => {
-      // Don't remove — shared with presence channel. Twin Radio global channel persists.
-    };
-  }, [user?.id]);
+  const artSize = Math.min(width * 0.28, 112);
 
   return (
-    <View style={[styles.container, { backgroundColor: '#000' }]}>
+    <View style={styles.container}>
       <StatusBar barStyle="light-content" />
-      
-      {/* Immersive blurred ambient backdrop */}
-      <Image 
-        source={{ uri: activeTrack.cover }} 
-        style={[StyleSheet.absoluteFill, { opacity: 0.35 }]} 
-        blurRadius={60}
-      />
-      <LinearGradient
-        colors={['rgba(0,0,0,0.4)', 'rgba(0,0,0,0.85)', '#000']}
-        style={StyleSheet.absoluteFill}
-      />
+      <Image source={{ uri: coverUri }} style={styles.backdrop} blurRadius={48} />
+      <LinearGradient colors={['#0a0a0e', '#060608ee', TWIN_RADIO_COLORS.bg]} style={StyleSheet.absoluteFill} />
 
-      <SafeAreaView style={styles.safeArea}>
-        {/* Header HUD */}
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Ionicons name="chevron-down" size={32} color="#fff" />
+          <TouchableOpacity
+            onPress={() => safeGoBack(navigation)}
+            style={styles.headerBtn}
+            accessibilityLabel="Close"
+          >
+            <Ionicons name="chevron-down" size={28} color="#fff" />
           </TouchableOpacity>
-          
-          <View style={styles.liveBadge}>
-             <View style={styles.liveDot} />
-              <Text style={styles.liveText}>{i18n.t('twin_radio_v2_0_0')}</Text>
-          </View>
 
-          {/* Live listener count */}
-          <View style={styles.listenerBadge}>
-            <Ionicons name="people" size={12} color="#FF3399" />
-            <Text style={styles.listenerText}>{listenerCount > 0 ? listenerCount.toLocaleString() : '--'}</Text>
-          </View>
-        </View>
-
-        {/* Core Audio Player Layout */}
-        <Animated.View style={[styles.content, { opacity: fadeAnim, transform: [{ scale: scaleAnim }] }]}>
-          
-          {/* Glowing Glassmorphic Art Ring */}
-          <Animated.View style={[
-            styles.coverWrapper, 
-            { 
-              width: width * 0.72, 
-              height: width * 0.72,
-              transform: [{ scale: albumPulse }]
-            }
-          ]}>
-            <Image source={{ uri: activeTrack.cover }} style={styles.coverImage} />
-            <LinearGradient
-              colors={['transparent', 'rgba(0, 0, 0, 0.4)']}
-              style={styles.coverOverlay}
-            />
-            {isPlaying && (
-              <View style={styles.glowRing} pointerEvents="none" />
-            )}
-          </Animated.View>
-
-          {/* Interactive Meta Indicators */}
-          <View style={styles.trackInfo}>
-            <Text style={styles.trackTitle} numberOfLines={1}>{activeTrack.title}</Text>
-            <Text style={styles.trackArtist}>{activeTrack.artist}</Text>
-            <View style={styles.frequencyBadge}>
-               <Text style={styles.frequencyText}>{activeTrack.frequency}</Text>
+          <View style={styles.headerCenter}>
+            <View style={styles.brandRow}>
+              <MaterialCommunityIcons name="radio" size={16} color={TWIN_RADIO_COLORS.orange} />
+              <Text style={styles.brandText}>{TWIN_RADIO_BRAND}</Text>
+              <View style={styles.versionPill}>
+                <Text style={styles.versionText}>v{TWIN_RADIO_VERSION}</Text>
+              </View>
+            </View>
+            <View style={styles.liveRow}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveLabel}>{i18n.t('twin_radio_live_247')}</Text>
+              <Text style={styles.listenerDot}>·</Text>
+              <Text style={styles.listenerLabel}>
+                {listenerCount > 0
+                  ? i18n.t('twin_radio_listeners', { count: listenerCount.toLocaleString() })
+                  : i18n.t('twin_radio_tuning_in')}
+              </Text>
             </View>
           </View>
 
-          {/* Active Audio Rhythm Visualizer */}
-          <FrequencyVisualizer isPlaying={isPlaying} />
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              fetchTrendingQueue();
+            }}
+          >
+            <MaterialCommunityIcons name="refresh" size={22} color={TWIN_RADIO_COLORS.textMuted} />
+          </TouchableOpacity>
+        </View>
 
-          {/* Player Navigation controls */}
-          <View style={styles.controls}>
-            <TouchableOpacity style={styles.secondaryControl}>
-              <Ionicons name="shuffle-outline" size={24} color="rgba(255,255,255,0.4)" />
-            </TouchableOpacity>
-            
-            <TouchableOpacity style={styles.primaryControl} onPress={handlePrev}>
-               <Ionicons name="play-back" size={32} color="#fff" />
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Now playing card */}
+          <Animated.View style={[styles.nowCard, { opacity: fadeAnim }]}>
+            <Image source={{ uri: coverUri }} style={[styles.nowArt, { width: artSize, height: artSize }]} />
+            <View style={styles.nowMeta}>
+              <Text style={styles.nowLabel}>{i18n.t('twin_radio_now_playing')}</Text>
+              <Text style={styles.nowTitle} numberOfLines={2}>
+                {activeTrack?.title || '—'}
+              </Text>
+              <Text style={styles.nowArtist} numberOfLines={1}>
+                {activeTrack?.artist || '—'}
+              </Text>
+              {activeTrack?.frequency ? (
+                <View style={styles.statPill}>
+                  <Text style={styles.statPillText}>{activeTrack.frequency}</Text>
+                </View>
+              ) : null}
+            </View>
+          </Animated.View>
+
+          <TwinRadioVisualizer isPlaying={isPlaying} accent={TWIN_RADIO_COLORS.orange} />
+
+          {/* Transport */}
+          <View style={styles.transport}>
+            <TouchableOpacity style={styles.transportBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); storePrev(); }}>
+              <Ionicons name="play-skip-back" size={26} color="#fff" />
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.playButton} onPress={togglePlay}>
-              <LinearGradient
-                colors={['#FF3399', '#7B2FFF']}
-                style={styles.playGradient}
-              >
-                <Ionicons name={isPlaying ? "pause" : "play"} size={40} color="#fff" style={{ marginLeft: isPlaying ? 0 : 4 }} />
+            <TouchableOpacity
+              style={styles.playBtn}
+              onPress={() => {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                storeTogglePlay();
+              }}
+            >
+              <LinearGradient colors={[TWIN_RADIO_COLORS.orange, '#FF3399']} style={styles.playBtnGrad}>
+                <Ionicons
+                  name={isPlaying ? 'pause' : 'play'}
+                  size={32}
+                  color="#fff"
+                  style={{ marginLeft: isPlaying ? 0 : 3 }}
+                />
               </LinearGradient>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.primaryControl} onPress={handleNext}>
-               <Ionicons name="play-forward" size={32} color="#fff" />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.secondaryControl}>
-              <Ionicons name="repeat-outline" size={24} color="rgba(255,255,255,0.4)" />
+            <TouchableOpacity style={styles.transportBtn} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); storeNext(); }}>
+              <Ionicons name="play-skip-forward" size={26} color="#fff" />
             </TouchableOpacity>
           </View>
 
-          {/* Broadcast Telemetry */}
-          <View style={styles.footer}>
-             <TouchableOpacity style={styles.footerAction}>
-                <Ionicons name="heart-outline" size={24} color="#fff" />
-                <Text style={styles.footerLabel}>{activeTrack.likes > 0 ? activeTrack.likes.toLocaleString() : '--'}</Text>
-             </TouchableOpacity>
-             <TouchableOpacity style={styles.footerAction}>
-                <Ionicons name="people-outline" size={24} color="#fff" />
-                <Text style={styles.footerLabel}>{listenerCount > 0 ? `${listenerCount} live` : '--'}</Text>
-             </TouchableOpacity>
+          <TwinRadioQueue
+            playlist={playlist}
+            currentIndex={currentIndex}
+            isLoading={isLoadingPlaylist}
+            onSelectTrack={jumpTo}
+            onRefresh={fetchTrendingQueue}
+          />
+        </ScrollView>
 
-             {/* Vibe Gift Button */}
-             <TouchableOpacity
-               style={[styles.footerAction, styles.giftFooterBtn]}
-               onPress={() => {
-                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                 setShowGiftTray(!showGiftTray);
-               }}
-             >
-               <LinearGradient
-                 colors={showGiftTray ? ['#FF3399', '#7B2FFF'] : ['rgba(255,51,153,0.15)', 'rgba(123,47,255,0.15)']}
-                 style={styles.giftBtnGrad}
-               >
-                 <MaterialCommunityIcons name="gift" size={20} color={showGiftTray ? '#fff' : '#FF3399'} />
-               </LinearGradient>
-               <Text style={[styles.footerLabel, { color: '#FF3399' }]}>{i18n.t('gift')}</Text>
-             </TouchableOpacity>
+        {/* Next-gen Radio dock */}
+        <Animated.View
+          style={[
+            styles.radioDockWrapper,
+            {
+              left: DOCK_MARGIN,
+              right: DOCK_MARGIN,
+              width: dockWidth,
+              bottom: Math.max(12, insets.bottom + 10),
+            },
+          ]}
+          pointerEvents="box-none"
+        >
+          <View style={styles.radioDockGlass}>
+            <View style={styles.radioDockBlur} />
 
-             <TouchableOpacity
-               style={styles.footerAction}
-               onPress={() => navigation.navigate('RadioSubmit')}
-             >
-                <MaterialCommunityIcons name="upload" size={24} color="#7B2FFF" />
-                <Text style={[styles.footerLabel, { color: '#7B2FFF' }]}>{i18n.t('submit')}</Text>
-             </TouchableOpacity>
-             <TouchableOpacity 
-               style={styles.footerAction} 
-               onPress={() => {
-                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                 showMiniPlayer();
-                 navigation.goBack();
-               }}
-             >
-                <MaterialCommunityIcons name="radio" size={24} color="#00CCFF" />
-                <Text style={[styles.footerLabel, { color: '#00CCFF' }]}>{i18n.t('mini')}</Text>
-             </TouchableOpacity>
+            <Animated.View
+              style={[
+                styles.radioDockIndicator,
+                { width: tabWidth, transform: [{ translateX: dockTranslateX }] },
+              ]}
+            >
+              <LinearGradient
+                colors={[`${TWIN_RADIO_COLORS.orange}33`, `${TWIN_RADIO_COLORS.pink}14`]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.radioDockIndicatorGrad}
+              />
+            </Animated.View>
+
+            <RadioNavItem
+              icon="heart-outline"
+              label={activeTrack?.likes > 0 ? String(activeTrack.likes) : 'Like'}
+              accent={TWIN_RADIO_COLORS.text}
+              isFocused={dockIndex === 0}
+              scale={tabScales[0]}
+              onPress={() =>
+                pressDock(0, tabScales[0], async () => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  if (!user?.id) return;
+                  if (!activeTrack?.id || !isUuid(activeTrack.id)) return;
+                  try {
+                    const { data, error } = await supabase.rpc('toggle_radio_track_like', { p_track_id: activeTrack.id });
+                    if (error) throw error;
+                    const nextLikes = data?.like_count;
+                    if (typeof nextLikes === 'number') {
+                      useRadioStore.setState((state) => {
+                        const playlist = [...(state.playlist || [])];
+                        const idx = state.currentIndex ?? 0;
+                        if (playlist[idx]) playlist[idx] = { ...playlist[idx], likes: nextLikes };
+                        return { playlist };
+                      });
+                    }
+                  } catch (e) {
+                    Alert.alert('Like failed', e?.message || 'Could not like this track.');
+                  }
+                })
+              }
+            />
+            <RadioNavItem
+              icon={showGiftTray ? 'gift' : 'gift-outline'}
+              label={i18n.t('gift')}
+              accent={TWIN_RADIO_COLORS.pink}
+              isFocused={dockIndex === 1 || showGiftTray}
+              scale={tabScales[1]}
+              onPress={() =>
+                pressDock(1, tabScales[1], () => {
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  setShowGiftTray((v) => !v);
+                })
+              }
+            />
+            <RadioNavItem
+              icon="upload-outline"
+              label={i18n.t('submit')}
+              accent={TWIN_RADIO_COLORS.violet}
+              isFocused={dockIndex === 2}
+              scale={tabScales[2]}
+              onPress={() => pressDock(2, tabScales[2], () => navigation.navigate('RadioSubmit'))}
+            />
+            <RadioNavItem
+              icon="music-circle-outline"
+              label={i18n.t('twin_radio_program')}
+              accent={TWIN_RADIO_COLORS.orange}
+              isFocused={dockIndex === 3}
+              scale={tabScales[3]}
+              onPress={() => pressDock(3, tabScales[3], () => navigation.navigate('ArtistProgram'))}
+            />
+            <RadioNavItem
+              icon="picture-in-picture-bottom-right"
+              label={i18n.t('mini')}
+              accent={TWIN_RADIO_COLORS.cyan}
+              isFocused={dockIndex === 4}
+              scale={tabScales[4]}
+              onPress={() =>
+                pressDock(4, tabScales[4], () => {
+                  showMiniPlayer();
+                  safeGoBack(navigation);
+                })
+              }
+            />
           </View>
         </Animated.View>
 
-        {/* Vibe Gift Tray */}
-        <View style={styles.giftTrayAnchor}>
-          <QuickGiftStrip
+        <View style={styles.giftTrayAnchor} pointerEvents="box-none">
+          <RadioGiftSheet
             visible={showGiftTray}
+            coins={walletCoins}
             onSend={handleSendGift}
+            onRecharge={() => navigation?.navigate?.('CoinStore', { focusPackId: 'pack_99c' })}
             onClose={() => setShowGiftTray(false)}
           />
         </View>
-
       </SafeAreaView>
 
-      {/* Gift Particle Blooms — render above everything */}
-      {giftBlooms.map(bloom => (
+      {giftBlooms.map((bloom) => (
         <GiftParticleBloom
           key={bloom.id}
           x={bloom.x}
           y={bloom.y}
           color={bloom.color}
-          onComplete={() => setGiftBlooms(prev => prev.filter(b => b.id !== bloom.id))}
+          onComplete={() => setGiftBlooms((prev) => prev.filter((b) => b.id !== bloom.id))}
         />
       ))}
 
-      {/* Floating Gift Notification Banner */}
-      {lastGiftName && (
-        <Animated.View style={[
-          styles.giftNotifBanner,
-          {
-            opacity: giftNotifAnim,
-            transform: [{
-              translateY: giftNotifAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [-20, 0]
-              })
-            }]
-          }
-        ]} pointerEvents="none">
-          <LinearGradient
-            colors={[lastGiftName.color + '33', 'rgba(0,0,0,0.6)']}
-            style={StyleSheet.absoluteFill}
-            borderRadius={16}
-          />
-          <MaterialCommunityIcons name="gift" size={16} color={lastGiftName.color} />
-          <Text style={[styles.giftNotifText, { color: lastGiftName.color }]}>
-            Vibe Gift • {lastGiftName.name.toUpperCase()}
+      {lastGiftName ? (
+        <Animated.View
+          style={[
+            styles.giftToast,
+            {
+              opacity: giftNotifAnim,
+              transform: [
+                {
+                  translateY: giftNotifAnim.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }),
+                },
+              ],
+            },
+          ]}
+          pointerEvents="none"
+        >
+          <MaterialCommunityIcons name="gift" size={14} color={lastGiftName.color} />
+          <Text style={[styles.giftToastText, { color: lastGiftName.color }]}>
+            {i18n.t('twin_radio_gift_received', { name: String(lastGiftName.name).toUpperCase() })}
           </Text>
         </Animated.View>
-      )}
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-  },
+  container: { flex: 1, backgroundColor: TWIN_RADIO_COLORS.bg },
+  backdrop: { ...StyleSheet.absoluteFillObject, opacity: 0.22 },
+  safe: { flex: 1 },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    height: 60,
+    paddingHorizontal: 8,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: TWIN_RADIO_COLORS.surfaceBorder,
   },
-  backBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 204, 255, 0.12)',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: '#00CCFF',
-    shadowColor: '#00CCFF',
-    shadowRadius: 10,
-    shadowOpacity: 0.3
-  },
-  listenerBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 51, 153, 0.12)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
+  headerBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerCenter: { flex: 1, alignItems: 'center' },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  brandText: { color: '#fff', fontSize: 13, fontWeight: '900', letterSpacing: 1.2 },
+  versionPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,95,31,0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 51, 153, 0.3)',
-    gap: 5,
+    borderColor: 'rgba(255,95,31,0.35)',
   },
-  listenerText: {
-    color: '#FF3399',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  liveDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: '#00CCFF',
-    marginRight: 9,
-  },
-  liveText: {
-    color: '#00CCFF',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 2,
-  },
-  content: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 30,
-  },
-  coverWrapper: {
-    borderRadius: 40,
-    overflow: 'hidden',
-    shadowColor: '#FF3399',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.45,
-    shadowRadius: 24,
-    elevation: 12,
-    marginBottom: 35,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.1)'
-  },
-  coverImage: {
-    width: '100%',
-    height: '100%',
-  },
-  coverOverlay: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  glowRing: {
-    ...StyleSheet.absoluteFillObject,
-    borderWidth: 3,
-    borderColor: '#00CCFF',
-    borderRadius: 40,
-    opacity: 0.6
-  },
-  trackInfo: {
-    alignItems: 'center',
-    marginBottom: 35,
-    paddingHorizontal: 10
-  },
-  trackTitle: {
-    color: '#fff',
-    fontSize: 26,
-    fontWeight: '900',
-    textAlign: 'center',
-    marginBottom: 8,
-    letterSpacing: 1
-  },
-  trackArtist: {
-    color: 'rgba(255,255,255,0.55)',
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 12,
-  },
-  frequencyBadge: {
-    backgroundColor: 'rgba(0, 204, 255, 0.1)',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 204, 255, 0.2)'
-  },
-  frequencyText: {
-    color: '#00CCFF',
-    fontSize: 10,
-    fontWeight: '900',
-  },
-  visualizerContainer: {
+  versionText: { color: TWIN_RADIO_COLORS.orange, fontSize: 9, fontWeight: '800' },
+  liveRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 4 },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: TWIN_RADIO_COLORS.live },
+  liveLabel: { color: TWIN_RADIO_COLORS.live, fontSize: 10, fontWeight: '800' },
+  listenerDot: { color: TWIN_RADIO_COLORS.textDim, fontSize: 10 },
+  listenerLabel: { color: TWIN_RADIO_COLORS.textMuted, fontSize: 10, fontWeight: '600' },
+  scroll: { flex: 1 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12 },
+  nowCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    height: 100,
-    gap: 5,
-    marginBottom: 35,
-    width: '100%'
-  },
-  visualizerBar: {
-    width: 4,
-    borderRadius: 2,
-  },
-  controls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    width: '100%',
-    marginBottom: 45,
-  },
-  playButton: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    padding: 3,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-  },
-  playGradient: {
-    flex: 1,
-    borderRadius: 39,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  primaryControl: {
-    width: 50,
-    height: 50,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  secondaryControl: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-    opacity: 0.7
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    width: '100%',
-    paddingTop: 18,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.06)',
-  },
-  footerAction: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  footerLabel: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  giftFooterBtn: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  giftBtnGrad: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,51,153,0.3)',
-  },
-  giftTrayAnchor: {
-    position: 'absolute',
-    bottom: 90,
-    right: 20,
-    zIndex: 2500,
-  },
-  giftNotifBanner: {
-    position: 'absolute',
-    top: 110,
-    left: 30,
-    right: 30,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    gap: 14,
     padding: 14,
     borderRadius: 16,
+    backgroundColor: TWIN_RADIO_COLORS.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    overflow: 'hidden',
-    zIndex: 5000,
+    borderColor: TWIN_RADIO_COLORS.surfaceBorder,
+    marginBottom: 16,
   },
-  giftNotifText: {
-    fontSize: 13,
+  nowArt: { borderRadius: 12, backgroundColor: '#111' },
+  nowMeta: { flex: 1 },
+  nowLabel: {
+    color: TWIN_RADIO_COLORS.orange,
+    fontSize: 9,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 1.2,
+    marginBottom: 4,
   },
+  nowTitle: { color: '#fff', fontSize: 17, fontWeight: '800', lineHeight: 22 },
+  nowArtist: { color: TWIN_RADIO_COLORS.textMuted, fontSize: 13, fontWeight: '600', marginTop: 4 },
+  statPill: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  statPillText: { color: TWIN_RADIO_COLORS.textMuted, fontSize: 10, fontWeight: '700' },
+  transport: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 28,
+    marginVertical: 20,
+  },
+  transportBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  playBtn: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    padding: 2,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  playBtnGrad: { flex: 1, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+  radioDockWrapper: {
+    position: 'absolute',
+    height: 72,
+    borderRadius: 28,
+    zIndex: 1200,
+  },
+  radioDockGlass: {
+    flex: 1,
+    borderRadius: 28,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    backgroundColor: 'rgba(10,10,12,0.62)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+  },
+  radioDockBlur: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.25)',
+  },
+  radioDockIndicator: {
+    position: 'absolute',
+    top: 8,
+    bottom: 8,
+    left: 6,
+    borderRadius: 22,
+    padding: 4,
+    zIndex: 1,
+  },
+  radioDockIndicatorGrad: { flex: 1, borderRadius: 18 },
+  radioNavItem: { flex: 1, alignItems: 'center', justifyContent: 'center', zIndex: 2 },
+  radioNavCol: { alignItems: 'center', justifyContent: 'center', gap: 3 },
+  radioNavLabel: { color: 'rgba(255,255,255,0.45)', fontSize: 9, fontWeight: '900', letterSpacing: 0.7 },
+  radioNavDot: { width: 6, height: 6, borderRadius: 3, marginTop: 2 },
+
+  // legacy chip styles kept (used in other places / safe to retain)
+  actionChip: { alignItems: 'center', gap: 4, minWidth: 56 },
+  actionChipIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: TWIN_RADIO_COLORS.surface,
+    borderWidth: 1,
+    borderColor: TWIN_RADIO_COLORS.surfaceBorder,
+  },
+  actionChipLabel: { color: TWIN_RADIO_COLORS.textDim, fontSize: 9, fontWeight: '800' },
+  giftTrayAnchor: { ...StyleSheet.absoluteFillObject, zIndex: 2500 },
+  giftToast: {
+    position: 'absolute',
+    top: 100,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    borderWidth: 1,
+    borderColor: TWIN_RADIO_COLORS.surfaceBorder,
+  },
+  giftToastText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
 });
 
 export default ArtistRadioMainScreen;

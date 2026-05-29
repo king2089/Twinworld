@@ -50,7 +50,7 @@ const finalContentFit = (isLandscape || isLargeScreen) ? 'contain' : 'cover';
  * A high-fidelity editing suite inspired by CapCut & TikTok.
  */
 const PostEditScreen = ({ navigation, route }) => {
-  const { videoUri, selectedMusic, isStory, activeFilter } = route.params;
+  const { videoUri, selectedMusic, isStory, activeFilter, isTwinShort } = route.params;
   const insets = useSafeAreaInsets();
   const user = useAuthStore(state => state?.user);
   const profile = useAuthStore(state => state?.profile);
@@ -166,9 +166,32 @@ const PostEditScreen = ({ navigation, route }) => {
         : `New Vibe manifested 🍀`);
 
       if (isStory) {
-        postStory(videoUri, finalCaption, user?.id, selectedMusic, null, false).catch(e => console.error(e));
+        postStory(videoUri, finalCaption, user?.id, selectedMusic, null, false).catch(e => {
+          console.error('[Story upload failed]', e);
+          // Surface failure via notification since we already left this screen
+          import('expo-notifications').then(({ scheduleNotificationAsync }) => {
+            scheduleNotificationAsync({
+              content: {
+                title: 'Story Upload Failed',
+                body: 'Your story could not be uploaded. Please try again.',
+              },
+              trigger: null,
+            }).catch(() => {});
+          }).catch(() => {});
+        });
       } else {
-        postVideo(videoUri, finalCaption, user?.id, profile?.username, selectedMusic).catch(e => console.error(e));
+        postVideo(videoUri, finalCaption, user?.id, profile?.username, selectedMusic, null, null, { isTwinShort }).catch(e => {
+          console.error('[Video upload failed]', e);
+          import('expo-notifications').then(({ scheduleNotificationAsync }) => {
+            scheduleNotificationAsync({
+              content: {
+                title: 'Upload Failed',
+                body: 'Your video could not be uploaded. Please try again.',
+              },
+              trigger: null,
+            }).catch(() => {});
+          }).catch(() => {});
+        });
       }
 
       // Immediately return to feed to allow background upload

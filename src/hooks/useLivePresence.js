@@ -189,3 +189,58 @@ export function useObserveLiveViewers(streamId) {
 
   return { viewerCount, connected, hostOnline };
 }
+
+/**
+ * createHostLivePresenceChannel — Host-side standalone channel function.
+ * Called outside of React hooks to bind to Agora events or state handlers.
+ */
+/**
+ * useHostLiveDashboard — Host HUD metrics while broadcasting.
+ * Viewer count from presence/DB; new followers from realtime follows inserts.
+ */
+export function useHostLiveDashboard(streamId, hostUserId) {
+  const { viewerCount, connected, hostOnline } = useObserveLiveViewers(streamId);
+  const [sessionNewFollowers, setSessionNewFollowers] = useState(0);
+
+  useEffect(() => {
+    setSessionNewFollowers(0);
+    if (!streamId || !hostUserId) return undefined;
+
+    const channel = supabase
+      .channel(`host-dashboard-follows-${streamId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'follows',
+          filter: `following_id=eq.${hostUserId}`,
+        },
+        () => {
+          setSessionNewFollowers((n) => n + 1);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [streamId, hostUserId]);
+
+  return { viewerCount, connected, hostOnline, sessionNewFollowers };
+}
+
+export function createHostLivePresenceChannel(streamId, userId) {
+  const existing = supabase.getChannels().find(c => c.topic === `realtime:live:${streamId}`);
+  if (existing) {
+    supabase.removeChannel(existing);
+  }
+
+  const channel = supabase.channel(`live:${streamId}`, {
+    config: {
+      presence: { key: `${userId}-host-${Date.now()}` },
+    },
+  });
+
+  return channel;
+}

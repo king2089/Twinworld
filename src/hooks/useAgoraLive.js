@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, PermissionsAndroid } from 'react-native';
 import { AGORA_CONFIG, fetchAgoraToken, auditAgoraConnection } from '../services/agoraService';
 import { hashUserIdToAgoraUid } from '../utils/agoraUid';
+import { normalizeAgoraChannelName, agoraChannelNameError } from '../utils/agoraChannel';
 
 let createAgoraRtcEngine;
 let RtcSurfaceView;
@@ -35,6 +36,21 @@ const ROLE_AUDIENCE = ClientRoleType?.ClientRoleAudience ?? 2;
 const REMOTE_SOURCE = VideoSourceType?.VideoSourceRemote ?? 9;
 const LOCAL_SOURCE = VideoSourceType?.VideoSourceCamera ?? 0;
 
+/** Agora RN 4.x returns one global engine — never release() between calls. */
+function getRtcEngine() {
+  if (!createAgoraRtcEngine || typeof createAgoraRtcEngine !== 'function') {
+    return null;
+  }
+  try {
+    const eng = createAgoraRtcEngine();
+    if (!eng || typeof eng.joinChannel !== 'function') return null;
+    return eng;
+  } catch (e) {
+    console.warn('[AgoraLive] getRtcEngine:', e?.message);
+    return null;
+  }
+}
+
 export const useAgoraLive = (channelName, userId, options = {}) => {
   const { isPeerCall = false, audioOnly = false } = options;
   const optionsRef = useRef({ isPeerCall, audioOnly });
@@ -42,13 +58,16 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
 
   const engine = useRef(null);
   const isReleased = useRef(false);
+  const engineInitialized = useRef(false);
+  const initSeqRef = useRef(0);
   const localUidRef = useRef(0);
-  const channelRef = useRef(channelName);
+  const safeChannelName = normalizeAgoraChannelName(channelName);
+  const channelRef = useRef(safeChannelName);
   const tokenRoleRef = useRef('publisher');
 
   useEffect(() => {
-    channelRef.current = channelName;
-  }, [channelName]);
+    channelRef.current = safeChannelName;
+  }, [safeChannelName]);
 
   const [isJoined, setIsJoined] = useState(false);
   const [localUid, setLocalUid] = useState(0);
@@ -119,14 +138,16 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
     }
   }, []);
 
-  const publishTracks = useCallback(() => {
+  const publishTracks = useCallback((overrides = {}) => {
     const eng = engine.current;
     const { isPeerCall: peer, audioOnly: audio } = optionsRef.current;
     if (!eng || !peer) return;
+    const publishCamera =
+      overrides.publishCamera !== undefined ? overrides.publishCamera : !audio;
     try {
       eng.updateChannelMediaOptions({
         publishMicrophoneTrack: true,
-        publishCameraTrack: !audio,
+        publishCameraTrack: publishCamera,
         autoSubscribeAudio: true,
         autoSubscribeVideo: true,
       });
@@ -134,6 +155,32 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
       console.warn('[AgoraLive] updateChannelMediaOptions:', e?.message);
     }
   }, []);
+
+  const enableLocalVideo = useCallback(() => {
+    const eng = engine.current;
+    if (!eng) return false;
+    try {
+      optionsRef.current.audioOnly = false;
+      eng.enableVideo();
+      eng.startPreview();
+      const uid = localUidRef.current;
+      if (uid) {
+        eng.setupLocalVideo({
+          uid,
+          sourceType: LOCAL_SOURCE,
+          renderMode: 1,
+          mirrorMode: 1,
+        });
+      }
+      eng.muteLocalVideoStream(false);
+      setIsVideoOff(false);
+      publishTracks({ publishCamera: true });
+      return true;
+    } catch (e) {
+      console.warn('[AgoraLive] enableLocalVideo:', e?.message);
+      return false;
+    }
+  }, [publishTracks]);
 
   const requestPermissions = async () => {
     if (Platform.OS === 'android') {
@@ -154,19 +201,31 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
     await init(roleInt, rtcToken);
   };
 
+  const enterSimulationMode = (reason) => {
+    if (__DEV__ && reason) console.warn('[AgoraLive] Simulation mode:', reason);
+    setIsSimulation(true);
+    setIsJoined(true);
+    setConnectionState('simulation');
+    setJoinError(null);
+    if (optionsRef.current.isPeerCall) {
+      setTimeout(() => {
+        setRemoteUsers((prev) => (prev.length ? prev : [888888]));
+      }, 1200);
+    }
+  };
+
   const init = async (role = ROLE_BROADCASTER, overrideToken = null) => {
     const { isPeerCall: peer, audioOnly: audio } = optionsRef.current;
+    const seq = ++initSeqRef.current;
 
-    if (!channelName) {
-      setJoinError('Missing channel name');
+    if (!safeChannelName) {
+      setJoinError('Missing or invalid channel name');
       return;
     }
 
-    if (!createAgoraRtcEngine || typeof createAgoraRtcEngine !== 'function') {
-      console.warn('[AgoraLive] Simulation mode (native Agora module unavailable)');
-      setIsSimulation(true);
-      setIsJoined(true);
-      setConnectionState('simulation');
+    const rtcEngine = getRtcEngine();
+    if (!rtcEngine) {
+      enterSimulationMode('native module unavailable');
       return;
     }
 
@@ -176,44 +235,57 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
 
     try {
       await requestPermissions();
+      if (seq !== initSeqRef.current) return;
 
-      if (engine.current) {
-        try {
-          engine.current.leaveChannel();
-          engine.current.release();
-        } catch (_) {}
-        engine.current = null;
-      }
+      engine.current = rtcEngine;
 
-      engine.current = createAgoraRtcEngine();
+      // Leave previous channel only — release() kills the v4 singleton
+      try {
+        rtcEngine.leaveChannel();
+      } catch (_) {}
+
+      if (seq !== initSeqRef.current) return;
+
       const numericUid = hashUserIdToAgoraUid(userId);
       localUidRef.current = numericUid;
       setLocalUid(numericUid);
 
       const channelProfile = peer ? PROFILE_COMMUNICATION : PROFILE_LIVE;
 
-      engine.current.initialize({
-        appId: AGORA_CONFIG.APP_ID,
-        channelProfile,
-      });
+      if (!engineInitialized.current) {
+        const initCode = rtcEngine.initialize({
+          appId: AGORA_CONFIG.APP_ID,
+          channelProfile,
+        });
+        if (initCode !== 0) {
+          throw new Error(`Agora initialize failed (${initCode})`);
+        }
+        engineInitialized.current = true;
+      } else {
+        try {
+          rtcEngine.setChannelProfile?.(channelProfile);
+        } catch (_) {}
+      }
+
+      if (seq !== initSeqRef.current) return;
 
       if (Platform.OS === 'ios' && AudioSessionOperationRestriction) {
         try {
-          engine.current.setAudioSessionOperationRestriction(
+          rtcEngine.setAudioSessionOperationRestriction(
             AudioSessionOperationRestriction.AudioSessionOperationRestrictionNone ?? 0
           );
         } catch (_) {}
       }
 
-      engine.current.registerEventHandler({
+      rtcEngine.registerEventHandler({
         onJoinChannelSuccess: (connection) => {
           console.log('[AgoraLive] Joined channel:', connection?.channelId || channelName);
           setIsJoined(true);
           setConnectionState('joined');
           ensureLocalAudio();
           publishTracks();
-          if (!audio && engine.current) {
-            engine.current.muteLocalVideoStream(false);
+          if (!audio && rtcEngine) {
+            rtcEngine.muteLocalVideoStream(false);
           }
         },
         onUserJoined: (_connection, remoteUid) => {
@@ -250,21 +322,21 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
         onRtcStats: (_connection, stats) => setRtcStats(stats),
       });
 
-      engine.current.enableAudio();
+      rtcEngine.enableAudio();
 
       const publishMic = peer || role === ROLE_BROADCASTER;
       const publishCamera = (peer || role === ROLE_BROADCASTER) && !audio;
 
       if (!audio) {
-        engine.current.enableVideo();
-        engine.current.startPreview();
-        engine.current.setVideoEncoderConfiguration({
+        rtcEngine.enableVideo();
+        rtcEngine.startPreview();
+        rtcEngine.setVideoEncoderConfiguration({
           dimensions: { width: 640, height: 360 },
           frameRate: 15,
           bitrate: 0,
           orientationMode: 0,
         });
-        engine.current.setupLocalVideo({
+        rtcEngine.setupLocalVideo({
           uid: numericUid,
           sourceType: LOCAL_SOURCE,
           renderMode: 1,
@@ -273,21 +345,31 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
       } else {
         setIsVideoOff(true);
         try {
-          engine.current.enableVideo();
-          engine.current.muteLocalVideoStream(true);
+          rtcEngine.enableVideo();
+          rtcEngine.muteLocalVideoStream(true);
         } catch (_) {}
       }
 
       if (!peer) {
-        engine.current.setClientRole(role);
+        rtcEngine.setClientRole(role);
       }
 
       const tokenRole = !peer && role === ROLE_AUDIENCE ? 'audience' : 'publisher';
       tokenRoleRef.current = tokenRole;
-      console.log(`[AgoraLive] Join ${channelName} uid=${numericUid} peer=${peer} audio=${audio}`);
-      const token = overrideToken || await fetchAgoraToken(channelName, numericUid, tokenRole);
+      if (__DEV__) {
+        console.log(`[AgoraLive] Join ${safeChannelName} uid=${numericUid} peer=${peer} audio=${audio}`);
+      }
 
-      const joinResult = engine.current.joinChannel(token || '', channelName, numericUid, {
+      const token = overrideToken || await fetchAgoraToken(safeChannelName, numericUid, tokenRole);
+
+      if (seq !== initSeqRef.current) return;
+
+      const eng = engine.current;
+      if (!eng || typeof eng.joinChannel !== 'function') {
+        throw new Error('RTC engine unavailable after token fetch');
+      }
+
+      const joinResult = eng.joinChannel(token || '', safeChannelName, numericUid, {
         clientRoleType: peer ? ROLE_BROADCASTER : role,
         autoSubscribeAudio: true,
         autoSubscribeVideo: true,
@@ -296,21 +378,22 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
       });
 
       if (joinResult !== 0) {
-        console.warn('[AgoraLive] joinChannel returned:', joinResult);
+        const msg = agoraChannelNameError(joinResult);
+        console.warn('[AgoraLive] joinChannel returned:', joinResult, msg);
+        setJoinError(msg);
       }
 
-      engine.current.setEnableSpeakerphone(true);
-      engine.current.setDefaultAudioRouteToSpeakerphone?.(true);
-      engine.current.setAudioProfile(peer ? 1 : 4, peer ? 0 : 3);
+      eng.setEnableSpeakerphone(true);
+      eng.setDefaultAudioRouteToSpeakerphone?.(true);
+      eng.setAudioProfile(peer ? 1 : 4, peer ? 0 : 3);
 
       ensureLocalAudio();
       setConnectionState('joining');
     } catch (e) {
+      if (seq !== initSeqRef.current) return;
       console.error('[AgoraLive] Init failed:', e);
       setJoinError(e?.message || 'init failed');
-      setIsSimulation(true);
-      setIsJoined(true);
-      setConnectionState('simulation');
+      enterSimulationMode(e?.message);
     }
   };
 
@@ -369,40 +452,88 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
   }, [isJoined, remoteUsers.length]);
 
   const toggleVideo = (hidden) => {
-    const newState = hidden !== undefined ? hidden : !isVideoOff;
-    if (engine.current) {
-      engine.current.muteLocalVideoStream(newState);
-      if (!newState && optionsRef.current.isPeerCall) {
-        publishTracks();
+    const turningOff = hidden !== undefined ? hidden : !isVideoOff;
+    const eng = engine.current;
+
+    if (turningOff) {
+      if (eng) {
+        try {
+          eng.muteLocalVideoStream(true);
+        } catch (_) {}
       }
+      setIsVideoOff(true);
+      if (optionsRef.current.isPeerCall) {
+        publishTracks({ publishCamera: false });
+      }
+      return;
     }
-    setIsVideoOff(newState);
+
+    if (!eng) {
+      setIsVideoOff(false);
+      return;
+    }
+
+    if (optionsRef.current.audioOnly || isVideoOff) {
+      enableLocalVideo();
+      return;
+    }
+
+    try {
+      eng.muteLocalVideoStream(false);
+      if (optionsRef.current.isPeerCall) {
+        publishTracks({ publishCamera: true });
+      }
+    } catch (_) {}
+    setIsVideoOff(false);
   };
 
   const switchCamera = () => {
-    engine.current?.switchCamera();
+    const eng = engine.current;
+    if (!eng || isVideoOff || optionsRef.current.audioOnly) return false;
+    try {
+      eng.switchCamera();
+      return true;
+    } catch (e) {
+      console.warn('[AgoraLive] switchCamera:', e?.message);
+      return false;
+    }
   };
 
   const toggleSpeaker = (speakerOn) => {
     const newState = speakerOn !== undefined ? speakerOn : !isSpeakerPhone;
-    if (engine.current) {
-      engine.current.setEnableSpeakerphone(newState);
-      engine.current.setDefaultAudioRouteToSpeakerphone?.(newState);
+    const eng = engine.current;
+    if (eng) {
+      try {
+        eng.setEnableSpeakerphone(newState);
+        eng.setDefaultAudioRouteToSpeakerphone?.(newState);
+        if (!newState) {
+          eng.setDefaultAudioRouteToSpeakerphone?.(false);
+        }
+      } catch (e) {
+        console.warn('[AgoraLive] toggleSpeaker:', e?.message);
+      }
     }
     setIsSpeakerPhone(newState);
   };
 
-  const leave = () => {
-    if (isReleased.current) return;
-    const currentEngine = engine.current;
+  const leave = (final = false) => {
+    initSeqRef.current += 1;
+    const currentEngine = engine.current || getRtcEngine();
     if (currentEngine) {
       try {
         currentEngine.leaveChannel();
-        currentEngine.release();
       } catch (e) {
-        console.warn('[AgoraLive] Release:', e?.message);
+        console.warn('[AgoraLive] leaveChannel:', e?.message);
       }
-      engine.current = null;
+      if (final) {
+        try {
+          currentEngine.release();
+        } catch (e) {
+          console.warn('[AgoraLive] release:', e?.message);
+        }
+        engineInitialized.current = false;
+        engine.current = null;
+      }
     }
     try { isReleased.current = true; } catch (_) {}
     setIsJoined(false);
@@ -413,7 +544,7 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
   useEffect(() => {
     try { isReleased.current = false; } catch (_) {}
     return () => {
-      if (!isReleased.current) leave();
+      leave(true);
     };
   }, []);
 
@@ -436,6 +567,7 @@ export const useAgoraLive = (channelName, userId, options = {}) => {
     leave,
     toggleAudio,
     toggleVideo,
+    enableLocalVideo,
     switchCamera,
     toggleSpeaker,
     toggleBeauty,

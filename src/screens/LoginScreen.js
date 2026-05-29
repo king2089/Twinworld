@@ -23,6 +23,7 @@ import Animated, {
   withSequence,
   withSpring
 } from 'react-native-reanimated';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
@@ -38,6 +39,7 @@ const LoginScreen = ({ navigation }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const signIn = useAuthStore(state => state.signIn);
   
@@ -59,6 +61,22 @@ const LoginScreen = ({ navigation }) => {
     // Form Entrance
     formOpacity.value = withTiming(1, { duration: 900 });
     formTranslateY.value = withSpring(0, { damping: 14, stiffness: 70 });
+
+    // Load credentials
+    const loadCredentials = async () => {
+      try {
+        const savedEmail = await AsyncStorage.getItem('@twin_remember_email');
+        const savedPass = await AsyncStorage.getItem('@twin_remember_pass');
+        if (savedEmail && savedPass) {
+          setEmail(savedEmail);
+          setPassword(savedPass);
+          setRememberMe(true);
+        }
+      } catch (e) {
+        console.warn('Failed to load remembered credentials', e);
+      }
+    };
+    loadCredentials();
   }, []);
 
   const animatedLogoStyle = useAnimatedStyle(() => ({
@@ -80,6 +98,14 @@ const LoginScreen = ({ navigation }) => {
     setLoading(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
+      if (rememberMe) {
+        await AsyncStorage.setItem('@twin_remember_email', email);
+        await AsyncStorage.setItem('@twin_remember_pass', password);
+      } else {
+        await AsyncStorage.removeItem('@twin_remember_email');
+        await AsyncStorage.removeItem('@twin_remember_pass');
+      }
+
       await signIn(email, password);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (error) {
@@ -175,16 +201,32 @@ const LoginScreen = ({ navigation }) => {
                   </BlurView>
                 </View>
 
-                {/* Forgotten credentials route to neural assistant */}
-                <TouchableOpacity 
-                  style={styles.forgotAction}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    navigation.navigate('TwinAI', { initialMessage: "I forgot my password. Can you help me reset it?" });
-                  }}
-                >
-                  <Text style={styles.forgotText}>{i18n.t('restore_access_key')}</Text>
-                </TouchableOpacity>
+                <View style={styles.optionsRow}>
+                  <TouchableOpacity 
+                    style={styles.rememberAction}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      setRememberMe(!rememberMe);
+                    }}
+                  >
+                    <Ionicons 
+                      name={rememberMe ? "checkbox" : "square-outline"} 
+                      size={18} 
+                      color={rememberMe ? "#00CCFF" : "rgba(255,255,255,0.4)"} 
+                    />
+                    <Text style={styles.rememberText}>Remember Node</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity 
+                    style={styles.forgotAction}
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      navigation.navigate('TwinAI', { initialMessage: "I forgot my password. Can you help me reset it?" });
+                    }}
+                  >
+                    <Text style={styles.forgotText}>{i18n.t('restore_access_key')}</Text>
+                  </TouchableOpacity>
+                </View>
 
                 {/* Cybernetic synchronization action button */}
                 <TouchableOpacity 
@@ -350,9 +392,25 @@ const styles = StyleSheet.create({
   eyeButton: {
     padding: 8,
   },
-  forgotAction: {
-    alignSelf: 'flex-end',
+  optionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 28,
+  },
+  rememberAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rememberText: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+  },
+  forgotAction: {
+    alignSelf: 'center',
   },
   forgotText: {
     color: '#00CCFF',

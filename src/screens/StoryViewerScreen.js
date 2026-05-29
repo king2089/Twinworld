@@ -44,10 +44,16 @@ import Animated, {
 import { useVideoStore } from '../store/useVideoStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { useWalletStore } from '../store/useWalletStore';
+import { supabase } from '../utils/supabase';
 import { useTheme } from '../hooks/useTheme';
 import { HapticEngine } from '../utils/HapticEngine';
 import GiftingSheet from '../components/GiftingSheet';
 import { useChatStore } from '../store/useChatStore';
+import TwinQuickReactionBar from '../components/twinEmoji/TwinQuickReactionBar';
+import StoryReactionFloater from '../components/twinEmoji/StoryReactionFloater';
+import StoryReactionBloom from '../components/twinEmoji/StoryReactionBloom';
+import { TWIN_STORY_REACTIONS } from '../engine/twinEmojiEngine';
+import ChatMessageText from '../components/chat/ChatMessageText';
 
 const AI_REPLIES = ["This is fire 🔥", "How did you do this?!", "Aesthetic 💫", "So good!", "Vibes ✨"];
 
@@ -227,12 +233,23 @@ const StoryViewerScreen = ({ navigation, route }) => {
     triggerReaction(emoji);
   };
 
+  const removeReaction = useCallback((id) => {
+    setReactions((prev) => prev.filter((r) => r.id !== id));
+  }, []);
+
   const triggerReaction = (emoji) => {
-    const id = Date.now();
-    setReactions(prev => [...prev, { id, emoji, x: Math.random() * width, y: height }]);
-    setTimeout(() => {
-      setReactions(prev => prev.filter(r => r.id !== id));
-    }, 2000);
+    const id = Date.now() + Math.random();
+    const drift = (Math.random() - 0.5) * 80;
+    setReactions((prev) => [
+      ...prev,
+      {
+        id,
+        emoji,
+        x: Math.random() * Math.max(40, width - 80),
+        y: 120 + Math.random() * 80,
+        drift,
+      },
+    ]);
     particleIntensity.value = withSequence(
       withTiming(1, { duration: 200 }),
       withTiming(0, { duration: 1500 })
@@ -450,14 +467,13 @@ const StoryViewerScreen = ({ navigation, route }) => {
         )}
 
         <View style={styles.metaOverlay}>
-          <Text style={styles.captionText}>{currentStory.caption || 'Exploring the Twin World...'}</Text>
+          <ChatMessageText style={styles.captionText}>
+            {currentStory.caption || 'Exploring the Twin World...'}
+          </ChatMessageText>
         </View>
 
-        {activeBloom && (
-          <View style={styles.bloomOverlay}>
-            <Text style={styles.bloomEmoji}>{activeBloom}</Text>
-          </View>
-        )}
+        <StoryReactionFloater reactions={reactions} onRemove={removeReaction} />
+        <StoryReactionBloom value={activeBloom} />
         </Animated.View>
       </GestureDetector>
 
@@ -474,6 +490,14 @@ const StoryViewerScreen = ({ navigation, route }) => {
               </TouchableOpacity>
             ))}
           </ScrollView>
+        )}
+        {!isOwnStory && (
+          <TwinQuickReactionBar
+            reactions={TWIN_STORY_REACTIONS}
+            compact
+            style={styles.storyReactionBar}
+            onPick={handleReaction}
+          />
         )}
         <View style={styles.interactionRow}>
           <View style={styles.inputBox}>
@@ -636,6 +660,13 @@ const styles = StyleSheet.create({
   heartGradient: { position: 'absolute', width: 140, height: 140, borderRadius: 70, opacity: 0.8, transform: [{ scale: 0.8 }], zIndex: -1 },
   centerHeartIcon: { textShadowColor: 'rgba(255, 51, 153, 0.8)', textShadowOffset: { width: 0, height: 10 }, textShadowRadius: 20 },
   footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 16, zIndex: 100 },
+  storyReactionBar: {
+    marginBottom: 10,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,75,139,0.25)',
+  },
   interactionRow: { flexDirection: 'row', alignItems: 'center', gap: 15 },
   inputBox: { flex: 1, height: 44, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)', justifyContent: 'center', paddingHorizontal: 20 },
   inputText: { color: '#fff', fontSize: 14, fontWeight: '500' },

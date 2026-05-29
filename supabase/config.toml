@@ -23,6 +23,11 @@ enabled = true
 verify_jwt = true
 entrypoint = "./functions/analyze-training-image/index.ts"
 
+[functions.dm-media-watch]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/dm-media-watch/index.ts"
+
 [functions.sora-generate-video]
 enabled = true
 verify_jwt = true
@@ -45,6 +50,12 @@ entrypoint = "./functions/neural-lab-synthesis/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/create-coin-purchase-intent/index.ts"
+
+# Stripe sends unsigned JWT — only Stripe-Signature HMAC
+[functions.stripe-onboarding-webhook]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/stripe-onboarding-webhook/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/neural-lab-synthesis/*.html" ]

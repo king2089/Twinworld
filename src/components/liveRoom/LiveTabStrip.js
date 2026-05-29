@@ -14,7 +14,6 @@ export default function LiveTabStrip({
   onGoLive,
   onRefresh,
   loading = false,
-  showGoLive = true,
 }) {
   return (
     <View style={styles.wrap}>
@@ -46,21 +45,19 @@ export default function LiveTabStrip({
             })}
           </View>
 
-          {showGoLive ? (
-            <TouchableOpacity
-              style={styles.goLiveBtn}
-              activeOpacity={0.85}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                onGoLive?.();
-              }}
-            >
-              <LinearGradient colors={['#FF2D55', '#FF3399']} style={styles.goLiveGrad}>
-                <MaterialCommunityIcons name="broadcast" size={20} color="#fff" />
-                <Text style={styles.goLiveText}>GO LIVE</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          ) : null}
+          <TouchableOpacity
+            style={styles.goLiveBtn}
+            activeOpacity={0.85}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              onGoLive?.();
+            }}
+          >
+            <LinearGradient colors={['#FF2D55', '#FF3399']} style={styles.goLiveGrad}>
+              <MaterialCommunityIcons name="broadcast" size={20} color="#fff" />
+              <Text style={styles.goLiveText}>GO LIVE</Text>
+            </LinearGradient>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.meta}>

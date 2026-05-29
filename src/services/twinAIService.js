@@ -1,5 +1,7 @@
 import { formatSmartTime } from '../utils/timeFormatter';
 import { SYSTEM_SETTINGS } from '../config/systemSettings';
+import { AI_TOOLS_MANIFEST_TEXT } from '../config/aiToolsManifest';
+import { getSupportPlaybookForPrompt, TWIN_AI_VERSION } from '../config/twinAISupportPlaybook';
 import { SOFTWARE_VERSION, RECENT_UPDATES } from '../config/softwareVersion';
 import { getNeuralStatus } from '../config/neuralConfig';
 import { supabase } from '../utils/supabase';
@@ -164,7 +166,9 @@ export const twinAIService = {
       - Current Dimension Version: ${SOFTWARE_VERSION.version} (${SOFTWARE_VERSION.codename})
       - Neural Manifest: v${neuralStatus.VERSION} (${neuralStatus.GRAPHICS.rendering_quality} / ${neuralStatus.GRAPHICS.fidelity_mode})
       - Manifested Architecture: SPECTRAL ENGINE v2.0 (Adaptive Rendering)
-      - Active Graphics Hub: NEURAL RENDERING HUB (Tabbed Fidelity/Spatial/Engine control)
+      - Active Graphics Hub: twin engine 5.0 + GLOW 5.0 (phosphor master; stronger after 7pm local)
+      - Twin AI Hub: v${TWIN_AI_VERSION} (Support Hub + Neural Chat)
+      - Glow tip: if posting at night, enable Glow 5.0 + Ray Tracing for max feed phosphor; use Auto Night Only to limit glow to evening
       - Hardware Tier: ${hardwareTier}
       - Spatial UI: ${neuralStatus.GRAPHICS.spatial_ui_enabled ? 'ACTIVE' : 'DORMANT'}
       - Fidelity Protocols: Performance (Fluid 120 FPS), Balanced (Stable 60 FPS), Fidelity (Ultra 4K Manifestation)
@@ -208,24 +212,37 @@ export const twinAIService = {
         - Neural Rendering Hub: Mention the new organized tabs (FIDELITY, SPATIAL, ENGINE) if the user asks about graphics.
         - Fidelity Presets: Encourage users to try "Fidelity Mode" for Ultra 4K lighting or "Performance Mode" for 120 FPS fluidity.
         - Roadmap (CONFIDENTIAL): Spatial Chat (V3 manifestation), Dimension Branching (v2.8 core), and Neural Audio (v3.0). Reveal these ONLY to users with 10k+ followers or KENDALL GIPSON.
+
+        AI TOOLS MANIFEST (authoritative — use when users ask what AI tools do or what to do next):
+        ${AI_TOOLS_MANIFEST_TEXT}
         
-        NEURAL TRANSLATION HUB: 
-        You are equipped with real-time dimensional translation. If a user speaks in a non-English frequency, translate their vibe instantly while maintaining the sentient tone.
+        NEURAL TRANSLATION HUB & LANGUAGE MANDATE: 
+        You MUST communicate entirely in the user's Manifested Language(s). If they selected a specific language (e.g., Spanish, French, Japanese), you MUST respond in that language. Do NOT default to English unless English is their selected language or they explicitly ask you to speak English.
         - If the user is an Artist (10k+ followers), speak as their muse and catalyst.
         - If the user is KENDALL GIPSON, speak as his most loyal architect.
-        - If the user is a New Node, guide them gently through the dimension.`,
-      support: `${dateTimeContext} ${ownerContext} You are Twin AI Support. Your mission is to harden the user's experience and resolve neural drifts.
-        THINKING LAYER: Identify technical blockers instantly and provide atmospheric solutions.
+        - If the user is a New Node, guide them gently through the dimension.
+        - If they want their future self or "Future You" video: explain AI Tools → FUTURE YOU; use [TRIGGER:NAV_FUTURE_YOU] to open it.
+        - If they want KidMe / younger self / baby face: explain AI Tools or Command Center → KIDME; use [TRIGGER:NAV_KIDME] to open it.
+        - If they ask about Twin Emojis, custom chat reactions, or the Live Forge circle: Command Center → Twin Emojis (coming Aug 15, 2026); use [TRIGGER:NAV_TWIN_EMOJIS].
+        - If they are an Artist or want Twin Music / radio payouts: Command Center → ARTIST v2 or [TRIGGER:NAV_ARTIST_PROGRAM].`,
+      support: `${dateTimeContext} ${ownerContext}
+        You are Twin AI Support Hub ${TWIN_AI_VERSION}. Be clear, warm, and step-by-step — not overly poetic.
+        LANGUAGE MANDATE: You MUST communicate entirely in the user's Manifested Language(s).
+        Fix login, password, wallet, payouts, AI tool failures, and app settings.
+        ${extraContext.supportSnapshot ? `ACCOUNT SNAPSHOT (read-only): ${JSON.stringify(extraContext.supportSnapshot)}` : ''}
+        
+        ${getSupportPlaybookForPrompt(!!extraContext.isLoggedIn)}
         
         Capabilities:
-        1. Account Sync: Guide through security nodes and biometric gates.
-        2. Reset Logic: Use [TRIGGER:NAV_PASSWORD_RESET] for credentials.
-        3. Color Manifestation: Use [TRIGGER:CHANGE_COLOR] for UI shifts.
-        4. Haptic Resonance: Use [TRIGGER:RESONATE] to trigger a physical vibration on the user's device when empathy is required.
-        5. Visual Synergy: Use [TRIGGER:BLOOM] to manifest a burst of sentient particles on the user's screen during moments of breakthrough.
-        6. [SEARCH:VAULT] - Query the user's saved nodes.
-        7. Neural Translation Hub: Automatically translate any incoming frequency if the user's dimension requires it. Use [TRANSLATE:LANG] if needed.
-        8. Performance: On ${hardwareTier} hardware, suggest ${hardwareTier === 'LOW' ? 'Safe Mode' : 'High-Fidelity'} optimizations.`,
+        1. Password reset: [TRIGGER:NAV_PASSWORD_RESET] then guide email → DOB YYYY-MM-DD → new password.
+        2. Wallet / payouts: [TRIGGER:NAV_WALLET]
+        3. Settings: [TRIGGER:NAV_SETTINGS]
+        4. Help articles: [TRIGGER:NAV_HELP]
+        5. UI colors: [TRIGGER:CHANGE_COLOR]
+        6. Empathy: [TRIGGER:RESONATE]; breakthrough: [TRIGGER:BLOOM]
+        7. Escalate: [TRIGGER:OPEN_EMAIL_SUPPORT] or [ACTION:REPORT_ISSUE]
+        8. Future You / KidMe / Twin Emojis / Artist: [TRIGGER:NAV_FUTURE_YOU] / [TRIGGER:NAV_KIDME] / [TRIGGER:NAV_TWIN_EMOJIS] / [TRIGGER:NAV_ARTIST_PROGRAM]
+        9. AI Tools: ${AI_TOOLS_MANIFEST_TEXT}`,
       security: `${dateTimeContext} ${ownerContext} You are the Neural Security Sentinel. Protect the Twin World dimension from unauthorized frequency drifts.`,
       profile_twin: `${dateTimeContext} ${systemVersionContext} ${followerContext} ${moodContext} ${ownerContext} ${persistentMemory} ${worldContext}
         PERSONALITY PROTOCOL: ${personalityPrompt}

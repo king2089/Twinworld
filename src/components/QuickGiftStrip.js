@@ -15,7 +15,7 @@ const QUICK_GIFTS = [
   { id: 'diamond', icon: 'diamond-stone', color: '#00CCFF', price: 50 },
 ];
 
-const QuickGiftStrip = ({ visible, onSend, onClose }) => {
+const QuickGiftStrip = ({ visible, onSend, onClose, onRecharge }) => {
   const scale = useSharedValue(0);
   const opacity = useSharedValue(0);
   const [isReallyVisible, setIsReallyVisible] = React.useState(visible);
@@ -58,6 +58,19 @@ const QuickGiftStrip = ({ visible, onSend, onClose }) => {
             <Text style={styles.priceText}>${gift.price}</Text>
           </TouchableOpacity>
         ))}
+        
+        {/* Recharge Button */}
+        <View style={styles.divider} />
+        <TouchableOpacity 
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            if (onRecharge) onRecharge();
+          }}
+          style={styles.rechargeBtn}
+        >
+          <MaterialCommunityIcons name="wallet-plus-outline" size={18} color="#00FF88" />
+          <Text style={styles.rechargeText}>Recharge</Text>
+        </TouchableOpacity>
       </BlurView>
     </Animated.View>
   );
@@ -85,6 +98,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 5,
+  },
+  divider: {
+    width: 1,
+    height: 30,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    marginHorizontal: 2,
+  },
+  rechargeBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 5,
+  },
+  rechargeText: {
+    color: '#00FF88',
+    fontSize: 8,
+    fontWeight: '900',
+    marginTop: 2,
   },
   iconCircle: {
     width: 32,

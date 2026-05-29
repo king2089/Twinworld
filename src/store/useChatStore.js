@@ -7,6 +7,7 @@ import {
   parseCallSignal,
   shouldCallSignalAffectUnread,
 } from '../utils/callChannel';
+import { useCallStore } from './useCallStore';
 
 const typingOutbound = new Map();
 const typingClearTimers = {};
@@ -15,6 +16,16 @@ const messageSubscriberSets = new Map();
 
 let messageChannel = null;
 let messageChannelUserId = null;
+
+function dedupeById(items, idKey = 'id') {
+  const map = new Map();
+  for (const item of items) {
+    const key = item?.[idKey];
+    if (key == null) continue;
+    map.set(key, item);
+  }
+  return [...map.values()];
+}
 let typingListenerChannel = null;
 let typingListenerUserId = null;
 let presenceChannel = null;
@@ -70,9 +81,15 @@ export const useChatStore = create((set, get) => ({
     const isFromMe = msg.sender_id === userId;
     const signal = parseCallSignal(msg.content);
     const callPreview = formatCallSignalPreview(msg.content);
+    const mediaPreview =
+      msg.media_url && !callPreview
+        ? msg.media_type === 'video'
+          ? '🎬 Video'
+          : '📷 Photo'
+        : null;
     const preview = msg.is_revoked
       ? '[Neural Manifestation Revoked]'
-      : (callPreview || msg.content);
+      : (callPreview || mediaPreview || msg.content);
     const time = formatSmartTime(msg.created_at);
     const { activeThreadId } = get();
     const viewingThread = activeThreadId === otherUserId;
@@ -89,7 +106,9 @@ export const useChatStore = create((set, get) => ({
       const entry = {
         id: otherUserId,
         user: existing?.user || 'Twin Node',
+        username: existing?.username || existing?.user || 'Twin Node',
         avatar: existing?.avatar || `https://i.pravatar.cc/150?u=${otherUserId}`,
+        twin_world_verified: existing?.twin_world_verified ?? false,
         lastMessage: preview,
         time,
         unread,
@@ -100,23 +119,25 @@ export const useChatStore = create((set, get) => ({
         callDirection: signal ? (isFromMe ? 'outgoing' : 'incoming') : existing?.callDirection,
       };
       const rest = state.chats.filter((c) => c.id !== otherUserId);
-      return { chats: [entry, ...rest] };
+      return { chats: dedupeById([entry, ...rest]) };
     });
   },
 
   handleRealtimeMessage: (userId, msg) => {
     get().upsertChatFromMessage(userId, msg);
 
-    const partnerId = msg.sender_id === userId ? msg.receiver_id : msg.sender_id;
-    const { activeThreadId, messages } = get();
+    useCallStore.getState().ringFromCallSignalMessage(userId, msg);
 
-    if (activeThreadId === partnerId) {
-      if (!messages.some((m) => m.id === msg.id)) {
-        set({ messages: [...messages, msg] });
-      }
-      if (msg.receiver_id === userId) {
-        get().markAsRead(userId, msg.sender_id);
-      }
+    const partnerId = msg.sender_id === userId ? msg.receiver_id : msg.sender_id;
+
+    set((state) => {
+      if (state.activeThreadId !== partnerId) return state;
+      if (state.messages.some((m) => m.id === msg.id)) return state;
+      return { messages: [...state.messages, msg] };
+    });
+
+    if (msg.receiver_id === userId) {
+      get().markAsRead(userId, msg.sender_id);
     }
   },
 
@@ -142,8 +163,8 @@ export const useChatStore = create((set, get) => ({
         .from('messages')
         .select(`
           *,
-          sender:sender_id (username, avatar_url),
-          receiver:receiver_id (username, avatar_url)
+          sender:sender_id (username, avatar_url, twin_world_verified),
+          receiver:receiver_id (username, avatar_url, twin_world_verified)
         `)
         .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`)
         .order('created_at', { ascending: false });
@@ -162,10 +183,17 @@ export const useChatStore = create((set, get) => ({
           chatMap[otherUserId] = {
             id: otherUserId,
             user: otherUser?.username || 'Twin Node',
+            username: otherUser?.username || 'Twin Node',
             avatar: otherUser?.avatar_url || `https://i.pravatar.cc/150?u=${otherUserId}`,
+            twin_world_verified: !!otherUser?.twin_world_verified,
             lastMessage: msg.is_revoked
               ? '[Neural Manifestation Revoked]'
-              : (callPreview || msg.content),
+              : (callPreview ||
+                  (msg.media_url
+                    ? msg.media_type === 'video'
+                      ? '🎬 Video'
+                      : '📷 Photo'
+                    : msg.content)),
             time: formatSmartTime(msg.created_at),
             unread: signal ? false : !msg.is_read && msg.receiver_id === userId,
             isMedia: !!msg.media_url,
@@ -177,7 +205,7 @@ export const useChatStore = create((set, get) => ({
         }
       });
 
-      set({ chats: Object.values(chatMap), loading: false });
+      set({ chats: dedupeById(Object.values(chatMap)), loading: false });
     } catch (err) {
       console.error('Error fetching chats:', err.message);
       set({ loading: false });
@@ -203,7 +231,7 @@ export const useChatStore = create((set, get) => ({
         .order('created_at', { ascending: true });
 
       if (error) throw error;
-      set({ messages: data, loading: false, activeThreadId: otherId });
+      set({ messages: dedupeById(data), loading: false, activeThreadId: otherId });
       
       get().markAsRead(userId, otherId);
       set((state) => ({
@@ -218,7 +246,14 @@ export const useChatStore = create((set, get) => ({
   },
 
   // 3. High-Fidelity Send (Supports Media Pulses)
-  sendMessage: async (senderId, receiverId, content, mediaUrl = null, mediaType = null) => {
+  sendMessage: async (
+    senderId,
+    receiverId,
+    content,
+    mediaUrl = null,
+    mediaType = null,
+    metadata = null
+  ) => {
     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receiverId);
     const isAI = receiverId.includes('support') || receiverId.includes('ai');
 
@@ -261,21 +296,59 @@ export const useChatStore = create((set, get) => ({
         .insert([{
           sender_id: senderId,
           receiver_id: receiverId,
-          content,
+          content: content || (mediaUrl ? (mediaType === 'video' ? '🎬 Video' : '📷 Photo') : ''),
           media_url: mediaUrl,
-          media_type: mediaType
+          media_type: mediaType,
+          metadata: metadata || {},
         }])
         .select();
 
-      if (error) throw error;
+      if (error) {
+        const msg = error.message || 'Message send failed';
+        if (msg.includes('row-level security')) {
+          throw new Error(
+            `${msg}. Run supabase db push for chat media policies.`
+          );
+        }
+        throw error;
+      }
       const sent = data[0];
-      set({ messages: [...get().messages, sent], sending: false });
+      set((state) => ({
+        messages: state.messages.some((m) => m.id === sent.id)
+          ? state.messages
+          : [...state.messages, sent],
+        sending: false,
+      }));
       get().upsertChatFromMessage(senderId, sent);
       return sent;
     } catch (err) {
       set({ sending: false });
       throw err;
     }
+  },
+
+  patchMessageMetadata: async (messageId, patch) => {
+    if (!messageId || !patch) return;
+    const existing = get().messages.find((m) => m.id === messageId);
+    const merged = { ...(existing?.metadata || {}), ...patch };
+
+    const { data, error } = await supabase
+      .from('messages')
+      .update({ metadata: merged })
+      .eq('id', messageId)
+      .select()
+      .single();
+
+    if (error) {
+      console.warn('[Chat] metadata patch failed:', error.message);
+      return;
+    }
+
+    set((state) => ({
+      messages: state.messages.map((m) =>
+        m.id === messageId ? { ...m, metadata: data.metadata } : m
+      ),
+    }));
   },
 
   // 4. Feature: Neural Transmission Revocation (Unsend)
@@ -397,19 +470,16 @@ export const useChatStore = create((set, get) => ({
   },
 
   subscribeToMessages: (userId, callbackOrOptions = {}) => {
-    const opts = typeof callbackOrOptions === 'function'
-      ? { onNewMessage: callbackOrOptions }
-      : callbackOrOptions;
-
-    const handler = (msg) => {
-      get().handleRealtimeMessage(userId, msg);
-      opts.onNewMessage?.(msg);
-    };
+    const onNewMessage = typeof callbackOrOptions === 'function'
+      ? callbackOrOptions
+      : callbackOrOptions?.onNewMessage;
 
     if (!messageSubscriberSets.has(userId)) {
       messageSubscriberSets.set(userId, new Set());
     }
-    messageSubscriberSets.get(userId).add(handler);
+    if (onNewMessage) {
+      messageSubscriberSets.get(userId).add(onNewMessage);
+    }
 
     if (messageChannelUserId !== userId) {
       if (messageChannel) {
@@ -421,6 +491,7 @@ export const useChatStore = create((set, get) => ({
 
       const dispatch = (payload) => {
         const msg = payload.new;
+        get().handleRealtimeMessage(userId, msg);
         messageSubscriberSets.get(userId)?.forEach((fn) => fn(msg));
       };
 
@@ -461,7 +532,7 @@ export const useChatStore = create((set, get) => ({
     return {
       unsubscribe: () => {
         const subs = messageSubscriberSets.get(userId);
-        subs?.delete(handler);
+        if (onNewMessage) subs?.delete(onNewMessage);
         if (subs?.size === 0) {
           messageSubscriberSets.delete(userId);
           if (messageChannel && messageChannelUserId === userId) {

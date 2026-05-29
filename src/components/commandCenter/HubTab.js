@@ -1,10 +1,23 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, TouchableOpacity, Image } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { HUB_CATEGORIES } from './commandCenterConfig';
+import { HUB_CATEGORIES, HUB_ITEMS } from './commandCenterConfig';
 import { commandCenterStyles as styles } from './commandCenterStyles';
+
+const GLOW_PIN = {
+  id: 'glow',
+  label: 'GLOW',
+  icon: 'weather-night-partly-cloudy',
+  color: '#00FFCC',
+  isGlow: true,
+};
+
+function resolvePinnedItem(id, menuItems) {
+  if (id === 'glow') return GLOW_PIN;
+  return menuItems.find((m) => m.id === id) || HUB_ITEMS.find((h) => h.id === id) || null;
+}
 
 const HubTab = ({
   authProfile,
@@ -13,15 +26,21 @@ const HubTab = ({
   earnings,
   showCoinsHub,
   isEcoMode,
-  pinnedTools,
   menuItems,
+  pinnedTools = [],
   containerWidth,
   onItemPress,
   onLongPress,
+  onOpenGlowTab,
   checkIsItemLocked,
 }) => {
   const columnCount = containerWidth > 800 ? 4 : containerWidth > 500 ? 3 : 2;
   const itemWidth = (containerWidth - 70 - (columnCount - 1) * 15) / columnCount;
+
+  const pinnedItems = useMemo(
+    () => pinnedTools.map((id) => resolvePinnedItem(id, menuItems)).filter(Boolean),
+    [pinnedTools, menuItems],
+  );
 
   const renderGridItem = (item) => {
     const isLocked = checkIsItemLocked(item);
@@ -51,6 +70,40 @@ const HubTab = ({
             )}
           </View>
           <Text style={[styles.itemLabel, isLocked && { color: 'rgba(255,255,255,0.2)' }]}>{item.label}</Text>
+        </BlurView>
+      </TouchableOpacity>
+    );
+  };
+
+  const renderPinnedCard = (item) => {
+    const isLocked = item.isGlow ? false : checkIsItemLocked(item);
+    return (
+      <TouchableOpacity
+        key={item.id}
+        style={styles.pinnedCard}
+        onLongPress={() => onLongPress(item)}
+        onPress={() => {
+          if (item.isGlow) {
+            onOpenGlowTab?.();
+            return;
+          }
+          onItemPress(item);
+        }}
+        activeOpacity={0.8}
+      >
+        <BlurView
+          intensity={isEcoMode ? 0 : 18}
+          tint="light"
+          style={[styles.pinnedBlur, { borderColor: isLocked ? 'rgba(255,255,255,0.06)' : `${item.color}44` }]}
+        >
+          <MaterialCommunityIcons
+            name={item.icon}
+            size={26}
+            color={isLocked ? 'rgba(255,255,255,0.25)' : item.color}
+          />
+          <Text style={[styles.pinnedLabel, isLocked && { opacity: 0.35 }]} numberOfLines={2}>
+            {item.label}
+          </Text>
         </BlurView>
       </TouchableOpacity>
     );
@@ -93,35 +146,15 @@ const HubTab = ({
         </BlurView>
       </View>
 
-      {pinnedTools.length > 0 && (
+      {pinnedItems.length > 0 ? (
         <View style={styles.pinnedSection}>
-          <Text style={styles.sectionTitle}>QUICK ACCESS</Text>
-          <View style={styles.pinnedRow}>
-            {pinnedTools.map((pinId) => {
-              const item = menuItems.find((m) => m.id === pinId);
-              if (!item) return null;
-              return (
-                <TouchableOpacity
-                  key={`pin-${item.id}`}
-                  activeOpacity={0.8}
-                  onLongPress={() => onLongPress(item)}
-                  onPress={() => onItemPress(item)}
-                  style={styles.pinnedCard}
-                >
-                  <BlurView
-                    intensity={isEcoMode ? 0 : 25}
-                    tint="light"
-                    style={[styles.pinnedBlur, { borderColor: item.color + '44' }]}
-                  >
-                    <MaterialCommunityIcons name={item.icon} size={28} color={item.color} style={{ marginBottom: 8 }} />
-                    <Text style={styles.pinnedLabel}>{item.label}</Text>
-                  </BlurView>
-                </TouchableOpacity>
-              );
-            })}
+          <View style={styles.pinnedSectionHeader}>
+            <Text style={styles.pinnedSectionTitle}>QUICK ACCESS</Text>
+            <Text style={styles.pinnedSectionHint}>Tap · long-press to unpin</Text>
           </View>
+          <View style={styles.pinnedRow}>{pinnedItems.map(renderPinnedCard)}</View>
         </View>
-      )}
+      ) : null}
 
       {HUB_CATEGORIES.map((category) => {
         const items = menuItems.filter(

@@ -3,38 +3,60 @@ import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react'
 import { View, StyleSheet, Dimensions, Text, TouchableOpacity, Animated, Easing, ScrollView, ActivityIndicator, Platform, Alert, Share } from 'react-native';
 import { Image } from 'expo-image';
 import ReAnimated, { useSharedValue, withTiming, interpolate, useAnimatedStyle } from 'react-native-reanimated';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
 import { useAudioPlayer } from 'expo-audio';
-import { Ionicons } from '@expo/vector-icons';
+import { useStableVideoPlayer } from '../hooks/useStableVideoPlayer';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import { resolveFeedVideoUri, prefetchFeedVideoItem } from '../utils/resolveFeedVideoUri';
 import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { formatNumber } from '../data/mockData';
 import { useVideoStore, DEFAULT_AVATAR, DEFAULT_VIDEO_THUMB } from '../store/useVideoStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { useNeuralStore } from '../store/useNeuralStore';
 import { useIsFocused } from '@react-navigation/native';
 import EngagementSheet from './EngagementSheet';
 import GiftSheet from './GiftSheet';
 import { notificationService } from '../services/notificationService';
+import {
+  FEED_MIN_QUALIFIED_VIEW_MS,
+  FEED_VIEW_RECORD_DELAY_MS,
+  qualifiedWatchMs,
+} from '../config/feedMiningConfig';
+import { getUltraSpeedFeedPlan } from '../config/ultraSpeedConfig';
 import { useWalletStore } from '../store/useWalletStore';
 import { economicService } from '../services/economicService';
 import { useTheme } from '../hooks/useTheme';
 import VaultAnimation from './VaultAnimation';
 import QuickGiftStrip from './QuickGiftStrip';
 import GiftParticleBloom from './GiftParticleBloom';
-import { useNeuralStore } from '../store/useNeuralStore';
 import { useHapticStore } from '../services/hapticService';
 import SafeAvatar from './SafeAvatar';
 import { NeuralBlur } from './NeuralBlur';
 import LikeParticleBurst from './LikeParticleBurst';
+import FloatingHeart from './FloatingHeart';
 import { supabase } from '../utils/supabase';
 import { useObserveLiveViewers } from '../hooks/useLivePresence';
-import { canAccessLiveFeatures } from '../utils/liveAccess';
+import { canJoinLiveFeatures } from '../utils/liveAccess';
 import { useStripe } from '@stripe/stripe-react-native';
-import { COIN_PACKS } from '../config/coinPacks';
+import { suggestCoinPack } from '../config/coinPacks';
+import { isProfileGlowActive } from '../utils/glowProfile';
+import { useGlowPhosphor } from '../hooks/useGlowInTheDark';
+import { HUB_60_COLORS } from './commandCenter/hub60Theme';
+import GlowPhosphorBadge from './glow/GlowPhosphorBadge';
+import ShortsCreatorBadge from './shorts/ShortsCreatorBadge';
+import VerifiedUsernameRow from './verified/VerifiedUsernameRow';
 
 import { PanGestureHandler, State } from 'react-native-gesture-handler';
 import { useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getFeedVideoOverlayLayout } from '../utils/feedOverlayLayout';
+import { isFeedVideoLiteMode } from '../config/neuralConfig';
+
+function createParticleId() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+}
 
 const NeuralPulse = ({ visible }) => {
   const scale = useRef(new Animated.Value(0.8)).current;
@@ -170,7 +192,10 @@ const VideoItem = React.memo(({
   containerHeight, 
   source = 'feed_for_you', 
   onAutoScroll, 
-  autoOpenComments 
+  autoOpenComments,
+  ultraSpeed: ultraSpeedProp,
+  speedPlan: speedPlanProp,
+  extraBottomPadding = 0,
 }) => {
   const { vibe, colors, isDark } = useTheme();
   
@@ -205,22 +230,49 @@ const VideoItem = React.memo(({
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
   const { purchaseCoins } = useWalletStore();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const safeInsets = useSafeAreaInsets();
+  const overlayLayout = useMemo(
+    () =>
+      getFeedVideoOverlayLayout({
+        windowWidth,
+        windowHeight,
+        safeInsets,
+        source,
+        extraBottomPadding,
+      }),
+    [
+      windowWidth,
+      windowHeight,
+      safeInsets.bottom,
+      safeInsets.left,
+      safeInsets.right,
+      source,
+      extraBottomPadding,
+    ],
+  );
   const { user, profile } = useAuthStore();
+  const neuralConfig = useNeuralStore((s) => s.config);
+  const speedPlan = useMemo(
+    () => speedPlanProp ?? getUltraSpeedFeedPlan(profile, neuralConfig),
+    [speedPlanProp, profile?.ultra_speed_enabled, neuralConfig?.SYSTEM?.ultra_speed_enabled],
+  );
+  const ultraSpeed = ultraSpeedProp ?? speedPlan.enabled;
+  const feedLite = isFeedVideoLiteMode(neuralConfig);
+  const phosphor = useGlowPhosphor();
+  const authorGlow = !feedLite && isProfileGlowActive(video.user);
+  const phosphorFrame = !feedLite && (authorGlow || (video.is_boosted && phosphor.active));
   const isLive = video.is_live;
-  const canAccessLive = canAccessLiveFeatures(user, profile);
-  const showLiveExperience = isLive && canAccessLive;
-  const { 
-    globalPause, 
-    recordView, 
-    recordEngagement, 
-    likeVideo, 
-    saveVideo, 
-    unsaveVideo, 
-    shareVideo,
-    followUser,
-    checkFollowStatus,
-    synergizeVideo,
-  } = useVideoStore();
+  const canJoinLive = canJoinLiveFeatures(user);
+  const showLiveExperience = isLive && canJoinLive;
+  const globalPause = useVideoStore((s) => s.globalPause);
+  const recordView = useVideoStore((s) => s.recordView);
+  const likeVideo = useVideoStore((s) => s.likeVideo);
+  const saveVideo = useVideoStore((s) => s.saveVideo);
+  const unsaveVideo = useVideoStore((s) => s.unsaveVideo);
+  const shareVideo = useVideoStore((s) => s.shareVideo);
+  const followUser = useVideoStore((s) => s.followUser);
+  const checkFollowStatus = useVideoStore((s) => s.checkFollowStatus);
+  const synergizeVideo = useVideoStore((s) => s.synergizeVideo);
 
   const renderCaption = (captionText) => {
     if (!captionText) return null;
@@ -261,7 +313,7 @@ const VideoItem = React.memo(({
                   navigation?.navigate('UserProfile', { userId: data.id });
                 }
               } catch (e) {
-                console.log('Mention navigation failed', e);
+                if (__DEV__) console.warn('Mention navigation failed', e?.message);
               }
             }}
           >
@@ -279,40 +331,116 @@ const VideoItem = React.memo(({
   
   // Force full-screen video overlay layout on all platforms (including iPads)
   const useSidePanel = false; 
-  const finalContentFit = (isLandscape || isLargeScreen) ? 'contain' : 'cover'; 
+  const finalContentFit = 'cover'; 
   
   // Calculate optimal video dimensions
   const videoWidth = useSidePanel ? (containerHeight || windowHeight) * (9/16) : windowWidth;
   const videoAreaWidth = useSidePanel ? windowWidth * 0.7 : windowWidth;
   
   const { config } = useNeuralStore();
-  
+  const neuralMusicOn =
+    config.AUDIO?.music_enabled !== false && profile?.music_enabled !== false;
+
   const isFocused = useIsFocused();
 
-  // Neural Video Player: Optimized Lazy Loading
-  // Only set source if the item is active or preloading (adjacent) and screen is focused to minimize network saturation
-  const videoUri = (isFocused && (isActive || isPreloading)) ? (video.video_url || video.uri || '') : '';
-  
-  const player = useVideoPlayer(videoUri, (p) => {
-    if (isLive) return; 
-    p.loop = !onAutoScroll;
-    p.muted = true;
-    p.stayActiveInBackground = false; 
-    
-    // Manifest Spatial Audio if enabled
-    if (config.AUDIO.spatial_audio_enabled && p.setSpatialAudioEnabled) {
-      p.setSpatialAudioEnabled(true);
+  // Active cell resolves URI for playback; adjacent cells warm posters/URLs only.
+  const rawVideoUri = (isFocused && isActive) ? (video.video_url || video.uri || null) : null;
+  const [videoUri, setVideoUri] = useState(null);
+  const [uriLoadKey, setUriLoadKey] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [playbackStatus, setPlaybackStatus] = useState(null);
+
+  const posterUri = video.thumbnail_url || video.cover || DEFAULT_VIDEO_THUMB;
+
+  useEffect(() => {
+    if (!isFocused || isActive || !isPreloading) return undefined;
+    prefetchFeedVideoItem(video, { postersOnly: true, priority: 'low' });
+    return undefined;
+  }, [isFocused, isActive, isPreloading, video]);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!rawVideoUri) {
+      setVideoUri(null);
+      setLoadError(false);
+      return undefined;
     }
 
-    const globalAutoPlay = config.SYSTEM?.auto_play_video ?? false;
-    const shouldAutoPlay = profile?.autoplay_enabled !== undefined ? profile.autoplay_enabled : globalAutoPlay;
-    if (isActive && !initialIsPaused && shouldAutoPlay) {
-      p.play();
-    }
+    setLoadError(false);
+    (async () => {
+      try {
+        const resolved = await resolveFeedVideoUri(rawVideoUri, {
+          useCache: true,
+          aggressive: ultraSpeed && !speedPlan.postersOnlyPrefetch,
+          priority: isActive ? 'high' : 'low',
+        });
+        if (mounted) {
+          setVideoUri(resolved || null);
+          if (!resolved) setLoadError(true);
+        }
+      } catch (e) {
+        if (mounted) {
+          setLoadError(true);
+          setVideoUri(null);
+        }
+        if (__DEV__) console.warn('[VideoItem] URI resolve failed:', e?.message);
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [rawVideoUri, uriLoadKey, ultraSpeed, speedPlan.postersOnlyPrefetch, isActive]);
+
+  const handleRetryLoad = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setLoadError(false);
+    setPlaybackStatus(null);
+    setVideoUri(null);
+    setUriLoadKey((k) => k + 1);
+  }, []);
+  
+  const shouldBindPlayer =
+    !isLive && !!videoUri && isFocused && isActive;
+
+  const { player, showPlayer } = useStableVideoPlayer(videoUri, {
+    enabled: shouldBindPlayer,
+    loop: !onAutoScroll,
+    muted: true,
+    autoPlay: false,
   });
 
-  // Neural Music Sync: Initialize secondary audio manifest if present
-  const musicPlayer = useAudioPlayer(video.music?.url || null);
+  useEffect(() => {
+    if (!player || !shouldBindPlayer || feedLite) return undefined;
+    if (config.AUDIO.spatial_audio_enabled && player.setSpatialAudioEnabled) {
+      player.setSpatialAudioEnabled(true);
+    }
+    return undefined;
+  }, [player, shouldBindPlayer, config.AUDIO.spatial_audio_enabled, feedLite]);
+
+  useEffect(() => {
+    if (!player) return undefined;
+    const syncStatus = () => {
+      const status = player.status;
+      setPlaybackStatus(status);
+      if (status === 'error') setLoadError(true);
+      if (status === 'readyToPlay') setLoadError(false);
+    };
+    syncStatus();
+    const sub = player.addListener('statusChange', (payload) => {
+      const status = payload?.status ?? player.status;
+      if (__DEV__ && (status === 'error' || status === 'readyToPlay')) {
+        console.log(`[VideoItem] ${video.id} status:`, status);
+      }
+      setPlaybackStatus(status);
+      if (status === 'error') setLoadError(true);
+      if (status === 'readyToPlay') setLoadError(false);
+    });
+    return () => sub.remove();
+  }, [player, video.id, uriLoadKey]);
+
+  const musicUrl = isActive && neuralMusicOn && video.music?.url ? video.music.url : null;
+  const musicPlayer = useAudioPlayer(musicUrl);
   
   useEffect(() => {
     if (musicPlayer) {
@@ -326,17 +454,16 @@ const VideoItem = React.memo(({
     
     const subscription = player.addListener('playToEnd', () => {
       const globalAutoScroll = config.SYSTEM?.auto_scroll_enabled ?? false;
-      const isAutoScrollEnabled = profile?.auto_scroll_enabled !== undefined ? profile.auto_scroll_enabled : globalAutoScroll;
+      const isAutoScrollEnabled = (profile?.auto_scroll_enabled !== undefined ? profile.auto_scroll_enabled : globalAutoScroll) && !video.is_twin_short;
       
       if (isAutoScrollEnabled) {
-        console.log(`[Neural Link] Auto-Scroll Manifested: Navigating to next vibe.`);
-        // Slight delay to ensure haptic synchronization
+        if (__DEV__) console.log('[Neural Link] Auto-Scroll: next vibe');
         setTimeout(() => {
           onAutoScroll();
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         }, 500);
       } else {
-        console.log(`[Neural Link] Auto-Scroll Bypassed: Loop logic activated.`);
+        if (__DEV__) console.log('[Neural Link] Auto-Scroll: loop');
         // If auto-scroll is off, we manually loop if the player isn't already looping
         if (!player.loop) {
           try {
@@ -362,13 +489,16 @@ const VideoItem = React.memo(({
   const [commentsCount, setCommentsCount] = useState(video.comments || 0);
 
   useEffect(() => {
-    setLikesCount(video.likes || 0);
-    setLiked(video.liked || false);
-    setBookmarksCount(video.bookmarks || 0);
-    setSaved(video.saved || false);
-    setSharesCount(video.shares || 0);
-    setCommentsCount(video.comments || 0);
-    setSynergized(video.synergized || false);
+    // Only hydrate from props when the server actually provided fields.
+    // Some feed surfaces omit interaction fields and would otherwise reset local state.
+    if (typeof video.likes === 'number') setLikesCount(video.likes);
+    if (typeof video.like_count === 'number') setLikesCount(video.like_count);
+    if (typeof video.liked === 'boolean') setLiked(video.liked);
+    if (typeof video.bookmarks === 'number') setBookmarksCount(video.bookmarks);
+    if (typeof video.saved === 'boolean') setSaved(video.saved);
+    if (typeof video.shares === 'number') setSharesCount(video.shares);
+    if (typeof video.comments === 'number') setCommentsCount(video.comments);
+    if (typeof video.synergized === 'boolean') setSynergized(video.synergized);
   }, [video.likes, video.liked, video.bookmarks, video.saved, video.shares, video.comments, video.synergized]);
 
   const [isUiVisible, setIsUiVisible] = useState(true);
@@ -422,11 +552,10 @@ const VideoItem = React.memo(({
   
   const [isFollowing, setIsFollowing] = useState(false);
   const [bursts, setBursts] = useState([]);
+  const [floatHearts, setFloatHearts] = useState([]);
   const [giftBlooms, setGiftBlooms] = useState([]);
   const [showQuickGifts, setShowQuickGifts] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
-  const [trail, setTrail] = useState({ x: 0, y: 0, visible: false });
-  const trailOpacity = useRef(new Animated.Value(0)).current;
   const livePulseAnim = useRef(new Animated.Value(1)).current;
   const scanAnim = useRef(new Animated.Value(-1)).current;
   const vibeGiftPulseAnim = useRef(new Animated.Value(1)).current;
@@ -437,9 +566,13 @@ const VideoItem = React.memo(({
 
   // Observer-only viewer count — feed cards watch the count but don't track themselves as viewers.
   // Actual presence tracking (joining) happens only in VideoCallScreen.
-  const { viewerCount: liveViewerCount, connected: liveConnected, hostOnline } = useObserveLiveViewers(
-    showLiveExperience && isActive ? video.id : null
-  );
+  const {
+    viewerCount: liveViewerCount,
+    connected: livePresenceReady,
+    hostOnline,
+  } = useObserveLiveViewers(showLiveExperience && isActive ? video.id : null);
+
+  const liveJoinable = hostOnline;
 
   // Ghost Stream Elimination
   useEffect(() => {
@@ -448,13 +581,13 @@ const VideoItem = React.memo(({
         if (!hostOnline) {
           removeLiveStream(video.id);
         }
-      }, 5000); // 5s grace period for presence sync
+      }, 15000); // grace for host presence + Agora sync
       return () => clearTimeout(ghostTimer);
     }
   }, [showLiveExperience, isActive, hostOnline, video.id, removeLiveStream]);
 
   const handleJoinDimension = useCallback(async () => {
-    if (isJoining || !canAccessLive) return;
+    if (isJoining || !canJoinLive) return;
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setIsJoining(true);
@@ -473,9 +606,14 @@ const VideoItem = React.memo(({
       setIsJoining(false);
       setPortalActive(false);
     }, 1200); 
-  }, [isJoining, canAccessLive, video, navigation, setPortalActive, user]);
+  }, [isJoining, canJoinLive, video, navigation, setPortalActive, user]);
 
   const gazeIntensity = useSharedValue(0);
+  const uiDepthEnabled = !feedLite && config.GRAPHICS?.ui_depth_enabled === true;
+  const isLowEndDevice =
+    feedLite ||
+    config.GRAPHICS?.rendering_quality === 'low' ||
+    config.GRAPHICS?.fidelity_mode === 'performance';
 
   // Simulated Peak Data (High engagement nodes)
   const peaks = useMemo(() => [20, 45, 75], []);
@@ -493,57 +631,95 @@ const VideoItem = React.memo(({
     } else {
       gazeIntensity.value = withTiming(0, { duration: 300 });
     }
-  }, [isActive, isPaused]);
-
-  const gazeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(gazeIntensity.value, [0, 1], [0.05, 0.2])
-  }));
+  }, [isActive, isPaused, gazeIntensity]);
 
   const depthStyle = useAnimatedStyle(() => {
-    if (!config.GRAPHICS?.ui_depth_enabled) return {};
+    'worklet';
+    if (!uiDepthEnabled) return {};
     return {
       transform: [
         { perspective: 1000 },
         { rotateY: `${interpolate(gazeIntensity.value, [0, 1], [0, -5])}deg` },
-        { rotateX: `${interpolate(gazeIntensity.value, [0, 1], [0, 2])}deg` }
-      ]
+        { rotateX: `${interpolate(gazeIntensity.value, [0, 1], [0, 2])}deg` },
+      ],
     };
-  });
-
-  const glowStyle = useAnimatedStyle(() => {
-    if (!config.GRAPHICS?.realistic_glow_enabled) return { opacity: 0 };
-    return {
-      opacity: interpolate(gazeIntensity.value, [0, 1], [0, 0.6]),
-      transform: [{ scale: interpolate(gazeIntensity.value, [0, 1], [0.8, 1.2]) }]
-    };
-  });
+  }, [uiDepthEnabled]);
 
   const triggerBurst = (x, y) => {
-    const id = Date.now();
+    if (isLowEndDevice) return;
+    const id = createParticleId();
     const isMonetized = video.is_monetized || video.user?.is_monetized;
-    setBursts(prev => [...prev, { id, x, y, mode: isMonetized ? 'gold' : 'standard' }]);
+    setBursts((prev) => [...prev.slice(-5), { id, x, y, mode: isMonetized ? 'gold' : 'standard' }]);
   };
 
+  const spawnFloatingHearts = useCallback(
+    (count = 1, origin) => {
+      // Default origin: mid-screen (TikTok/IG parity)
+      const x = origin?.x ?? windowWidth * 0.5;
+      const y = origin?.y ?? windowHeight * 0.55;
+      const baseLeft = x - 14;
+      // Convert Y-from-top into bottom offset
+      const baseBottom = Math.max(80, windowHeight - y);
+      const now = Date.now();
+      setFloatHearts((prev) => {
+        const next = [...prev];
+        for (let i = 0; i < count; i++) {
+          next.push({
+            id: `fh-${now}-${i}-${Math.random().toString(36).slice(2)}`,
+            left: baseLeft + (Math.random() - 0.5) * 22,
+            bottom: baseBottom + Math.random() * 18,
+            size: 24 + Math.floor(Math.random() * 12),
+          });
+        }
+        return next.slice(-18);
+      });
+    },
+    [windowWidth, windowHeight],
+  );
+
   useEffect(() => {
-    const syncFollow = async () => {
-      if (user && video.user.id) {
-        const following = await checkFollowStatus(user.id, video.user.id);
-        setIsFollowing(following);
-      }
+    if (!isActive || !user?.id || !video.user?.id) return undefined;
+    let cancelled = false;
+    (async () => {
+      const following = await checkFollowStatus(user.id, video.user.id);
+      if (!cancelled) setIsFollowing(following);
+    })();
+    return () => {
+      cancelled = true;
     };
-    syncFollow();
-  }, [user, video.user.id]);
+  }, [isActive, user?.id, video.user?.id, checkFollowStatus]);
+
+  useEffect(() => {
+    viewRecorded.current = false;
+    playStartTime.current = null;
+  }, [video.id]);
+
+  const recordQualifiedViewOnce = useCallback(async () => {
+    if (viewRecorded.current || profile?.incognito_mode || !video?.id) return;
+    const watchMs = qualifiedWatchMs(playStartTime.current);
+    if (watchMs < FEED_MIN_QUALIFIED_VIEW_MS) return;
+
+    viewRecorded.current = true;
+    const result = await recordView(video.id, watchMs, source);
+    if (__DEV__ && result) {
+      console.log('[VideoItem] qualified view', video.id, result);
+    }
+    if (result?.counted && (video.views % 100 === 0 || video.views === 1)) {
+      useHapticStore.getState().trigger('milestone');
+    }
+  }, [video.id, video.views, profile?.incognito_mode, recordView, source]);
 
   useEffect(() => {
     if (isLive) return; // Neural Isolation for Live Dimension
     const shouldAutoPlay = (profile?.autoplay_enabled !== false);
-    if (isActive && !isPaused && !globalPause && isFocused && (shouldAutoPlay || !viewRecorded.current)) {
+    if (isActive && !isPaused && !globalPause && isFocused && player && (shouldAutoPlay || !viewRecorded.current)) {
       // Intelligent Muting Handshake
-      if (video.music?.url && musicPlayer) {
+      if (video.music?.url && musicPlayer && neuralMusicOn) {
         player.muted = true;
         try { musicPlayer.play(); } catch (e) {}
       } else {
         player.muted = false;
+        try { musicPlayer?.pause(); } catch (e) {}
       }
       
       try { 
@@ -556,23 +732,8 @@ const VideoItem = React.memo(({
 
       if (!viewRecorded.current) {
         const timer = setTimeout(() => {
-          if (!profile?.incognito_mode) {
-            recordView(video.id);
-            // Automated Revenue Sharing Manifestation
-            if (video.is_monetized && user?.id) {
-              const { addEarnings } = useWalletStore.getState();
-              // Calculate micro-revenue ($0.01 per view for now)
-              addEarnings(video.user.id, 0.01, 'Ad Revenue Sharing');
-            }
-            // Milestone View Pulse
-            if (video.views % 100 === 0 || video.views === 1) {
-              useHapticStore.getState().trigger('milestone');
-            }
-          } else {
-            console.log('Stealth Mode: Skipping view record');
-          }
-          viewRecorded.current = true;
-        }, 1000);
+          recordQualifiedViewOnce();
+        }, FEED_VIEW_RECORD_DELAY_MS);
         return () => clearTimeout(timer);
       }
     } else {
@@ -588,26 +749,20 @@ const VideoItem = React.memo(({
       discRotation.stopAnimation();
       
       if (playStartTime.current) {
-        const sessionTime = (Date.now() - playStartTime.current) / 1000;
-        if (sessionTime > 0.5 && !profile?.incognito_mode) {
-          recordEngagement(user?.id, video.id, sessionTime, totalDur, source);
-        }
         playStartTime.current = null;
       }
     }
-  }, [isActive, isPaused, globalPause, isFocused, player, musicPlayer, profile?.incognito_mode, profile?.autoplay_enabled]); // Added player and musicPlayer to ensure reactivity
-
-  // Record engagement on unmount
-  useEffect(() => {
-    return () => {
-      if (playStartTime.current) {
-        const sessionTime = (Date.now() - playStartTime.current) / 1000;
-        if (sessionTime > 0.5 && !profile?.incognito_mode) {
-          recordEngagement(user?.id, video.id, sessionTime, totalDur, source);
-        }
-      }
-    };
-  }, []);
+  }, [
+    isActive,
+    isPaused,
+    globalPause,
+    isFocused,
+    player,
+    musicPlayer,
+    profile?.incognito_mode,
+    profile?.autoplay_enabled,
+    recordQualifiedViewOnce,
+  ]);
 
   const togglePlayPause = () => {
     const nextPaused = !isPaused;
@@ -662,15 +817,8 @@ const VideoItem = React.memo(({
   }, [isActive, isLive]);
 
   useEffect(() => {
-    // Reset view recording when video becomes inactive
-    if (!isActive) {
-      viewRecorded.current = false;
-    }
-  }, [isActive]);
-
-  useEffect(() => {
     if (autoOpenComments && isActive) {
-      console.log('[Neural Link] Auto-Manifesting Comments...');
+      if (__DEV__) console.log('[Neural Link] Auto-Manifesting Comments...');
       setTimeout(() => {
         setShowComments(true);
       }, 500);
@@ -748,11 +896,10 @@ const VideoItem = React.memo(({
   };
 
   const handleLongPress = () => {
-    // Simulated Gaze-Pause Protocol
+    // Gaze-Pause Protocol
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     setIsPaused(true);
     player.pause();
-    setSentientLog?.('Gaze-Pause Protocol Manifested.');
   };
 
   const handleQuickGift = async (gift) => {
@@ -760,7 +907,7 @@ const VideoItem = React.memo(({
     const { sendGift, coins } = useWalletStore.getState();
 
     const attemptRechargeAndSend = async () => {
-      const suggestedPack = COIN_PACKS.find(p => p.coins >= gift.price) || COIN_PACKS[0];
+      const suggestedPack = suggestCoinPack(gift.price);
       try {
         const rechargeResult = await economicService.recharge({
           userId: user.id,
@@ -793,7 +940,7 @@ const VideoItem = React.memo(({
         });
 
         if (result.needsRecharge) {
-          const suggestedPack = COIN_PACKS.find(p => p.coins >= giftObj.price) || COIN_PACKS[0];
+          const suggestedPack = suggestCoinPack(giftObj.price);
           Alert.alert(
             'Neural Balance Low', 
             `You need Twin Coins to send this vibration. Quick recharge ${suggestedPack.coins} Coins for $${suggestedPack.price}?`, 
@@ -825,10 +972,10 @@ const VideoItem = React.memo(({
             },
           });
         } catch (wsErr) {
-          console.log('[WebSocket Link] Broadcast skipped:', wsErr.message);
+          if (__DEV__) console.warn('[WebSocket Link] Broadcast skipped:', wsErr.message);
         }
 
-        const id = Date.now();
+        const id = createParticleId();
         setGiftBlooms((prev) => [...prev, { id, x: windowWidth / 2, y: windowHeight / 2, color: giftObj.color }]);
         setShowQuickGifts(false);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -852,11 +999,11 @@ const VideoItem = React.memo(({
 
     channel
       .on('broadcast', { event: 'gift_sent' }, ({ payload }) => {
-        console.log('[WebSocket Link] Vibe Gift Received via WebSocket Broadcast:', payload);
+        if (__DEV__) console.log('[WebSocket Link] Vibe Gift Received:', payload?.name);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
         
         // Trigger visual tip animation (Gift Particle Bloom)
-        const id = Date.now();
+        const id = createParticleId();
         setGiftBlooms(prev => [...prev, { 
           id, 
           x: Math.random() * (windowWidth - 100) + 50, 
@@ -865,7 +1012,7 @@ const VideoItem = React.memo(({
         }]);
       })
       .subscribe((status) => {
-        console.log(`[WebSocket Link] Channel vibe-gifts:${video.id} status:`, status);
+        if (__DEV__) console.log(`[WebSocket Link] vibe-gifts:${video.id} status:`, status);
       });
 
     return () => {
@@ -887,8 +1034,10 @@ const VideoItem = React.memo(({
   const handleDoubleTap = (x, y) => {
     if (!liked) handleLike();
     
-    // Trigger Neural Burst at touch coordinate
+    // Spawn floating hearts (TikTok/IG parity)
+    spawnFloatingHearts(3, x != null && y != null ? { x, y } : undefined);
     if (x !== undefined && y !== undefined) {
+      // Keep particle only on capable devices
       triggerBurst(x, y);
     }
     
@@ -924,8 +1073,8 @@ const VideoItem = React.memo(({
     const triggerHaptic = useHapticStore.getState().trigger;
     triggerHaptic('heartbeat');
     
-    // Trigger Sidebar Burst (Approximate location)
-    triggerBurst(windowWidth - 50, windowHeight - 300);
+    // TikTok/IG floating hearts near the action rail
+    spawnFloatingHearts(liked ? 1 : 2);
     
     const newLikedState = !liked;
     setLiked(newLikedState);
@@ -1021,21 +1170,26 @@ const VideoItem = React.memo(({
     outputRange: ['0deg', '360deg'],
   });
 
-  // Optimized status checks
-  const playerStatus = player?.status;
+  const playerStatus = playbackStatus ?? player?.status;
+  const showPoster =
+    !videoUri || loadError || playerStatus === 'error' || playerStatus !== 'readyToPlay';
   const totalDur = player?.duration || 1;
 
-  const handleGesture = ({ nativeEvent }) => {
-    if (nativeEvent.state === State.BEGAN) {
-      setTrail({ x: nativeEvent.x, y: nativeEvent.y, visible: true });
-      Animated.timing(trailOpacity, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+  const videoTransformStyle = useMemo(() => {
+    if (video.video_transform) {
+      return {
+        transform: [
+          { translateX: video.video_transform.translateX || 0 },
+          { translateY: video.video_transform.translateY || 0 },
+          { scale: video.video_transform.scale || 1 }
+        ]
+      };
     }
-    
+    return {};
+  }, [video.video_transform]);
+
+  const handleGesture = ({ nativeEvent }) => {
     if (nativeEvent.state === State.END || nativeEvent.state === State.CANCELLED) {
-      Animated.timing(trailOpacity, { toValue: 0, duration: 400, useNativeDriver: true }).start(() => {
-        setTrail(prev => ({ ...prev, visible: false }));
-      });
-      
       if (nativeEvent.translationX < -80) {
         // Swipe Left -> Profile
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -1044,15 +1198,10 @@ const VideoItem = React.memo(({
     }
   };
 
-  const handleGestureEvent = ({ nativeEvent }) => {
-    setTrail({ x: nativeEvent.x, y: nativeEvent.y, visible: true });
-  };
-
 
   return (
     <PanGestureHandler
       onHandlerStateChange={handleGesture}
-      onGestureEvent={handleGestureEvent}
       activeOffsetX={[-20, 20]}
       failOffsetY={[-20, 20]}
     >
@@ -1073,7 +1222,19 @@ const VideoItem = React.memo(({
           />
         )}
         
-        <View style={[styles.videoWrapper, useSidePanel ? { width: videoWidth, alignSelf: 'center' } : { width: '100%' }]}>
+        <View
+          style={[
+            styles.videoWrapper,
+            useSidePanel ? { width: videoWidth, alignSelf: 'center' } : { width: '100%' },
+            phosphorFrame && {
+              borderWidth: video.is_boosted ? 2.5 : 1.5,
+              borderColor: video.is_boosted
+                ? `rgba(255, 214, 0, ${0.45 + phosphor.boostedBloom})`
+                : phosphor.feedBorderColor,
+            },
+            authorGlow && phosphor.glowShadow(HUB_60_COLORS.phosphorGreen, video.is_boosted ? 14 : 8),
+          ]}
+        >
           {showLiveExperience ? (
             <View style={styles.livePlaceholder}>
               <Image 
@@ -1082,11 +1243,11 @@ const VideoItem = React.memo(({
                 blurRadius={20}
               />
               <View style={styles.liveOverlay}>
-                <SafeAvatar uri={video.user?.avatar_url} size={120} ringColor={liveConnected ? vibe.primary : 'rgba(255,255,255,0.2)'} />
+                <SafeAvatar uri={video.user?.avatar_url} size={120} ringColor={liveJoinable ? vibe.primary : 'rgba(255,255,255,0.2)'} />
                 <Text style={styles.liveText}>
-                  {liveConnected ? 'BROADCASTING LIVE' : 'NO LIVE BROADCASTING'}
+                  {liveJoinable ? 'BROADCASTING LIVE' : livePresenceReady ? 'SYNCING LIVE…' : 'NO LIVE BROADCASTING'}
                 </Text>
-                {liveConnected ? (
+                {liveJoinable ? (
                   <>
                     <View style={[styles.liveBadgeRow, { backgroundColor: 'rgba(255, 0, 51, 0.15)', borderColor: 'rgba(255, 0, 51, 0.4)' }]}>
                        <Animated.View style={[styles.liveIndicator, { transform: [{ scale: livePulseAnim }], backgroundColor: '#FF0033' }]} />
@@ -1120,28 +1281,43 @@ const VideoItem = React.memo(({
               </View>
             </View>
           ) : (
-            player && player.status !== 'error' && (
-              <View style={StyleSheet.absoluteFill}>
-                <VideoView
-                  key={video.id}
-                  player={player}
-                  style={styles.video}
-                  contentFit={finalContentFit}
-                  nativeControls={false}
-                  fullscreenOptions={{ enabled: false }}
-                  allowsPictureInPicture={false}
-                />
-                
-                {/* Phase 1 Optimization: High-Fidelity Loading Cover Overlay */}
-                {player.status !== 'readyToPlay' && (
-                  <Image
-                    source={{ uri: video.thumbnail_url || video.cover || DEFAULT_VIDEO_THUMB }}
-                    style={StyleSheet.absoluteFill}
+            <View style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
+              <Image
+                source={{ uri: posterUri }}
+                style={StyleSheet.absoluteFill}
+                contentFit={finalContentFit}
+              />
+              {showPlayer && videoUri && !loadError && playerStatus !== 'error' ? (
+                <Animated.View style={[StyleSheet.absoluteFill, videoTransformStyle]}>
+                  <VideoView
+                    key={`${video.id}-${uriLoadKey}`}
+                    player={player}
+                    style={styles.video}
                     contentFit={finalContentFit}
+                    nativeControls={false}
+                    fullscreenOptions={{ enabled: false }}
+                    allowsPictureInPicture={false}
                   />
-                )}
-              </View>
-            )
+                </Animated.View>
+              ) : null}
+              {showPoster && !loadError && playerStatus !== 'error' ? (
+                <Image
+                  source={{ uri: posterUri }}
+                  style={[StyleSheet.absoluteFill, styles.posterFade]}
+                  contentFit={finalContentFit}
+                />
+              ) : null}
+              {loadError || playerStatus === 'error' ? (
+                <TouchableOpacity
+                  style={styles.playerErrorOverlay}
+                  onPress={handleRetryLoad}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="refresh-circle" size={48} color="#fff" />
+                  <Text style={styles.playerErrorText}>Tap to retry</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
           )}
 
           {/* Inner Circle Exclusive Gate */}
@@ -1217,21 +1393,6 @@ const VideoItem = React.memo(({
             </Animated.View>
           </View>
 
-          {/* Aura Trail manifestation */}
-          {trail.visible && (
-            <Animated.View 
-              style={[
-                styles.auraTrail, 
-                { 
-                  left: trail.x - 20, 
-                  top: trail.y - 20, 
-                  opacity: trailOpacity,
-                  backgroundColor: vibe.primary + '44'
-                }
-              ]} 
-            />
-          )}
-
           {/* Particle Manifestations */}
           {bursts.map(burst => (
             <LikeParticleBurst 
@@ -1241,6 +1402,18 @@ const VideoItem = React.memo(({
               color={vibe.primary}
               mode={burst.mode}
               onComplete={() => setBursts(prev => prev.filter(b => b.id !== burst.id))}
+            />
+          ))}
+
+          {/* Floating like hearts (TikTok/IG style) */}
+          {floatHearts.map((h) => (
+            <FloatingHeart
+              key={h.id}
+              left={h.left}
+              bottom={h.bottom}
+              size={h.size}
+              color={liked ? '#FF2D55' : '#FF2D55'}
+              onDone={() => setFloatHearts((p) => p.filter((x) => x.id !== h.id))}
             />
           ))}
         </View>
@@ -1351,20 +1524,54 @@ const VideoItem = React.memo(({
           {/* Subtle Ambient Glow - Hardware Accelerated */}
           <LinearGradient
             colors={['transparent', 'rgba(0,0,0,0.3)', 'rgba(0,0,0,0.85)']}
-            style={styles.bottomOverlay}
+            style={[styles.bottomOverlay, { height: overlayLayout.overlayHeight }]}
           />
 
-          <View style={styles.contentContainer}>
+          <View
+            style={[
+              styles.contentContainer,
+              { bottom: overlayLayout.contentBottom },
+            ]}
+          >
             {/* Left Column: Metadata Node */}
             <ReAnimated.View style={[styles.leftColumn, depthStyle]}>
+                {video.is_promoted && (
+                  <TouchableOpacity style={styles.promotedBadge} onPress={() => {/* Handle ad click */}}>
+                    <Text style={styles.promotedText}>Promoted</Text>
+                    <Ionicons name="open-outline" size={12} color="#fff" style={{ marginLeft: 4 }} />
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity 
                   style={styles.usernameRow}
                   onPress={() => navigation?.navigate('UserProfile', { userId: video.user.id })}
                 >
-                  <Text style={styles.username}>@{video.user.username}</Text>
+                  <VerifiedUsernameRow
+                    profile={video.user}
+                    username={video.user.username}
+                    textStyle={styles.username}
+                    size={14}
+                  />
                   {(video.user.artist_verified || video.user.is_artist) && (
                     <View style={styles.neuralBadge}>
                       <Ionicons name="shield-checkmark" size={12} color="#00CCFF" />
+                    </View>
+                  )}
+                  <GlowPhosphorBadge profile={video.user} compact />
+                  <ShortsCreatorBadge profile={video.user} compact />
+                  {video.is_boosted && (
+                    <View
+                      style={[
+                        styles.boostedBadge,
+                        phosphor.active && {
+                          borderColor: 'rgba(255, 214, 0, 0.7)',
+                          backgroundColor: `rgba(255, 214, 0, ${phosphor.boostedBloom})`,
+                        },
+                      ]}
+                    >
+                      <MaterialCommunityIcons name="rocket-launch" size={10} color="#FFD700" />
+                      <Text style={styles.boostedBadgeText}>
+                        {video.trending_reason || 'BOOSTED'}
+                      </Text>
                     </View>
                   )}
                 </TouchableOpacity>
@@ -1382,19 +1589,27 @@ const VideoItem = React.memo(({
                 )}
               
               <View style={styles.audioNode}>
-                  <Ionicons name="musical-notes" size={14} color="#fff" style={{ marginRight: 6 }} />
-                  <View style={styles.musicMarquee}>
-                    <Text style={styles.musicText} numberOfLines={1}>
-                      {video.music?.is_original
-                        ? `Original Sound - @${video.user?.username ?? ''}`
-                        : `${video.music?.title ?? 'Original Sound'} - ${video.music?.artist ?? ''}`}
-                    </Text>
+                  <View style={styles.audioPillInner}>
+                    <Ionicons name="musical-notes" size={14} color="#00CCFF" style={{ marginRight: 6 }} />
+                    <View style={styles.musicMarquee}>
+                      <Text style={styles.musicText} numberOfLines={1}>
+                        {video.music?.is_original
+                          ? `Original Sound - @${video.user?.username ?? ''}`
+                          : `${video.music?.title ?? 'Original Sound'} - ${video.music?.artist ?? ''}`}
+                      </Text>
+                    </View>
                   </View>
               </View>
             </ReAnimated.View>
 
             {/* Right Column: Interaction Pillar */}
-            <ReAnimated.View style={[styles.rightColumn, depthStyle]}>
+            <ReAnimated.View
+              style={[
+                styles.rightColumn,
+                { paddingBottom: overlayLayout.rightColumnPaddingBottom },
+                depthStyle,
+              ]}
+            >
                 <View style={styles.avatarWrapper}>
                   <TouchableOpacity onPress={() => navigation?.navigate('UserProfile', { userId: video.user.id })}>
                     <SafeAvatar 
@@ -1416,7 +1631,7 @@ const VideoItem = React.memo(({
                 >
                   <View style={styles.iconContainer}>
                     <Ionicons 
-                      name={liked ? "heart" : "heart"} 
+                      name={liked ? "heart" : "heart-outline"} 
                       size={34} 
                       color={liked ? "#FF3366" : "#fff"} 
                     />
@@ -1479,7 +1694,7 @@ const VideoItem = React.memo(({
 
       {/* Progress Bar */}
       {!useSidePanel && (
-        <View style={styles.progressBarContainer}>
+        <View style={[styles.progressBarContainer, { bottom: overlayLayout.progressBottom }]}>
           <Animated.View style={[styles.progressBar, { 
             width: progressAnim.interpolate({
               inputRange: [0, 100],
@@ -1578,13 +1793,29 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
   },
   video: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
   },
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.4)',
+  },
+  posterFade: {
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  playerErrorOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    zIndex: 12,
+  },
+  playerErrorText: {
+    color: '#fff',
+    marginTop: 10,
+    fontSize: 14,
+    fontWeight: '600',
   },
   statusIconOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -1759,6 +1990,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(0, 204, 255, 0.3)',
   },
+  boostedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 215, 0, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 215, 0, 0.35)',
+    gap: 4,
+    maxWidth: 140,
+  },
+  boostedBadgeText: {
+    color: '#FFD700',
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
   description: {
     color: '#fff',
     fontSize: 14,
@@ -1770,6 +2020,17 @@ const styles = StyleSheet.create({
   },
   audioNode: {
     alignSelf: 'flex-start',
+    marginTop: 8,
+  },
+  audioPillInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 204, 255, 0.3)',
   },
   audioPill: {
     flexDirection: 'row',
@@ -2267,10 +2528,13 @@ const styles = StyleSheet.create({
 export default React.memo(VideoItem, (prevProps, nextProps) => {
   return (
     prevProps.isActive === nextProps.isActive &&
+    prevProps.isPreloading === nextProps.isPreloading &&
     prevProps.isPaused === nextProps.isPaused &&
     prevProps.video?.id === nextProps.video?.id &&
     prevProps.containerHeight === nextProps.containerHeight &&
     prevProps.source === nextProps.source &&
-    prevProps.autoOpenComments === nextProps.autoOpenComments
+    prevProps.autoOpenComments === nextProps.autoOpenComments &&
+    prevProps.ultraSpeed === nextProps.ultraSpeed &&
+    prevProps.speedPlan?.postersOnlyPrefetch === nextProps.speedPlan?.postersOnlyPrefetch
   );
 });

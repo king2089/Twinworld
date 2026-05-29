@@ -14,3 +14,9 @@ android/build/
 *.pem
 *.key
 *.jks
+
+# Ignore large media assets and backend code
+supabase/
+android/.gradle/
+google-cloud-sdk/
+*.tar
