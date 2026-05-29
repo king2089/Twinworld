@@ -67,7 +67,7 @@
     "android": {
       "package": "com.music.twinwinworld.app",
       "hardwareAccelerated": true,
-      "versionCode": 25,
+      "versionCode": 26,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/twinworld_logo_new.png",
